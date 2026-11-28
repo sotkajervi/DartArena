@@ -137,7 +137,8 @@
     }
   }
 
-  setInterval(()=>reconcile(false),1000);
+  // Realtime delivers normal invitations immediately; bounded fallback catches missed events.
+setInterval(()=>reconcile(false),8000);
   window.addEventListener('focus',()=>reconcile(true));
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)reconcile(true)});
   window.addEventListener('pagehide',()=>{listObserver.disconnect();try{audioContext?.close()}catch{}},{once:true});
