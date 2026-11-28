@@ -1,0 +1,21 @@
+name: Lobby nonblocking admin
+on:
+  push:
+    branches: [test/lobby-nonblocking-admin-20261128]
+  pull_request:
+    branches: [main]
+    paths: ['app.js','index.html','tests/lobby-nonblocking-admin.test.cjs','.github/workflows/lobby-nonblocking-admin.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check app.js
+      - run: node --test tests/lobby-nonblocking-admin.test.cjs tests/lobby-request-reduction.test.cjs tests/auth-nickname-guidance.test.cjs tests/auth-captcha.test.cjs tests/auth-password-policy.test.cjs
