@@ -1,7 +1,7 @@
 (()=>{
   const $=id=>document.getElementById(id);
   let db,me,profile,channel,viewMonth,selectedDate,selectedTime='19:00',loading=false;
-  let authBound=false,bound=false,bootRetry=null,startedUser=null,startingUser=null,winnerIdsForRefresh=[],refreshTimer=null;
+  let authBound=false,bound=false,bootRetry=null,startedUser=null,startingUser=null,winnerIdsForRefresh=[];
 
   function esc(v=''){return String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
   function fmt(d){try{return new Intl.DateTimeFormat('nb-NO',{dateStyle:'short',timeStyle:'short'}).format(new Date(d))}catch{return ''}}
@@ -9,15 +9,10 @@
   function localValue(d,time){return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${time}`}
   function pretty(d,time){if(!d)return'Velg dato og klokkeslett';const day=new Intl.DateTimeFormat('nb-NO',{weekday:'short',day:'2-digit',month:'short'}).format(d).replace('.','').toUpperCase();return `${day} · ${time}`}
 
-  function scheduleRefresh(){
-    if(refreshTimer!==null||document.hidden||!startedUser)return;
-    refreshTimer=setTimeout(()=>{refreshTimer=null;void load()},350);
-  }
-
   async function startForSession(session){
     const userId=session?.user?.id;
     if(!userId)return;
-    if(startedUser===userId&&profile){return}
+    if(startedUser===userId&&profile){await load();return}
     if(startingUser===userId)return;
     startingUser=userId;
     try{
@@ -32,9 +27,9 @@
       await load();
       if(startedUser!==userId||startingUser!==userId)return;
       channel=db.channel(`tournament-lobby-${me}`)
-        .on('postgres_changes',{event:'*',schema:'public',table:'tournaments'},scheduleRefresh)
-        .on('postgres_changes',{event:'*',schema:'public',table:'tournament_members'},scheduleRefresh)
-        .on('postgres_changes',{event:'*',schema:'public',table:'tournament_matches'},scheduleRefresh)
+        .on('postgres_changes',{event:'*',schema:'public',table:'tournaments'},()=>setTimeout(load,80))
+        .on('postgres_changes',{event:'*',schema:'public',table:'tournament_members'},()=>setTimeout(load,80))
+        .on('postgres_changes',{event:'*',schema:'public',table:'tournament_matches'},()=>setTimeout(load,80))
         .subscribe();
     }finally{
       if(startingUser===userId)startingUser=null;
@@ -42,7 +37,6 @@
   }
 
   function resetSession(){
-    clearTimeout(refreshTimer);refreshTimer=null;
     startedUser=null;startingUser=null;me=null;profile=null;loading=false;winnerIdsForRefresh=[];
     if(channel){const old=channel;channel=null;try{db?.removeChannel(old)}catch{}}
     window.dispatchEvent(new CustomEvent('dartarena:tournament-lobby-snapshot',{detail:{userId:null,tournaments:[]}}));
@@ -196,6 +190,6 @@
   // transitions if the socket reconnects while players wait in the lobby.
   setInterval(()=>{
     if(startedUser&&profile&&!document.hidden&&$('lobbyView')&&!$('lobbyView').classList.contains('hidden'))load();
-  },30000);
+  },15000);
   const wait=setInterval(()=>{if(window.supabase&&$('tournamentList')){clearInterval(wait);boot()}},100);
 })();

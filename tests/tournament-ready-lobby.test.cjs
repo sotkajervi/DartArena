@@ -191,8 +191,7 @@ test('lobby loads themed dialog after app and tournaments, with refreshed assets
   const html=fs.readFileSync(path.join(root,'index.html'),'utf8');
   assert.match(html,/id="tournamentReadyModal" class="modal hidden"/);
   assert.match(html,/tournament-ready-lobby\.css\?v=20261013-groupsready1/);
-  const tournamentVersion=html.match(/tournaments\.js\?v=(\d{8})-[\w-]+/);
-  assert.ok(tournamentVersion && tournamentVersion[1]>='20261013','Tournament lobby cache version includes group-ready support');
+  assert.match(html,/tournaments\.js\?v=20261013-groupsready1/);
   assert.match(html,/tournament-ready-lobby\.js\?v=20261013-groupsready1/);
   assert.ok(html.indexOf('app.js?v=')<html.indexOf('tournaments.js?v='));
   assert.ok(html.indexOf('tournaments.js?v=')<html.indexOf('tournament-ready-lobby.js?v='));
