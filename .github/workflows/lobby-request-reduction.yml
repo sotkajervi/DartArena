@@ -1,0 +1,21 @@
+name: Lobby request reduction
+on:
+  push:
+    branches: [test/lobby-request-reduction-20261128]
+  pull_request:
+    branches: [main]
+    paths: ['app.js','challenge-live-reconcile.js','active-matches.js','app-game-router.js','tournaments.js','index.html','tests/lobby-request-reduction.test.cjs','.github/workflows/lobby-request-reduction.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: for f in app.js challenge-live-reconcile.js active-matches.js app-game-router.js tournaments.js; do node --check "$f" || exit 1; done
+      - run: node --test tests/lobby-request-reduction.test.cjs tests/challenge-outgoing.test.cjs tests/lobby-social.test.cjs tests/tournament-ready-lobby.test.cjs tests/tournament-lobby-navigation.test.cjs
