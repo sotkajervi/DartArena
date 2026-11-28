@@ -141,6 +141,4 @@ initializeAuth().catch(error=>{
  console.error('Auth initialization failed',error);
  showSessionError('Kunne ikke starte DartArena. Prøv igjen.');
 });
-// Realtime handles challenges; foreground polling is a recovery path.
-setInterval(()=>{if(profile&&!document.hidden)loadLobby()},15000);
-window.addEventListener('focus',()=>{if(profile&&!document.hidden)loadLobby()});
+setInterval(()=>{if(profile)loadLobby()},5000);

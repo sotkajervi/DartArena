@@ -112,7 +112,7 @@
     });
   }
   async function load(){
-    if(loading||document.hidden||!$('liveMatchesList'))return;loading=true;
+    if(loading||!$('liveMatchesList'))return;loading=true;
     try{
       ensureFilters();
       const {data:{session}}=await db.auth.getSession();
@@ -136,8 +136,7 @@
     }catch(e){console.error('Live match list failed',e);$('liveMatchesList').innerHTML='<p class="muted">Kunne ikke laste pågående kamper.</p>'}
     finally{loading=false}
   }
-  function start(){ensureFilters();load();clearInterval(timer);timer=setInterval(load,10000)}
+  function start(){ensureFilters();load();clearInterval(timer);timer=setInterval(load,3000)}
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();
-  window.addEventListener('focus',load);
   window.addEventListener('pagehide',()=>{clearInterval(timer);viewerChannels.forEach(ch=>db.removeChannel(ch).catch(()=>{}));viewerChannels.clear()},{once:true});
 })();
