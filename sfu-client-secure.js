@@ -1,5 +1,5 @@
 class DartArenaSecureSFU {
-  constructor(workerUrl,room,authClient=null){this.authClient=authClient;this.workerUrl=workerUrl.replace(/\/$/,'');this.room=room||null;this.publisher=null;this.subscriber=null;this.publisherSessionId=null;this.subscriberSessionId=null;this.closeToken=null;window.__DartArenaLastSFU=this;}
+  constructor(workerUrl,room,authClient=null){this.authClient=authClient;this.workerUrl=workerUrl.replace(/\/$/,'');this.room=room||null;this.publisher=null;this.subscriber=null;this.publisherSessionId=null;this.subscriberSessionId=null;this.closeToken=null;this.pendingReleases=new Set();window.__DartArenaLastSFU=this;}
   async request(path,body,method='POST',intent='publish',{keepalive=false,cachedToken=null}={}){
     const authClient=this.authClient||(typeof db!=='undefined'?db:window.db);
     if(!authClient?.auth?.getSession)throw new Error('Supabase auth client unavailable');
@@ -31,6 +31,21 @@ class DartArenaSecureSFU {
   }
   async waitForIce(pc,timeout=5000){if(pc.iceGatheringState==='complete')return;await new Promise(resolve=>{const done=()=>{clearTimeout(timer);pc.removeEventListener('icegatheringstatechange',check);resolve()};const check=()=>pc.iceGatheringState==='complete'&&done();const timer=setTimeout(done,timeout);pc.addEventListener('icegatheringstatechange',check)});}
   newPeer(){return new RTCPeerConnection({iceServers:[{urls:'stun:stun.cloudflare.com:3478'}]});}
+  async waitForReleases(assertCurrent,timeout=2000){
+    // Never start a new allocation on this client while an owned session is
+    // still being released. A stuck close must not block forever or trigger a
+    // burst of new allocations; let the existing caller handle the failure.
+    if(!this.pendingReleases.size){assertCurrent();return;}
+    let timer;
+    const deadline=new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('SFU session cleanup timed out')),timeout);});
+    try{
+      while(this.pendingReleases.size){
+        await Promise.race([Promise.all([...this.pendingReleases]),deadline]);
+        assertCurrent();
+      }
+      assertCurrent();
+    }finally{clearTimeout(timer);}
+  }
   async publish(stream){
     this.closePublisher();
     const pc=this.newPeer();
@@ -41,6 +56,7 @@ class DartArenaSecureSFU {
       const entries=stream.getTracks().map((track,i)=>({track,transceiver:pc.addTransceiver(track,{direction:'sendonly'}),trackName:track.kind==='video'?'camera':`microphone-${i}`}));
       await pc.setLocalDescription(await pc.createOffer());assertCurrent();
       await this.waitForIce(pc);assertCurrent();
+      await this.waitForReleases(assertCurrent);assertCurrent();
       const session=await this.request('/api/sfu/session');
       const sessionId=session.sessionId;
       if(!current()){this.releaseSession(sessionId,'publish');assertCurrent();}
@@ -65,6 +81,7 @@ class DartArenaSecureSFU {
       if(this.subscriber===pc&&pc.signalingState!=='closed')onTrack(event);
     };
     try{
+    await this.waitForReleases(assertCurrent);assertCurrent();
     const session=await this.request('/api/sfu/session',undefined,'POST','subscribe');
     const sessionId=session.sessionId;
     if(this.subscriber!==pc||pc.signalingState==='closed'){this.releaseSession(sessionId,'subscribe');assertCurrent();}
@@ -91,8 +108,9 @@ class DartArenaSecureSFU {
     // Use the last successful request's token to initiate keepalive immediately
     // during pagehide. The normal 401 refresh path is best effort.
     // Server failures cannot interrupt the local peer teardown.
-    void this.request('/api/sfu/close',{sessionId},'POST',intent,{keepalive:true,cachedToken:this.closeToken})
-      .catch(()=>{});
+    const pending=this.request('/api/sfu/close',{sessionId},'POST',intent,{keepalive:true,cachedToken:this.closeToken})
+      .catch(()=>{}).finally(()=>this.pendingReleases.delete(pending));
+    this.pendingReleases.add(pending);
   }
   closePublisher(){
     const pc=this.publisher,sessionId=this.publisherSessionId;
