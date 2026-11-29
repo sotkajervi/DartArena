@@ -60,3 +60,44 @@ test('replacement subscriber waits for old close and reconnects without overlapp
     c.close();
   }
 });
+
+test('stalled cleanup times out without new allocation; recovery works once cleanup completes',async()=>{
+  let releaseClose,allocations=0,fireDeadline;
+  const gate=new Promise(resolve=>{releaseClose=resolve});
+  const sdp={type:'offer',sdp:'v=0'};
+  class Peer{
+    constructor(){this.signalingState='stable';this.iceGatheringState='complete'}
+    async setRemoteDescription(d){this.remoteDescription=d}
+    async createAnswer(){return {type:'answer',sdp:'v=0'}}
+    async setLocalDescription(d){this.localDescription=d}
+    close(){this.signalingState='closed'}
+  }
+  const ctx={window:{},RTCPeerConnection:Peer,
+    setTimeout:(fn,ms)=>{assert.equal(ms,2000);fireDeadline=fn;return 1;},
+    clearTimeout:()=>{},
+    fetch:async(url)=>{
+      const path=new URL(url).pathname;
+      if(path==='/api/sfu/close'){await gate;return Response.json({ok:true});}
+      if(path==='/api/sfu/session')return Response.json({sfu:{sessionId:'session_'+(++allocations)}});
+      return Response.json({sfu:{sessionDescription:sdp}});
+    }};
+  vm.runInNewContext(src,ctx);
+  const auth={auth:{getSession:async()=>({data:{session:{access_token:'test-only'}}})}};
+  const c=new ctx.window.DartArenaSecureSFU('https://example.invalid',{kind:'match',id:'fixture'},auth);
+  const publication={sessionId:'remote',tracks:['camera']};
+  await c.subscribe(publication,()=>{});
+  try{
+    const pending=c.subscribe(publication,()=>{});
+    const rejected=assert.rejects(pending,/cleanup timed out/);
+    await tick();
+    assert.equal(allocations,1);
+    assert.equal(typeof fireDeadline,'function');
+    fireDeadline();
+    await rejected;
+    assert.equal(allocations,1);
+    assert.equal(c.subscriber,null);
+    releaseClose();
+    await tick();
+    assert.equal(await c.subscribe(publication,()=>{}),'session_2');
+  }finally{releaseClose();c.close();}
+});
