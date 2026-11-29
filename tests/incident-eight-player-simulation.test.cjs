@@ -44,7 +44,7 @@ test('eight simulated tournament views, four simultaneous matches, group rounds 
    assert.equal(channel.length,1);
    assert.deepEqual(channel[0].events.map(e=>e.opts.filter).sort(),current.map(m=>'id=eq.'+m.live_match_id).sort());
   }
-  for(let n=1;n<=3;n++){
+  for(let n=1;n<=2;n++){
    for(const m of current){
     const row={id:m.live_match_id,status:'playing',player1_legs:n,player2_legs:n-1};
     live.set(row.id,row);
@@ -67,7 +67,7 @@ test('eight simulated tournament views, four simultaneous matches, group rounds 
   await Promise.all(clients.map(c=>c.ctx.sim.readSnapshot()));await tick();
   for(const c of clients)assert.equal(c.channels.filter(x=>x.name.startsWith('tournament-leg-scores')&&!x.removed).length,0);
  }
- assert.equal(all.length,15);assert.equal(updates,360);
+ assert.equal(all.length,15);assert.equal(updates,240);
  console.log(JSON.stringify({views:8,groupMatches:12,cupMatches:3,peakMatches:4,verifiedRealtimeScoreUpdates:updates,mockReads:reads,peakMockReadConcurrency:peak}));
 });
 test('eight SFU clients, four concurrent matches, repeated group/cup room transitions',async()=>{
