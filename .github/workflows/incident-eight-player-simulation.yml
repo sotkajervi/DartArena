@@ -1,0 +1,18 @@
+name: Eight-player isolated tournament simulation
+on:
+  push:
+    branches: ['test/incident-eight-player-simulation']
+permissions:
+  contents: read
+jobs:
+  simulation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/incident-eight-player-simulation.test.cjs
