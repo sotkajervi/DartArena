@@ -101,3 +101,91 @@ test('stalled cleanup times out without new allocation; recovery works once clea
     assert.equal(await c.subscribe(publication,()=>{}),'session_2');
   }finally{releaseClose();c.close();}
 });
+
+test('rapid replacement and cancellation during cleanup only permits the newest subscriber',async()=>{
+  let releaseClose;
+  const gate=new Promise(resolve=>{releaseClose=resolve});
+  let allocations=0;
+  const requests=[],peers=[];
+  const sdp={type:'offer',sdp:'v=0'};
+  class Peer{
+    constructor(){this.signalingState='stable';this.iceGatheringState='complete';peers.push(this);}
+    async setRemoteDescription(d){this.remoteDescription=d}
+    async createAnswer(){return {type:'answer',sdp:'v=0'}}
+    async setLocalDescription(d){this.localDescription=d}
+    close(){this.signalingState='closed'}
+  }
+  const ctx={window:{},RTCPeerConnection:Peer,setTimeout,clearTimeout,
+    fetch:async(url,opt)=>{
+      const path=new URL(url).pathname,body=opt.body?JSON.parse(opt.body):null;
+      requests.push({path,body});
+      if(path==='/api/sfu/close'){await gate;return Response.json({ok:true});}
+      if(path==='/api/sfu/session')return Response.json({sfu:{sessionId:'session_'+(++allocations)}});
+      return Response.json({sfu:{sessionDescription:sdp}});
+    }};
+  vm.runInNewContext(src,ctx);
+  const auth={auth:{getSession:async()=>({data:{session:{access_token:'test-only'}}})}};
+  const c=new ctx.window.DartArenaSecureSFU('https://example.invalid',{kind:'match',id:'fixture'},auth);
+  const pub=id=>({sessionId:id,tracks:['camera']});
+  const callbacks=[];
+  await c.subscribe(pub('remote_a'),()=>callbacks.push('a'));
+  try{
+    const b=assert.rejects(c.subscribe(pub('remote_b'),()=>callbacks.push('b')),/superseded/);
+    const d=assert.rejects(c.subscribe(pub('remote_c'),()=>callbacks.push('c')),/superseded/);
+    c.closeSubscriber();
+    const newest=c.subscribe(pub('remote_d'),()=>callbacks.push('d'));
+    const outcome=newest.then(value=>({value}),error=>({error}));
+    await tick();
+    assert.equal(allocations,1);
+    releaseClose();
+    await Promise.all([b,d]);
+    const result=await outcome;
+    assert.ifError(result.error);
+    assert.equal(result.value,'session_2');
+    assert.equal(allocations,2);
+    assert.deepEqual(requests.filter(x=>x.path==='/api/sfu/subscribe').map(x=>x.body.tracks[0].sessionId),['remote_a','remote_d']);
+    for(const peer of peers)peer.ontrack?.({track:{id:'video'}});
+    assert.deepEqual(callbacks,['d']);
+    assert.equal(c.subscriber,peers[3]);
+  }finally{releaseClose();c.close();}
+});
+test('publisher replacement waits for cleanup and preserves authentication and new session ownership',async()=>{
+  let releaseClose,allocations=0;
+  const gate=new Promise(resolve=>{releaseClose=resolve});
+  const requests=[];
+  const sdp={type:'answer',sdp:'v=0'};
+  class Peer{
+    constructor(){this.signalingState='stable';this.iceGatheringState='complete'}
+    addTransceiver(){return {mid:'0'}}
+    async createOffer(){return {type:'offer',sdp:'v=0'}}
+    async setLocalDescription(d){this.localDescription=d}
+    async setRemoteDescription(d){this.remoteDescription=d}
+    close(){this.signalingState='closed'}
+  }
+  const ctx={window:{},RTCPeerConnection:Peer,setTimeout,clearTimeout,
+    fetch:async(url,opt)=>{
+      const path=new URL(url).pathname,body=opt.body?JSON.parse(opt.body):null;
+      requests.push({path,body,headers:opt.headers});
+      if(path==='/api/sfu/close'){await gate;return Response.json({ok:true});}
+      if(path==='/api/sfu/session')return Response.json({sfu:{sessionId:'session_'+(++allocations)}});
+      return Response.json({sfu:{sessionDescription:sdp}});
+    }};
+  vm.runInNewContext(src,ctx);
+  const auth={auth:{getSession:async()=>({data:{session:{access_token:'test-only'}}})}};
+  const c=new ctx.window.DartArenaSecureSFU('https://example.invalid',{kind:'match',id:'fixture'},auth);
+  const stream={getTracks:()=>[{kind:'video'}]};
+  await c.publish(stream);
+  try{
+    const pending=c.publish(stream);
+    const outcome=pending.then(value=>({value}),error=>({error}));
+    await tick();
+    assert.equal(allocations,1);
+    releaseClose();
+    const result=await outcome;
+    assert.ifError(result.error);
+    assert.equal(result.value.sessionId,'session_2');
+    assert.equal(c.publisherSessionId,'session_2');
+    assert.deepEqual(requests.filter(x=>x.path==='/api/sfu/close').map(x=>x.body.sessionId),['session_1']);
+    assert.ok(requests.every(x=>x.headers.Authorization==='Bearer test-only'&&x.headers['X-DartArena-Room-Id']==='fixture'));
+  }finally{releaseClose();c.close();}
+});
