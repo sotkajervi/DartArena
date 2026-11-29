@@ -14,5 +14,5 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --check sfu-client-secure.js
-      - run: node --test tests/incident-sfu-overlap-baseline.test.cjs tests/sfu-client-cleanup.test.cjs tests/secure-media-fallback.test.cjs tests/secure-media-retire-legacy.test.cjs tests/tournament-ready-lobby.test.cjs tests/tournament-lobby-navigation.test.cjs
+      - run: node --check sfu-client-secure.js && node --check app.js
+      - run: node --test tests/incident-lobby-visibility.test.cjs tests/incident-sfu-overlap-baseline.test.cjs tests/sfu-client-cleanup.test.cjs tests/secure-media-fallback.test.cjs tests/secure-media-retire-legacy.test.cjs tests/tournament-ready-lobby.test.cjs tests/tournament-lobby-navigation.test.cjs
