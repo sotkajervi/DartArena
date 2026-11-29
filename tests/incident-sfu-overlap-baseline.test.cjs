@@ -5,9 +5,10 @@ const fs=require('node:fs');
 const vm=require('node:vm');
 const src=fs.readFileSync('sfu-client-secure.js','utf8');
 
-// Characterization only: a deliberately constrained mock transport.
+// Regression for a deliberately constrained mock transport.
 // It does not claim to reproduce the deployed Cloudflare limiter.
-test('baseline: replacement subscriber allocates while its old close request is in flight',async()=>{
+const tick=()=>new Promise(resolve=>setImmediate(resolve));
+test('replacement subscriber waits for old close and reconnects without overlapping allocation',async()=>{
   let releaseClose;
   const closeGate=new Promise(resolve=>{releaseClose=resolve});
   let closing=false,seq=0;
@@ -42,14 +43,20 @@ test('baseline: replacement subscriber allocates while its old close request is 
   const publication={sessionId:'remote',tracks:['camera']};
   await c.subscribe(publication,()=>{});
   try{
-    await assert.rejects(c.subscribe(publication,()=>{}),/429/);
-    assert.ok(events.some(e=>e.path==='/api/sfu/session'&&e.closing),
-      'allocation overlapped with remote cleanup');
-    assert.equal(c.subscriber,null);
+    const pending=c.subscribe(publication,()=>{});
+    // Attach rejection handler immediately so the unpatched client fails cleanly.
+    const outcome=pending.then(value=>({value}),error=>({error}));
+    await tick();
+    assert.equal(events.filter(e=>e.path==='/api/sfu/session').length,1);
+    assert.equal(closing,true);
+    releaseClose();
+    const result=await outcome;
+    assert.ifError(result.error);
+    assert.equal(result.value,'session_2');
+    assert.ok(!events.some(e=>e.path==='/api/sfu/session'&&e.closing));
+    assert.equal(c.subscriberSessionId,'session_2');
   }finally{
     releaseClose();
     c.close();
   }
 });
-// When a fix is proposed, replace the characterization expectation with a
-// successful reconnect and assert bounded recovery with no duplicate sessions.
