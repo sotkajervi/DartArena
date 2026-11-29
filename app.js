@@ -141,4 +141,11 @@ initializeAuth().catch(error=>{
  console.error('Auth initialization failed',error);
  showSessionError('Kunne ikke starte DartArena. Prøv igjen.');
 });
-setInterval(()=>{if(profile)loadLobby()},5000);
+// Lobby polling is a recovery path. A hidden lobby must not compete with
+// the active match for database capacity. Realtime stays subscribed.
+function refreshVisibleLobby(){
+  if(!profile||document.hidden||lobbyLoading)return;
+  void loadLobby().catch(error=>console.warn('Lobby refresh failed',error));
+}
+setInterval(refreshVisibleLobby,5000);
+document.addEventListener('visibilitychange',refreshVisibleLobby);
