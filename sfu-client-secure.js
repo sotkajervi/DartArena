@@ -1,5 +1,15 @@
 class DartArenaSecureSFU {
-  constructor(workerUrl,room,authClient=null){this.authClient=authClient;this.workerUrl=workerUrl.replace(/\/$/,'');this.room=room||null;this.publisher=null;this.subscriber=null;this.publisherSessionId=null;this.subscriberSessionId=null;this.closeToken=null;this.pendingReleases=new Set();window.__DartArenaLastSFU=this;}
+  // Share only in-flight cleanup within this document, for the same auth
+  // client and Worker. Do not close or block on still-active room media.
+  static releaseScopes=new WeakMap();
+  static releasesFor(authClient,workerUrl){
+    if(!authClient||!(typeof authClient==='object'||typeof authClient==='function'))return new Set();
+    let scopes=this.releaseScopes.get(authClient);
+    if(!scopes){scopes=new Map();this.releaseScopes.set(authClient,scopes);}
+    if(!scopes.has(workerUrl))scopes.set(workerUrl,new Set());
+    return scopes.get(workerUrl);
+  }
+  constructor(workerUrl,room,authClient=null){this.authClient=authClient;this.workerUrl=workerUrl.replace(/\/$/,'');this.room=room||null;this.publisher=null;this.subscriber=null;this.publisherSessionId=null;this.subscriberSessionId=null;this.closeToken=null;this.pendingReleases=DartArenaSecureSFU.releasesFor(authClient||(typeof db!=='undefined'?db:window.db),this.workerUrl);window.__DartArenaLastSFU=this;}
   async request(path,body,method='POST',intent='publish',{keepalive=false,cachedToken=null}={}){
     const authClient=this.authClient||(typeof db!=='undefined'?db:window.db);
     if(!authClient?.auth?.getSession)throw new Error('Supabase auth client unavailable');
@@ -32,7 +42,7 @@ class DartArenaSecureSFU {
   async waitForIce(pc,timeout=5000){if(pc.iceGatheringState==='complete')return;await new Promise(resolve=>{const done=()=>{clearTimeout(timer);pc.removeEventListener('icegatheringstatechange',check);resolve()};const check=()=>pc.iceGatheringState==='complete'&&done();const timer=setTimeout(done,timeout);pc.addEventListener('icegatheringstatechange',check)});}
   newPeer(){return new RTCPeerConnection({iceServers:[{urls:'stun:stun.cloudflare.com:3478'}]});}
   async waitForReleases(assertCurrent,timeout=2000){
-    // Never start a new allocation on this client while an owned session is
+    // Never start a new allocation in this cleanup scope while an owned session is
     // still being released. A stuck close must not block forever or trigger a
     // burst of new allocations; let the existing caller handle the failure.
     if(!this.pendingReleases.size){assertCurrent();return;}
