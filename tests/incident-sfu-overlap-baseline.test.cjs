@@ -189,3 +189,56 @@ test('publisher replacement waits for cleanup and preserves authentication and n
     assert.ok(requests.every(x=>x.headers.Authorization==='Bearer test-only'&&x.headers['X-DartArena-Room-Id']==='fixture'));
   }finally{releaseClose();c.close();}
 });
+
+test('same-document room replacement waits for cleanup on another client without closing active handoff media',async()=>{
+  let releaseClose;
+  const gate=new Promise(resolve=>{releaseClose=resolve});
+  let closing=0,allocations=0;
+  const requests=[];
+  const sdp={type:'answer',sdp:'v=0'};
+  class Peer{
+    constructor(){this.signalingState='stable';this.iceGatheringState='complete'}
+    addTransceiver(){return {mid:'0'}}
+    async createOffer(){return {type:'offer',sdp:'v=0'}}
+    async setLocalDescription(d){this.localDescription=d}
+    async setRemoteDescription(d){this.remoteDescription=d}
+    close(){this.signalingState='closed'}
+  }
+  const ctx={window:{},RTCPeerConnection:Peer,setTimeout,clearTimeout,
+    fetch:async(url,opt)=>{
+      const path=new URL(url).pathname,body=opt.body?JSON.parse(opt.body):null;
+      requests.push({path,body,room:opt.headers['X-DartArena-Room-Id']});
+      if(path==='/api/sfu/close'){closing++;await gate;closing--;return Response.json({ok:true});}
+      if(path==='/api/sfu/session'){
+        if(closing)return Response.json({ok:false,error:'mock concurrent cleanup'},{status:429});
+        return Response.json({sfu:{sessionId:'session_'+(++allocations)}});
+      }
+      return Response.json({sfu:{sessionDescription:sdp}});
+    }};
+  vm.runInNewContext(src,ctx);
+  const auth={auth:{getSession:async()=>({data:{session:{access_token:'test-only'}}})}};
+  const C=ctx.window.DartArenaSecureSFU;
+  const url='https://example.invalid',stream={getTracks:()=>[{kind:'video'}]};
+  const room=new C(url,{kind:'tournament_match',id:'room'},auth);
+  const match=new C(url,{kind:'match',id:'match'},auth);
+  const replacement=new C(url,{kind:'match',id:'match'},auth);
+  try{
+    await room.publish(stream);
+    await match.publish(stream);
+    assert.equal(room.publisher.signalingState,'stable');
+    assert.equal(match.publisher.signalingState,'stable');
+    assert.equal(requests.filter(x=>x.path==='/api/sfu/close').length,0);
+    room.close();
+    const pending=replacement.publish(stream);
+    const outcome=pending.then(value=>({value}),error=>({error}));
+    await tick();
+    assert.equal(allocations,2);
+    assert.equal(closing,1);
+    releaseClose();
+    const result=await outcome;
+    assert.ifError(result.error);
+    assert.equal(result.value.sessionId,'session_3');
+    assert.equal(match.publisherSessionId,'session_2');
+    assert.deepEqual(requests.filter(x=>x.path==='/api/sfu/close').map(x=>[x.room,x.body.sessionId]),[['room','session_1']]);
+  }finally{releaseClose();room.close();match.close();replacement.close();}
+});
