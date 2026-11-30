@@ -1,0 +1,70 @@
+/* Waiting room only. Keep the original same-document match scene untouched.
+   The content rows keep their natural height; the video row absorbs viewport
+   changes. On unusually short windows or long messages allow normal page scroll
+   rather than hiding controls or using nested scrollbars. */
+@media (min-width:901px) and (min-height:650px){
+  body:not(.match-page) #matchView.shell{
+    display:grid;
+    grid-template-rows:auto minmax(136px,1fr) auto auto;
+    gap:8px;
+    height:calc(100dvh - 88px);
+    max-height:1050px;
+    margin:8px auto;
+    align-content:start;
+  }
+  body:not(.match-page) #matchView>.match-head{
+    margin:0;gap:12px;min-width:0;
+  }
+  body:not(.match-page) #matchView>.match-head h1{
+    font-size:clamp(20px,2.1vw,25px);margin:0 0 4px;overflow-wrap:anywhere;
+  }
+  body:not(.match-page) #matchView .room-head-copy>small{margin-bottom:5px;font-size:12px}
+  body:not(.match-page) #matchView #cameraStatus{font-size:12px}
+  body:not(.match-page) #matchView>#videoGrid{
+    margin:0;gap:12px;height:100%;min-height:0;grid-template-columns:repeat(2,minmax(0,1fr));
+  }
+  body:not(.match-page) #matchView>#videoGrid>.video-card{
+    height:100%;min-height:0;aspect-ratio:auto;
+  }
+  body:not(.match-page) #matchView>.camera-controls{margin:0;gap:4px}
+  body:not(.match-page) #matchView .room-device-controls{padding:8px 12px;gap:10px}
+  body:not(.match-page) #matchView .room-device-controls .field select{padding:7px 9px;margin-top:3px}
+  body:not(.match-page) #matchView .room-media-actions:has(>button.hidden:only-child){display:none}
+  body:not(.match-page) #matchView .room-options{margin:0;gap:12px;align-items:stretch;grid-template-columns:minmax(0,1.35fr) minmax(0,.8fr)}
+  body:not(.match-page) #matchView .room-options>.card{
+    min-height:0;height:auto;max-height:none;min-width:0;padding:10px 13px;border-radius:15px;overflow:visible;
+  }
+  body:not(.match-page) #matchView .room-options>.card:first-child{
+    display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-content:start;gap:4px 10px;
+  }
+  body:not(.match-page) #matchView .room-options>.card:first-child>small,
+  body:not(.match-page) #matchView .room-options>.card:first-child>h2,
+  body:not(.match-page) #matchView .room-options>.card:first-child>.format-toggle,
+  body:not(.match-page) #matchView .room-options>.card:first-child>p.muted,
+  body:not(.match-page) #matchView .challenge-send-row{grid-column:1/-1}
+  body:not(.match-page) #matchView .room-options h2{font-size:18px;line-height:1.2;margin:0 0 4px;overflow-wrap:anywhere}
+  body:not(.match-page) #matchView .room-options p.muted{font-size:12px;line-height:1.3;margin:3px 0}
+  body:not(.match-page) #matchView .room-options .format-toggle{margin:0;padding:3px}
+  body:not(.match-page) #matchView .room-options .format-btn{padding:5px 10px}
+  body:not(.match-page) #matchView .room-options label.field{margin:0;min-width:0}
+  body:not(.match-page) #matchView .room-options label.field select{padding:6px 9px;margin-top:3px}
+  body:not(.match-page) #matchView .challenge-send-row{margin:0;gap:3px}
+  body:not(.match-page) #matchView #proposalBtn{padding:9px 12px;margin:0}
+  body:not(.match-page) #matchView #roomMessage{min-height:2.6em;line-height:1.3;margin:0;font-size:12px;overflow-wrap:anywhere}
+  body:not(.match-page) #matchView #proposalCard{display:flex;flex-direction:column}
+  body:not(.match-page) #matchView #proposalCard .room-switch-list{gap:4px;margin:4px 0}
+  body:not(.match-page) #matchView #proposalCard .room-switch-option{padding:6px 8px;gap:8px}
+  body:not(.match-page) #matchView #proposalCard .room-switch-copy strong{font-size:14px}
+  body:not(.match-page) #matchView #proposalCard .room-switch-copy small{font-size:10px;line-height:1.2;letter-spacing:0}
+  body:not(.match-page) #matchView .challenge-incoming{margin-top:5px;padding-top:5px;min-height:0;flex:1;overflow:visible}
+  /* Reserve common long proposal text even before the offer arrives. */
+  body:not(.match-page) #matchView #proposalTitle{min-height:2.4em;font-size:16px}
+  body:not(.match-page) #matchView #proposalText{min-height:3.9em}
+  body:not(.match-page) #matchView #proposalOptionFlags{margin:4px 0 2px}
+  body:not(.match-page) #matchView #proposalActions{margin-top:5px;flex-wrap:wrap}
+  body:not(.match-page) #matchView #proposalActions button{padding:7px 10px;font-size:13px}
+}
+@media (min-width:901px) and (max-width:1100px) and (min-height:650px){
+  body:not(.match-page) #matchView #proposalTitle{min-height:3.6em}
+  body:not(.match-page) #matchView #proposalText{min-height:5.2em}
+}
