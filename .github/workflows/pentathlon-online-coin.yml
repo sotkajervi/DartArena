@@ -1,0 +1,21 @@
+name: Pentathlon online coin regression
+on:
+  push:
+    branches: ['fix/pentathlon-complete-20261130']
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check room-half-it-multileg.js && node --check room-secure-create.js
+      - run: node --test tests/pentathlon-online-coin.test.cjs tests/pentathlon-room-test.test.cjs tests/pentathlon-2p.test.cjs tests/least-privilege-rpc.test.cjs

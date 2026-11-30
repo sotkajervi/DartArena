@@ -769,6 +769,22 @@ function renderFinalPentathlon(s){
  root.append(node('p','pt-final-footnote',
    'X01-snitt og 100+ gjelder kun 501, 1001 og 2001. Øvrige poeng inngår i totalsummen.'));
 }
+function renderPentathlonTarget(s,queued=[]){
+ const c=s.current,el=$('ptTarget');
+ const live=s.status==='playing'&&c.kind!=='x01';
+ let label='';
+ if(live){
+   label=E.currentTarget(s)?.label||'';
+   if(c.kind==='clock'){
+     let n=c.clockTarget[c.turn];
+     for(const dart of queued)if(dart.n===n&&dart.m===2)n++;
+     label=n>20?'D20 FULLFØRT':'D'+n;
+   }
+ }
+ el.hidden=!live;
+ el.textContent=label;
+ return label;
+}
 function render(){
  if(!record)return;
  if(!sceneReady)return;
@@ -828,7 +844,7 @@ function render(){
    scoreCard.classList.toggle('active',live&&c.turn===i);
  }
  // Keep original X01 scorecards visible through the result screen.
- $('ptTarget').hidden=!live||c.kind==='x01';
+ const specialLabel=renderPentathlonTarget(s,mine()?pending:[]);
  $('ptX01').hidden=!live||c.kind!=='x01';
  $('ptSpecial').hidden=!live||c.kind==='x01';
  $('ptReview').hidden=!review;
@@ -851,19 +867,13 @@ function render(){
  }
  const turnName=s.players[c.turn]||'Spiller';
  if(live&&c.kind==='x01'){
-   $('ptTarget').textContent=E.currentTarget(s)?.label||'';
    $('ptX01Turn').textContent=turnName+' kaster'+(mine()?' · din tur':' · vent');
  }
  if(live&&c.kind!=='x01'){
    actions();
    $('ptSpecialTurn').textContent=turnName+' kaster'+(mine()?' · din tur':' · vent');
    const target=E.currentTarget(s);
-   let label=target?.label||'';
-   if(c.kind==='clock'){
-     let n=c.clockTarget[c.turn];for(const dart of pending)if(dart.n===n&&dart.m===2)n++;
-     label=n>20?'D20 FULLFØRT':'D'+n;
-   }
-   $('ptSpecialTarget').textContent=label;
+   $('ptSpecialTarget').textContent=specialLabel;
    $('ptSpecialPhase').textContent=c.kind==='shanghai'?'SHANGHAI · MÅL '+(target?.number||1)+'/9':
      c.kind==='clock'?'KLOKKA · D1–D20':'HALF-IT';
    const remain=Math.max(0,Math.min(3-c.pending.length,c.kind==='clock'?42-c.used[c.turn]:3)-pending.length);
@@ -923,7 +933,7 @@ function render(){
    tbody.append(tr);
  });
  const total=node('tr');
- total.append(node('td','','TOTAL'),node('td','',s.total[0]+(live?c.pent[0]:0)),node('td','',s.total[1]+(live?c.pent[1]:0)));
+ total.append(node('td','','TOTALT'),node('td','',s.total[0]+(live?c.pent[0]:0)),node('td','',s.total[1]+(live?c.pent[1]:0)));
  tbody.append(total);t.append(tbody);table.append(t);
 
 }

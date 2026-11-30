@@ -39,17 +39,51 @@ function dart(hit){
  if(!m)throw Error('Ukjent pil i Ghost-opptaket.');
  return{n:Number(m[2]),m:{S:1,D:2,T:3}[m[1]]};
 }
-function cutoff(s,E){
- // Only when a historical X01 leg ended without the recorded player checking out.
- // Preserve real visits and awarded points; no invented darts, win or bonus.
- const next=clone(s),c=next.current;
- const before=clone(s);delete before.undo;
- next.undo=(s.undo||[]).slice(-79).concat([before]);
- const after=next.total.map((t,p)=>t+c.pent[p]);
- next.summaries.push({id:E.STAGES[s.stageIndex].id,label:E.STAGES[s.stageIndex].label,kind:c.kind,pent:[...c.pent],after,remaining:[...c.remaining],used:[...c.used],winner:null,halfScores:[...c.halfScores],counts:clone(c.visitCounts),entries:clone(c.entries),ghostCutoff:true});
- next.total=after;next.status='review';return next;
+// Continue a lost historical leg using the recorded player's own X01 visits.
+// Sparse recordings remain playable without online history or a new dependency.
+function continueX01(s,p,E,rng){
+ const rest=s.current.remaining[1],rows=[];
+ for(const stage of p.record.summaries){
+  if(stage.kind!=='x01')continue;
+  for(const v of stage.entries){
+   if(v.player!==p.player||v.type!=='visit'||!E.isScore(v.score))continue;
+   const before=Number(v.remaining)+Number(v.score);
+   if(Number.isFinite(before))rows.push({before,score:v.score,checkout:v.checkout===true,darts:v.darts});
+  }
+ }
+ const options=[1,2,3].filter(d=>E.isCheckout(rest,d));
+ const near=rows.filter(v=>v.before<=170&&Math.abs(v.before-rest)<=Math.max(20,rest*.5));
+ const wins=near.filter(v=>v.checkout).length;
+ // Smoothed checkout probability, reduced for longer finishes.
+ const rate=Math.min(.65,Math.max(.04,(wins+1)/(near.length+5)))*(options[0]===1?1:options[0]===2?.65:.4);
+ let payload;
+ if(options.length&&rng()<rate){
+  const finishes=near.filter(v=>v.checkout&&options.includes(v.darts));
+  const darts=finishes.length?finishes[Math.min(finishes.length-1,Math.floor(rng()*finishes.length))].darts:options[0];
+  payload={score:rest,darts,doubleConfirmed:true};
+ }else{
+  const legal=rows.filter(v=>!v.checkout&&v.score<=rest-2);
+  const close=legal.filter(v=>Math.abs(v.before-rest)<=Math.max(20,rest*.5));
+  const pool=close.length?close:legal;
+  let score=pool.length?pool[Math.min(pool.length-1,Math.floor(rng()*pool.length))].score:0;
+  // With no usable positive historical visit, choose a legal setup rather than
+  // trap the replay forever at a non-checkout remainder.
+  if(rest>50&&(!pool.some(v=>v.score>0)||!options.length)){
+   if(!pool.some(v=>v.score>0))score=Math.min(60,rest-2);
+   if(!E.isScore(score))score=0;
+  }
+  if(rest<=50&&!pool.some(v=>v.score>0)){
+   // Set up a double from an odd remainder; otherwise count a missed visit.
+   score=rest%2?1:0;
+  }
+  payload={score};
+ }
+ const next=E.submitX01(s,payload);
+ const entry=next.current.entries.at(-1);entry.ghostAI=true;
+ if(next.status==='review')next.summaries.at(-1).entries.at(-1).ghostAI=true;
+ return next;
 }
-function step(s,p,E){
+function step(s,p,E,rng=Math.random){
  if(s.status!=='playing'||s.current.turn!==1)return s;
  const reference=p.record.summaries[s.stageIndex];
  if(!reference||reference.kind!==s.current.kind)throw Error('Ghost-opptaket samsvarer ikke med øvelsen.');
@@ -57,7 +91,7 @@ function step(s,p,E){
  let index=s.current.entries.filter(e=>e.player===1).length;
  if(s.current.kind==='x01'){
   const v=own[index];
-  if(!v)return cutoff(s,E);
+  if(!v)return continueX01(s,p,E,rng);
   return E.submitX01(s,{score:v.attempt??v.score,bust:v.bust===true,doubleConfirmed:v.checkout===true,darts:v.darts});
  }
  for(let i=0;i<3&&s.status==='playing'&&s.current.turn===1;i++){
