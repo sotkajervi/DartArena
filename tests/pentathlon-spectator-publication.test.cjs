@@ -25,6 +25,7 @@ test('fallback transport exposes read-only publication descriptor and viewer sup
  const accessor=/publicationInfo:\(\)=>!stopped&&publication\?\{sessionId:publication.sessionId,tracks:\[\.\.\.publication.tracks\]\}:null/;
  a.match(fallback,accessor);a.match(secure,accessor);
  const viewer=fs.readFileSync('spectate-runtime.js','utf8');
- const predicate=viewer.match(/const isX01=m=>[^;]+/)[0];a.equal(vm.runInNewContext(predicate+';isX01({game_variant:"pentathlon"})'),true);
+ const predicate=viewer.match(/const isX01=m=>[^;]+/)[0];const support=viewer.match(/const supportsVideo=m=>[^;]+/)[0];a.equal(vm.runInNewContext(predicate+';'+support+';supportsVideo({game_variant:"pentathlon"})'),true);
+ a.equal(vm.runInNewContext(predicate+';isX01({game_variant:"pentathlon"})'),false);
  a.match(viewer,/subscribe\(\{\.\.\.pub,tracks:\['camera'\]\}/);
 });
