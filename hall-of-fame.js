@@ -39,6 +39,27 @@ async function getRows(){
  if(error)throw error;
  return data||[];
 }
+// Route only individual, verifiable records; aggregate counts have no match.
+function resultUrl(row,cat,met){
+ const uuid=v=>/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(v||''));
+ if(cat==='501'){
+  if(!['avg','checkout','fast_leg'].includes(met)||!uuid(row?.match_id))return null;
+  return 'match-stats.html?id='+encodeURIComponent(row.match_id);
+ }
+ if(!['half_standard','half_dartcounter','jdc','pentathlon'].includes(cat)||met!=='score'||!uuid(row?.user_id))return null;
+ const params=new URLSearchParams({category:cat,user:row.user_id});
+ if(cat.startsWith('half_')){
+  if(!uuid(row.match_id))return null;
+  params.set('match',row.match_id);
+ }else if(cat==='jdc'){
+  if(!/^\d{1,18}$/.test(String(row.record_id||'')))return null;
+  params.set('record',String(row.record_id));
+ }else{
+  if(!Number.isSafeInteger(Number(row.record_value))||!row.achieved_at||!Number.isFinite(Date.parse(row.achieved_at)))return null;
+  params.set('score',String(row.record_value));params.set('date',row.achieved_at);
+ }
+ return 'hof-archived-result.html?'+params.toString();
+}
 function displayNumber(r){
  const n=Number(r.record_value);
  if(!Number.isFinite(n))return'–';
@@ -75,19 +96,27 @@ async function load(){
   const rows=await getRows();if(token!==request)return;
   const top=rows.filter(r=>Number(r.place)<=10);
   const manage=isAdmin&&['pentathlon','jdc'].includes(category);
+  const showResult=top.some(row=>resultUrl(row,category,metric));
+  $('hofHead').classList.toggle('has-result',showResult);
   $('hofHead').classList.toggle('is-admin',manage);
-  $('hofHead').innerHTML='<span>#</span><span>Spiller</span><span style="text-align:right">Resultat</span><span class="hof-date">Dato</span>'+(manage?'<span></span>':'');
+  $('hofHead').innerHTML='<span>#</span><span>Spiller</span><span style="text-align:right">Resultat</span><span class="hof-date">Dato</span>'+(showResult?'<span class="hof-result-head"></span>':'')+(manage?'<span></span>':'');
   const mine=rows.find(r=>r.is_mine);
   if(mine){$('hofPersonal').hidden=false;$('hofPersonal').textContent='Din beste: '+displayNumber(mine)+' · Plass '+mine.place}
   $('hofRows').innerHTML=top.length?top.map(row=>
-    '<div class="hof-record'+(row.is_mine?' mine':'')+(manage?' is-admin':'')+'">'+
+    '<div class="hof-record'+(row.is_mine?' mine':'')+(manage?' is-admin':'')+(showResult?' has-result':'')+'">'+
     '<b class="hof-rank">'+Number(row.place)+'</b>'+
     '<span class="hof-name">'+window.DartArenaProfileLink.html(row.user_id,row.username||'Spiller','da-role-player')+'</span>'+
     '<span class="hof-value">'+esc(displayNumber(row))+'</span>'+
     '<span class="hof-date">'+esc(date(row.achieved_at))+'</span>'+
+    (showResult?(resultUrl(row,category,metric)?'<button type="button" class="small-btn hof-result" data-result-place="'+Number(row.place)+'">Se resultat</button>':'<span></span>'):'')+
     (manage?'<button type="button" class="small-btn danger hof-delete" data-place="'+Number(row.place)+'">Slett</button>':'')+
     '</div>'
   ).join(''):'<div class="hof-empty">Ingen gyldige resultater i denne kategorien ennå.</div>';
+  $('hofRows').querySelectorAll('.hof-result').forEach(b=>{
+   const row=top.find(r=>Number(r.place)===Number(b.dataset.resultPlace));
+   const url=resultUrl(row,category,metric);
+   if(url)b.onclick=()=>window.open(url,'_blank','noopener');
+  });
   if(manage)$('hofRows').querySelectorAll('.hof-delete').forEach(b=>{
    const row=top.find(r=>Number(r.place)===Number(b.dataset.place));
    if(row)b.onclick=()=>remove(row,b);
