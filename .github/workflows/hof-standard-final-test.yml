@@ -7,7 +7,7 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-24.04
-    timeout-minutes: 4
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
         with:
@@ -15,4 +15,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test tests/hof-standard-final.test.cjs tests/hof-archived-result.test.cjs tests/hall-of-fame-result-links.test.cjs tests/pentathlon-room-test.test.cjs tests/online-result-standardization.test.cjs tests/shared-online-result-labels.test.cjs
+      - run: npm install --no-save --package-lock=false --ignore-scripts playwright@1.58.2
+      - run: npx playwright install --with-deps chromium
+      - run: node --test tests/hof-standard-final.test.cjs tests/hof-archived-result.test.cjs tests/hall-of-fame-result-links.test.cjs tests/pentathlon-room-test.test.cjs tests/online-result-standardization.test.cjs tests/shared-online-result-labels.test.cjs tests/hof-standard-final-browser.test.cjs
