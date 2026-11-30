@@ -1,0 +1,19 @@
+name: Pentathlon spectator integration (offline)
+on:
+  push:
+    branches: ['test/pentathlon-spectator-20261130']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check match-spectator-broadcast.js && node --check match-sfu-media.js && node --check challenge-same-page-handoff-dev.js
+      - run: node --test tests/pentathlon-spectator-publication.test.cjs tests/pentathlon-viewer-count.test.cjs tests/spectator-camera-start.test.cjs tests/secure-media-retire-legacy.test.cjs tests/secure-media-fallback.test.cjs

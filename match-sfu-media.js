@@ -347,7 +347,7 @@
     finally{watchdogRunning=false}
   },1000);
 
-  window.DartArenaMatchMedia={mode:'sfu',readyForHandoff:()=>!stopped&&!!publication?.sessionId&&!!subscribedPublicationId&&!!remotePublication?.sessionId&&subscribedPublicationId===remotePublication.sessionId&&!!sfu?.subscriber&&sfu.subscriber.connectionState==='connected'&&!!handoffRemoteStream&&document.getElementById('remoteVideo')?.srcObject===handoffRemoteStream&&handoffRemoteStream.getVideoTracks().some(track=>track.readyState==='live'&&!track.muted)&&(!remotePublication?.tracks?.some(t=>/audio|microphone/i.test(String(t)))||handoffRemoteStream.getAudioTracks().some(track=>track.readyState==='live')),stop:stopMedia,republish:()=>publish(true),reconnect:async()=>{
+  window.DartArenaMatchMedia={mode:'sfu',publicationInfo:()=>!stopped&&publication?{sessionId:publication.sessionId,tracks:[...publication.tracks]}:null,readyForHandoff:()=>!stopped&&!!publication?.sessionId&&!!subscribedPublicationId&&!!remotePublication?.sessionId&&subscribedPublicationId===remotePublication.sessionId&&!!sfu?.subscriber&&sfu.subscriber.connectionState==='connected'&&!!handoffRemoteStream&&document.getElementById('remoteVideo')?.srcObject===handoffRemoteStream&&handoffRemoteStream.getVideoTracks().some(track=>track.readyState==='live'&&!track.muted)&&(!remotePublication?.tracks?.some(t=>/audio|microphone/i.test(String(t)))||handoffRemoteStream.getAudioTracks().some(track=>track.readyState==='live')),stop:stopMedia,republish:()=>publish(true),reconnect:async()=>{
     try{sfu?.close()}catch{}
     sfu=null;
     publication=null;

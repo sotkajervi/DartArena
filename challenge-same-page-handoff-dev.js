@@ -113,7 +113,7 @@
          await script('dartarena-dialog.js?v=20261027-correction2');
          await script('cancelled-match-modal.js?v=20261103-tournament-return3');
          await script('throw-log.js?v=20261125-score-roll1');
-         await script('match-media-router.js?v=20261127-secureonly1');
+         await script('match-media-router.js?v=20261130-pentaspectate1');
          const test=window.DartArenaPentathlonMatchTest;
          if(typeof test?.enter!=='function')throw Error('Pentathlon-spillmotoren er ikke lastet');
          await test.enter({matchId:liveMatchId,resuming,mediaManaged:true});
@@ -131,6 +131,7 @@
          // Start its existing Presence module only after successful handoff.
          // An optional viewer counter must never block a playable match.
          await script('spectator-presence.js?v=20261104-shared-auth1').catch(error=>console.warn('[Pentathlon viewer count]',error));
+         await script('match-spectator-broadcast.js?v=20261130-pentaspectate1').catch(error=>console.warn('[Pentathlon spectator video]',error));
          return true;
        }
        // Load the existing match modules only after the room is released and
