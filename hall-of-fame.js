@@ -39,12 +39,26 @@ async function getRows(){
  if(error)throw error;
  return data||[];
 }
-// Only single-match 501 records have an unambiguous match statistics page.
+// Route only individual, verifiable records; aggregate counts have no match.
 function resultUrl(row,cat,met){
- if(cat!=='501'||!['avg','checkout','fast_leg'].includes(met))return null;
- const id=String(row?.match_id||'');
- if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))return null;
- return 'match-stats.html?id='+encodeURIComponent(id);
+ const uuid=v=>/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(v||''));
+ if(cat==='501'){
+  if(!['avg','checkout','fast_leg'].includes(met)||!uuid(row?.match_id))return null;
+  return 'match-stats.html?id='+encodeURIComponent(row.match_id);
+ }
+ if(!['half_standard','half_dartcounter','jdc','pentathlon'].includes(cat)||met!=='score'||!uuid(row?.user_id))return null;
+ const params=new URLSearchParams({category:cat,user:row.user_id});
+ if(cat.startsWith('half_')){
+  if(!uuid(row.match_id))return null;
+  params.set('match',row.match_id);
+ }else if(cat==='jdc'){
+  if(!/^\d{1,18}$/.test(String(row.record_id||'')))return null;
+  params.set('record',String(row.record_id));
+ }else{
+  if(!Number.isSafeInteger(Number(row.record_value))||!row.achieved_at||!Number.isFinite(Date.parse(row.achieved_at)))return null;
+  params.set('score',String(row.record_value));params.set('date',row.achieved_at);
+ }
+ return 'hof-archived-result.html?'+params.toString();
 }
 function displayNumber(r){
  const n=Number(r.record_value);
