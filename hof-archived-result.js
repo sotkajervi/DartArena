@@ -33,9 +33,36 @@ function resultModel(d){
 if(typeof module==='object'&&module.exports){module.exports={resultModel};return}
 const $=id=>document.getElementById(id),params=new URLSearchParams(location.search),cat=params.get('category');
 const db=window.supabase.createClient('https://jqpxlbhwvskhjbqrbidk.supabase.co','sb_publishable_aqx1Q36C3cznImJ5KMDk3w_I1uUTHQK');
-const node=(tag,value)=>{const n=document.createElement(tag);n.textContent=String(value??'–');return n};
-function table(names,rows){const t=node('table',''),head=node('tr','');['',...names].forEach(x=>head.append(node('th',x)));const h=node('thead','');h.append(head);t.append(h);const b=node('tbody','');rows.forEach(r=>{const tr=node('tr','');r.forEach(x=>tr.append(node('td',x)));b.append(tr)});t.append(b);return t}
-$('back').onclick=()=>location.assign('hall-of-fame.html'+(Object.hasOwn(labels,cat)?'#'+cat:''));
+const back=()=>location.assign('hall-of-fame.html'+(Object.hasOwn(labels,cat)?'#'+cat:''));
+$('back').onclick=back;
+function halfPayload(d,model){
+ const [a,b]=d.players,stats={};
+ for(let i=0;i<2;i++)stats[d.players[i]]=model.stats.map(r=>({label:r[0].toUpperCase(),value:r[i+1]}));
+ const wins=[0,0];
+ const summary=model.details.map((r,i)=>{
+  const x=r[1],y=r[2];let winner=x==='–'||y==='–'?null:x>y?a:y>x?b:null;
+  if(!winner&&i===model.details.length-1)winner=d.winner_id||null;
+  if(winner===a)wins[0]++;else if(winner===b)wins[1]++;
+  const ordered=d.winner_id===b?[wins[1],wins[0]]:wins;
+  return {label:r[0],winnerId:winner,score:ordered.join(' – '),metric:{label:'SLUTTSCORE',values:{[a]:x,[b]:y}}};
+ });
+ return {stats,summary,score:{a:d.legs[0],b:d.legs[1],label:'LEGS'},label:labels[d.category]};
+}
+async function jdcPayload(d){
+ // JDC's saved official result already includes the 57 recorded hit codes.
+ // Read only the validated, finished record's two players under existing RLS.
+ const {data,error}=await db.from('jdc_challenge_results').select('user_id,hits').eq('match_id',d.match_id).eq('result_source','online').in('user_id',d.players);
+ if(error)throw error;
+ const [a,b]=d.players,byId=Object.fromEntries(d.rows.map(r=>[r.player_id,r]));
+ const provider=window.DartArenaResults.getProvider('jdc');
+ // Feed the existing standard JDC provider an in-memory, read-only adapter.
+ // No live turns, channels, or participant access is needed.
+ const stored=(data||[]).filter(r=>d.players.includes(r.user_id)&&Array.isArray(r.hits)&&r.hits.length===57);
+ if(stored.length!==2||!byId[a]||!byId[b])throw Error('Incomplete archived JDC result');
+ const m={id:d.match_id,player1_id:a,player2_id:b,player1_score:byId[a].score,player2_score:byId[b].score,winner_id:d.winner_id};
+ const adapter={from:()=>({select:()=>({eq:async()=>({data:stored.map(r=>({player_id:r.user_id,hits:r.hits}))})})})};
+ return provider(m,adapter);
+}
 async function boot(){
  const {data:{session}}=await db.auth.getSession();if(!session)return location.replace('./');
  if(!Object.hasOwn(labels,cat))throw Error('Invalid category');
@@ -44,12 +71,18 @@ async function boot(){
  const {data:profiles}=await db.from('profiles').select('id,username').in('id',d.players);
  const names=await window.DartArenaProfileLink.resolve(db,profiles||[]);
  const pairNames=d.players.map((id,i)=>names[id]||'Spiller '+(i+1));
- const model=resultModel(d);
- $('title').textContent=labels[cat]+' · Kamp ferdig';
- $('meta').textContent=pairNames.join(' vs ')+' · '+(d.finished_at?new Date(d.finished_at).toLocaleDateString('nb-NO'):'');
- $('score').textContent=model.score.join(' – ');
- $('details').replaceChildren(table(pairNames,model.stats));
- if(model.details.length){$('details').append(node('h3',cat==='pentathlon'?'Resultat per øvelse':'Resultat per leg'),table(pairNames,model.details))}
+ if(cat==='pentathlon'){
+  if(!Array.isArray(d.totals)||d.rows?.length!==7)throw Error('Incomplete Pentathlon result');
+  window.DartArenaPentathlonFinalPresentation.show({players:pairNames,total:d.totals,summaries:d.rows},back);
+ }else{
+  const m={id:d.match_id,status:'finished',game_variant:cat==='jdc'?'jdc':'half_it',player1_id:d.players[0],player2_id:d.players[1],winner_id:d.winner_id,legs:Math.max(...d.legs)*2-1,game_config:{half_it_mode:cat==='half_standard'?'standard':'dartcounter'}};
+  const payload=cat==='jdc'?await jdcPayload(d):halfPayload(d,resultModel(d));
+  // Archived best-of format is not part of the approved RPC payload.
+  if(cat!=='jdc')payload.format='Fullført onlinekamp';
+  const shown=Object.fromEntries(d.players.map((id,i)=>[id,pairNames[i]]));
+  await window.DartArenaResults.showArchived(m,shown,payload,back);
+  if(cat==='jdc')window.DartArenaJdcArchivePolish?.();
+ }
 }
 boot().catch(()=>{$('meta').textContent='Resultatet er ikke tilgjengelig eller er ikke lenger en gyldig rekord.';$('score').textContent='';$('details').replaceChildren()});
 })();

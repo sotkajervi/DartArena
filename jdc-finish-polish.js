@@ -102,6 +102,11 @@
     return true;
   }
 
+  if(document.body?.dataset.hofArchive==='true'){
+    window.DartArenaJdcArchivePolish=polishSharedOverlay;
+    return;
+  }
+
   // Start the finishing window when the match ends, not only on page load.
   // A JDC online match can be longer than the earlier 20-second window.
   let timer=null;

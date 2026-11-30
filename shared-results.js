@@ -2,8 +2,9 @@
   if(window.__dartArenaSharedResults)return;
   window.__dartArenaSharedResults=true;
 
-  const matchId=(window.DartArenaMatchEngineState?.matchId?.()||new URLSearchParams(location.search).get('id'));
-  const resultDb=window.supabase?(window.DartArenaSupabaseClient||window.supabase.createClient(
+  const archiveOnly=document.body?.dataset.hofArchive==='true';
+  const matchId=archiveOnly?null:(window.DartArenaMatchEngineState?.matchId?.()||new URLSearchParams(location.search).get('id'));
+  const resultDb=!archiveOnly&&window.supabase?(window.DartArenaSupabaseClient||window.supabase.createClient(
     'https://jqpxlbhwvskhjbqrbidk.supabase.co',
     'sb_publishable_aqx1Q36C3cznImJ5KMDk3w_I1uUTHQK'
   )):null;
@@ -327,6 +328,10 @@
     registerProvider(key,provider){if(key&&typeof provider==='function')providers[key]=provider},
     getProvider(key){return providers[key]||providers.default},
     showSolo,
+    showArchived(m,names,payload,back){
+      if(!archiveOnly||m?.status!=='finished')return;
+      return showResult(m,{names,payload,back});
+    },
     hide:hideResult,
     refresh:()=>refresh()
   });
@@ -351,17 +356,18 @@
     }
   }
 
-  async function showResult(m){
+  async function showResult(m,archived=null){
     if(!m||m.status!=='finished'||shownFor===m.id)return;
     shownFor=m.id;
-    const names=await namesFor(m),provider=window.DartArenaResults.getProvider(providerKey(m));
-    let payload;try{payload=await provider(m,resultDb)}catch(e){console.warn('Result provider failed',providerKey(m),e);payload=await buildGeneric(m)}
+    const names=archived?.names||await namesFor(m),provider=window.DartArenaResults.getProvider(providerKey(m));
+    let payload=archived?.payload;
+    if(!archived){try{payload=await provider(m,resultDb)}catch(e){console.warn('Result provider failed',providerKey(m),e);payload=await buildGeneric(m)}}
     const stats=payload?.stats||{},summary=payload?.summary||[],winnerName=m.winner_id?names[m.winner_id]||'Vinner':'Kampen';
     const score=payload?.score||scoreInfo(m),ordered=orderedScore(m,score),label=payload?.label||gameLabel(m),format=payload?.format||formatLabel(m);
     const[leftId,rightId]=displayOrder(m),leftName=names[leftId]||'Spiller 1',rightName=names[rightId]||'Spiller 2';
     const overlay=mountOverlay(`<section class="da-result-card da-result-card--match" role="dialog" aria-modal="true" aria-label="Kampresultat"><div class="da-result-kicker">KAMP FERDIG</div><h1 class="da-result-title"><span class="da-result-winner-name">${esc(winnerName)}</span>${m.winner_id?' vant!':' er ferdig'}</h1><div class="da-result-sub">${esc(label)} • ${esc(format)}</div><div class="da-result-scorebox">${ordered.left}<span>–</span>${ordered.right}</div><div class="da-result-stats">${playerCardHtml(leftId,leftName,m,stats[leftId])}${playerCardHtml(rightId,rightName,m,stats[rightId])}</div>${compactSummaryHtml(summary,names)}<div class="da-result-actions" style="grid-template-columns:1fr"><button id="daResultLobby" class="primary" type="button">Til hovedlobby</button></div><p class="da-result-note">DartArena • resultatet er lagret i kamphistorikken</p></section>`);
     // Append optional per-player heatmaps without changing scoring statistics.
-    try{window.DartArenaOnlineHeatmap?.attachResult(overlay,m)}catch(error){console.warn('Heatmap result unavailable',error)}
+    if(!archived)try{window.DartArenaOnlineHeatmap?.attachResult(overlay,m)}catch(error){console.warn('Heatmap result unavailable',error)}
     const legButton=overlay.querySelector('#daResultLegs');
     if(legButton)legButton.onclick=()=>openLegHistory(overlay,summary,names,m);
     // Heatmap elements can arrive after initial result rendering.
@@ -376,6 +382,12 @@
     // retain their destination-specific label.
     if(tournamentResult)overlay.querySelector('#daResultLobby').textContent='Til turneringen';
     overlay.querySelector('#daResultLobby').onclick=returnFromResult;
+    if(archived){
+      const button=overlay.querySelector('#daResultLobby');
+      button.textContent='Til Hall of Fame';button.onclick=archived.back;
+      window.DartArenaRoleVisuals?.scan?.(overlay);
+    }
+    return overlay;
   }
 
   if(resultTournamentMatchId){
