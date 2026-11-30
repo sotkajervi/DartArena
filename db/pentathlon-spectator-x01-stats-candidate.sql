@@ -36,20 +36,7 @@ as $function$
               max((e->>'score')::int) filter(where e->'checkout'='true'::jsonb) as checkout
             from jsonb_array_elements(case when jsonb_typeof(r.state#>'{current,entries}')='array' then r.state#>'{current,entries}' else '[]'::jsonb end) e
             where e->>'type'='visit' and e->>'player' in ('0','1') and jsonb_typeof(e->'score')='number'
-              and e->>'score' ~ '^[0-9]{1,3}
-      )
-    )
-    from public.pentathlon_room_tests r
-    where r.match_id=m.id and r.player1_id=m.player1_id and r.player2_id=m.player2_id
-  )) else '{}'::jsonb end
-  from public.matches m
-  where m.id=p_match_id and m.is_live is true and m.deleted_at is null
-    and auth.uid() is not null
-  limit 1;
-$function$;
-revoke all on function public.get_spectate_fx_state(uuid) from public,anon;
-grant execute on function public.get_spectate_fx_state(uuid) to authenticated;
-
+              and e->>'score' ~ '^[0-9]{1,3}$'
             group by (e->>'player')::int
           ) v on v.slot=i.slot
         ) else null end
