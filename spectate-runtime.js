@@ -33,9 +33,10 @@
     const mediaAttempts=new Map();
     if(title)title.textContent='Kobler til kamp…';
 
-    const isX01=m=>!['jdc','cricket','half_it','sixty_one'].includes(m?.game_variant||'x01');
-    function gameLabel(m){if(m.game_variant==='jdc')return'JDC Challenge';if(m.game_variant==='cricket')return'Cricket';if(m.game_variant==='half_it')return'Half-It';if(m.game_variant==='sixty_one')return'61';return String(m.game||501)}
-    function formatLabel(m){if(m.game_variant==='jdc')return'57 piler hver';if(m.game_variant==='half_it')return'12 runder';return`Best of ${Number(m.legs||1)}`}
+    const isX01=m=>!['jdc','cricket','half_it','sixty_one','pentathlon'].includes(m?.game_variant||'x01');
+    const supportsVideo=m=>isX01(m)||m?.game_variant==='pentathlon';
+    function gameLabel(m){if(m.game_variant==='pentathlon')return'Pentathlon';if(m.game_variant==='jdc')return'JDC Challenge';if(m.game_variant==='cricket')return'Cricket';if(m.game_variant==='half_it')return'Half-It';if(m.game_variant==='sixty_one')return'61';return String(m.game||501)}
+    function formatLabel(m){if(m.game_variant==='pentathlon'){const p=m.pentathlon;const stages=['501 · Leg 1','501 · Leg 2','1001','2001','Shanghai','Klokka rundt på dobbel','Half-It'];return p?.status==='finished'?'7 øvelser · Fullført':Number.isInteger(p?.stageIndex)&&stages[p.stageIndex]?'Øvelse '+(p.stageIndex+1)+'/7 · '+stages[p.stageIndex]:'7 øvelser · Venter på poeng'}if(m.game_variant==='jdc')return'57 piler hver';if(m.game_variant==='half_it')return'12 runder';return`Best of ${Number(m.legs||1)}`}
     function setText(id,value){const el=$(id);if(el)el.textContent=String(value)}
     function hardMuteVideo(video){
       if(!video)return;
@@ -51,6 +52,23 @@
       setText(`spectateCheckout${index}`,Number(m[`player${index}_high_checkout`]||0));
       $(`spectateStats${index}`)?.classList.remove('hidden');
     }
+    function renderPentathlon(m){
+      const p=m.pentathlon,c=p?.current;
+      const live=p?.status==='playing',finished=p?.status==='finished';
+      const number=v=>typeof v==='number'&&Number.isFinite(v)?v:null;
+      for(const i of [0,1]){
+        const slot=i+1,stagePoints=number(c?.pent?.[i]),total=number(p?.total?.[i]);
+        const score=finished?total:c?.kind==='x01'?number(c.remaining?.[i]):c?.kind==='half'?number(c.halfScores?.[i]):stagePoints;
+        const running=total===null?null:live?(stagePoints===null?null:total+stagePoints):total;
+        setText('spectateResult'+slot,score??'–');
+        setText('spectateSub'+slot,running===null?'TOTAL –':running+' P TOTALT');
+        setText('spectateDarts'+slot,number(c?.used?.[i])??'–');
+        setText('spectateCardAvg'+slot,stagePoints??'–');
+        setText('spectateMetricLabel'+slot,'ØVELSE P');
+        $('spectateStats'+slot)?.classList.add('hidden');
+      }
+      if(m.status==='playing')setText('spectateStatus',p?.status==='review'?'Øvelse fullført · Venter på neste':live?'Pågår':'Venter på Pentathlon-poeng');
+    }
     function render(){
       if(!match)return;
       const p1=names[match.player1_id]||'Spiller 1',p2=names[match.player2_id]||'Spiller 2';
@@ -61,7 +79,9 @@
       setText('spectateFormat',(match.is_warmup?'Oppvarming • ':'')+formatLabel(match));
       setText('spectateStatus',match.status==='playing'?(match.is_warmup?'Pågår • Oppvarming':'Pågår'):match.status==='finished'?'Ferdig':'Avbrutt');
 
-      if(isX01(match)){
+      if(match.game_variant==='pentathlon'){
+        renderPentathlon(match);
+      }else if(isX01(match)){
         setText('spectateResult1',Number(match.player1_score||0));
         setText('spectateResult2',Number(match.player2_score||0));
         setText('spectateSub1',`${Number(match.player1_legs||0)} LEGS`);
@@ -80,16 +100,18 @@
       }
 
       hardMuteVideo($('spectateVideo1'));hardMuteVideo($('spectateVideo2'));
-      if(!isX01(match)){
+      if(!supportsVideo(match)){
         [$('spectatePlaceholder1'),$('spectatePlaceholder2')].forEach(el=>{if(el){el.textContent='Live video er foreløpig ikke koblet til denne spilltypen.';el.classList.remove('hidden')}});
       }
-      const throwing=match.status==='playing'?match.turn_player_id:null;
+      const throwing=match.status!=='playing'?null:match.game_variant==='pentathlon'?(match.pentathlon?.status==='playing'?(match.pentathlon.current?.turn===0?match.player1_id:match.pentathlon.current?.turn===1?match.player2_id:null):null):match.turn_player_id;
       for(const [index,id] of [[1,match.player1_id],[2,match.player2_id]]){
         $('spectatePlayerCard'+index)?.classList.toggle('active',throwing===id);
         $('spectateVideoCard'+index)?.classList.toggle('active-turn',throwing===id);
       }
-      window.DartArenaSpectatorScorecard?.sync(match,fxVisits,{mode:'spectate'});
-      window.DartArenaSpectatorFX?.snapshot(match);
+      if(match.game_variant!=='pentathlon'){
+        window.DartArenaSpectatorScorecard?.sync(match,fxVisits,{mode:'spectate'});
+        window.DartArenaSpectatorFX?.snapshot(match);
+      }
       window.DartArenaSpectateRolePolish?.apply?.(p1,p2);
     }
     function stopVideo(){clearInterval(mediaRequestTimer);mediaRequestTimer=null;mediaSubscribed=false;mediaRequestCount=0;mediaAttempts.clear();clients.forEach(c=>{try{c.close()}catch{}});clients.clear();publications.clear();if(channel){db.removeChannel(channel).catch(()=>{});channel=null}}
@@ -112,7 +134,7 @@
       return true;
     }
     async function subscribePlayer(playerId,pub){
-      if(!isX01(match)||!playerId||!pub?.sessionId||!window.DartArenaSecureSFU||!window.DARTARENA_SFU)return;
+      if(!supportsVideo(match)||!playerId||!pub?.sessionId||!window.DartArenaSecureSFU||!window.DARTARENA_SFU)return;
       const index=playerId===match.player1_id?1:playerId===match.player2_id?2:0;if(!index)return;
       const old=publications.get(playerId);if(old===pub.sessionId)return;
       // The secure publisher uses the fixed camera track name. Spectators are muted.
@@ -213,7 +235,7 @@
       await channel.send({type:'broadcast',event:'spectator-request',payload:{from:'spectator'}}).catch(()=>{});
     }
     async function setupVideo(){
-      if(!isX01(match)||channel)return;
+      if(!supportsVideo(match)||channel)return;
       channel=db.channel(`match-spectator-media-${matchId}`)
         .on('broadcast',{event:'spectator-publication'},({payload})=>{if(payload?.from&&payload?.publication)subscribePlayer(payload.from,payload.publication)})
         .subscribe(async status=>{

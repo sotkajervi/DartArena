@@ -2,29 +2,38 @@
 (()=>{
   const params=new URLSearchParams(location.search),liveMatchId=window.DartArenaMatchEngineState?.matchId?.()||params.get('id');
   if(!liveMatchId||!window.supabase)return;
-  const client=(window.DartArenaSupabaseClient||window.supabase.createClient('https://jqpxlbhwvskhjbqrbidk.supabase.co','sb_publishable_aqx1Q36C3cznImJ5KMDk3w_I1uUTHQK'));
+  const engine=()=>window.DartArenaMatchEngineState;
+  const currentProfile=()=>engine()?.profile?.()||(typeof profile!=='undefined'?profile:null);
+  const currentMatch=()=>engine()?.match?.()||(typeof m!=='undefined'?m:null);
+  const currentStream=()=>engine()?.stream?.()||(typeof stream!=='undefined'?stream:null);
+  const client=(engine()?.client?.()||window.DartArenaSupabaseClient||window.supabase.createClient('https://jqpxlbhwvskhjbqrbidk.supabase.co','sb_publishable_aqx1Q36C3cznImJ5KMDk3w_I1uUTHQK'));
   let sfu=null,publication=null,publishedTrackId=null,ch=null,heartbeat=null,viewerWatch=null,publishing=false,stopped=false,spectatorRequested=false;
 
   async function announce(){
-    if(!ch||!publication||typeof profile==='undefined'||!profile?.id)return;
-    await ch.send({type:'broadcast',event:'spectator-publication',payload:{from:profile.id,publication}}).catch(()=>{});
+    const p=currentProfile();
+    if(!ch||!publication||!p?.id)return;
+    await ch.send({type:'broadcast',event:'spectator-publication',payload:{from:p.id,publication}}).catch(()=>{});
   }
 
   async function publishIfReady(){
     // Secure SFU: reuse the player's existing authenticated match publication.
     // Never publish a second camera stream through the unsecured legacy gateway.
-    if((await window.DartArenaMediaMode?.getMode?.())==='sfu'){
+    const selected=await window.DartArenaMediaMode?.getMode?.();
+    // Same-page Pentathlon owns an SFU publication even in the legacy selection.
+    // Wait for that publication instead of allocating another publisher.
+    if(selected==='sfu'||currentMatch()?.game_variant==='pentathlon'||typeof window.DartArenaMatchMedia?.publicationInfo==='function'){
       if(stopped||!spectatorRequested)return;
       const info=window.DartArenaMatchMedia?.publicationInfo?.();
-      if(info?.sessionId){
+      if(info?.sessionId&&info.tracks?.includes('camera')){
         publication=info;
         await announce();
       }
       return;
     }
     if(stopped||!spectatorRequested||publishing||!window.DartArenaSecureSFU||!window.DARTARENA_SFU)return;
-    if(typeof stream==='undefined'||typeof profile==='undefined'||typeof m==='undefined'||!profile?.id||!m?.id||!stream?.active)return;
-    const video=stream.getVideoTracks().find(t=>t.readyState==='live');
+    const capture=currentStream();
+    if(!currentProfile()?.id||!currentMatch()?.id||!capture?.active)return;
+    const video=capture.getVideoTracks().find(t=>t.readyState==='live');
     if(!video)return;
     if(publication&&publishedTrackId===video.id){await announce();return}
     publishing=true;

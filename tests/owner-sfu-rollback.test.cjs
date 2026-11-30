@@ -114,7 +114,8 @@ test('tournament readiness refuses different mode versions and unsupported secur
  assert.match(source,/if\(starting\|\|remoteTransportMismatch/);
  assert.match(source,/mediaMode:await window\.DartArenaMediaMode/);
  const broadcast=read('match-spectator-broadcast.js');
- const secure=broadcast.match(/if\(\(await window\.DartArenaMediaMode\?\.getMode\?\.\(\)\)==='sfu'\)\{([\s\S]*?)\n    \}/);
+ assert.match(broadcast,/const selected=await window\.DartArenaMediaMode\?\.getMode\?\.\(\)/);
+ const secure=broadcast.match(/if\(selected==='sfu'\|\|currentMatch\(\)\?\.game_variant==='pentathlon'\|\|typeof window\.DartArenaMatchMedia\?\.publicationInfo==='function'\)\{([\s\S]*?)\n    \}/);
  assert.ok(secure,'Secure spectator branch exists');
  assert.match(secure[1],/DartArenaMatchMedia\?\.publicationInfo\?\.\(\)/);
  assert.match(secure[1],/await announce\(\)/);
