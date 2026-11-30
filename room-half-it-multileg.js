@@ -3,6 +3,8 @@
   const games=window.DartArenaGames;
   const isSpecial=g=>games?.isSpecial(g)??['chicago','cricket','half_it','half_it_standard','sixty_one','jdc','pentathlon'].includes(g);
 
+  const baseShowProposal=showProposal;
+  let previousStarter=null;
   syncGameMode=function(){
     const g=selectedGame(),special=isSpecial(g),chicago=g==='chicago',sixty=g==='sixty_one',pentathlon=g==='pentathlon';
     $('setsModeBtn').disabled=special;
@@ -10,7 +12,17 @@
     $('legsField').classList.toggle('hidden',chicago);
     $('sixtyOneTimeField').classList.toggle('hidden',!sixty);
     $('roomLegs').disabled=pentathlon;
-    if(pentathlon)$('roomLegs').value='1';
+    const starter=$('roomStarter');
+    if(pentathlon){
+      $('roomLegs').value='1';
+      if(previousStarter===null)previousStarter=starter.value;
+      starter.value='random';
+      starter.disabled=true;
+    }else if(previousStarter!==null){
+      starter.disabled=false;
+      starter.value=previousStarter;
+      previousStarter=null;
+    }
     if(chicago)$('roomLegs').value='3';
     if(special)setMatchMode('legs');
   };
@@ -18,6 +30,7 @@
   syncGameMode();
 
   showProposal=function(p){
+    if(p?.gameVariant==='pentathlon'||p?.game==='pentathlon')return baseShowProposal(p);
     const raw=String(p.game||''),chicago=!!p.isChicago||raw==='chicago'||String(p.gameConfig?.chicago??'false').toLowerCase()==='true',
       variant=chicago?'x01':p.gameVariant==='sixty_one'||raw==='sixty_one'?'sixty_one':p.gameVariant==='half_it'||raw==='half_it'||raw==='half_it_standard'?'half_it':p.gameVariant==='cricket'||raw==='cricket'?'cricket':'x01',
       special=variant!=='x01'||chicago,half=variant==='half_it',sixty=variant==='sixty_one',
