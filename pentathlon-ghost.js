@@ -72,8 +72,9 @@ function continueX01(s,p,E,rng){
    if(!pool.some(v=>v.score>0))score=Math.min(60,rest-2);
    if(!E.isScore(score))score=0;
   }
-  if(!options.length&&rest<=50&&!pool.some(v=>v.score>0)){
-   score=rest%2?1:Math.min(2,rest-2);
+  if(rest<=50&&!pool.some(v=>v.score>0)){
+   // Set up a double from an odd remainder; otherwise count a missed visit.
+   score=rest%2?1:0;
   }
   payload={score};
  }
