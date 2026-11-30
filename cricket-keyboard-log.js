@@ -1,6 +1,8 @@
 // DartArena Cricket: keyboard-first mark entry, visit log and last-visit correction.
 (()=>{
-  let visits=[],editingVisitId=null,logChannel=null,ready=false;
+  let visits=[],editingVisitId=null,logChannel=null,ready=false,correctionDraft=null;
+  const modal=window.DartArenaCricketCorrectionDialog?.create({add:addMark,miss:addMiss,undo:()=>{if(canInput()&&selectedDarts.length){selectedDarts.pop();renderEntry()}},clear:()=>{if(canInput()){selectedDarts=[];renderEntry()}},cancel:cancelCorrection,save:()=>submitVisit({emptyAsMisses:true})});
+  window.DartArenaCricketCorrectionActive=()=>editingVisitId!==null;
   // The board uses the same logged visits as the correction panel.
   window.DartArenaCricketVisitHistory=()=>visits;
   const isChicago=()=>String(m?.game_config?.chicago??'false').toLowerCase()==='true';
@@ -49,7 +51,7 @@
     if(p1)p1.textContent=mprFor(m.player1_id);
     if(p2)p2.textContent=mprFor(m.player2_id);
   }
-  function canInput(){return !submitting&&(editingVisitId!==null?!!m&&m.status==='playing':canThrow())}
+  function canInput(){return !submitting&&(editingVisitId!==null?canCorrect(visits.find(v=>v.id===editingVisitId)):canThrow())}
   function canAdd(item){if(!canInput())return false;try{pack([...selectedDarts,item]);return true}catch{return false}}
   function addMark(target){
     const item={target:normalizeTarget(target),mult:1};
@@ -78,6 +80,7 @@
     $('cricketSubmitBtn').textContent=editingVisitId!==null?'Lagre korrigering':'Registrer kast';
     $('cricketCancelEditBtn')?.classList.toggle('hidden',editingVisitId===null);
     if($('cricketEntryTitle'))$('cricketEntryTitle').textContent=editingVisitId!==null?'KORRIGER KAST':'DITT KAST';
+    if(editingVisitId!==null){let used=0;try{used=pack(selectedDarts).length}catch{};modal?.sync({counts,misses,used,message:$('matchMessage').textContent,busy:submitting,valid:enabled,canAdd:t=>canAdd({target:t,mult:1}),canMiss:canAdd({target:'MISS',mult:0}),hasItems:selectedDarts.length>0});}
   };
 
   const loadVisits=window.DartArenaCricketMarkHistory.createVisitLoader(async()=>{
@@ -108,12 +111,15 @@
   }
   function startCorrection(id){
     const v=visits.find(x=>Number(x.id)===Number(id));
-    if(!canCorrect(v))return;
+    if(!canCorrect(v)||submitting||editingVisitId!==null)return;
+    correctionDraft={darts:[...selectedDarts],leg:m.current_leg};
     editingVisitId=v.id;selectedDarts=expand(v.darts);
+    modal?.open(v);
     $('matchMessage').textContent='Korriger siste kast med tastene. Enter lagrer, Esc avbryter.';
     renderEntry();renderLog();
   }
-  function cancelCorrection(){editingVisitId=null;selectedDarts=[];$('matchMessage').textContent='Korrigering avbrutt.';renderEntry();renderLog()}
+  function restoreCorrectionDraft(){const draft=correctionDraft;correctionDraft=null;selectedDarts=draft&&m?.status==='playing'&&m.current_leg===draft.leg&&m.turn_player_id===profile?.id?draft.darts:[];}
+  function cancelCorrection(){if(submitting||editingVisitId===null)return;editingVisitId=null;modal?.close();restoreCorrectionDraft();$('matchMessage').textContent='Korrigering avbrutt.';renderEntry();renderLog()}
 
   const baseRefresh=refreshGame;
   refreshGame=async function(){await loadVisits();await baseRefresh();renderLog()};
@@ -130,14 +136,16 @@
     }
     if(!selectedDarts.length)return;
     let darts;try{darts=pack(selectedDarts)}catch(error){$('matchMessage').textContent=error.message;return}
-    submitting=true;renderEntry();$('matchMessage').textContent=editingVisitId!==null?'Lagrer korrigering…':'Registrerer…';
+    submitting=true;$('matchMessage').textContent=editingVisitId!==null?'Lagrer korrigering…':'Registrerer…';renderEntry();
     try{
       let data,error;
       if(editingVisitId!==null)({data,error}=await db.rpc('correct_last_cricket_visit',{p_visit_id:editingVisitId,p_darts:darts}));
       else{const rpc=isChicago()?'submit_chicago_cricket_visit':'submit_cricket_visit';({data,error}=await db.rpc(rpc,{p_match_id:matchId,p_darts:darts}))}
       if(error)throw error;
       const wasEdit=editingVisitId!==null;editingVisitId=null;selectedDarts=[];
+      if(wasEdit)modal?.close();
       await refreshGame();
+      if(wasEdit)restoreCorrectionDraft();
       if(wasEdit)$('matchMessage').textContent=data?.leg_won?'Korrigert – leget er vunnet.':'Kastet er korrigert.';
       else $('matchMessage').textContent=data?.leg_won?(m.status==='finished'?'Kampen er vunnet!':'Leg vunnet!'):(Number(data?.points_scored||0)>0?`+${data.points_scored} poeng`:'');
       if(m.status==='finished')await setPlayersUnavailable();
@@ -153,6 +161,7 @@
   $('cricketSubmitBtn').onclick=()=>submitVisit();
 
   document.addEventListener('keydown',e=>{
+    if(modal?.isOpen())return;
     const tag=(document.activeElement?.tagName||'').toLowerCase();
     if(['input','textarea','select'].includes(tag)||e.ctrlKey||e.metaKey||e.altKey||e.repeat)return;
     const key=e.key.toLowerCase(),target=KEY_TARGETS[key];

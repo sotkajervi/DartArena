@@ -6,7 +6,7 @@
   function sync(){
     try{
       const count=Array.isArray(selectedDarts)?selectedDarts.length:0;
-      const editing=typeof editingVisitId!=='undefined'&&editingVisitId!==null;
+      const editing=window.DartArenaCricketCorrectionActive?.()===true;
       const active=typeof canThrow==='function'?canThrow():true;
       if(!editing&&count>0&&active)btn.disabled=false;
       if(editing)return;
