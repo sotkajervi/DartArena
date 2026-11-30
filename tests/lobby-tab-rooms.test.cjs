@@ -119,9 +119,11 @@ test('tournament match exposes a lobby action without replacing existing control
   const html = fs.readFileSync(path.join(root, 'match.html'), 'utf8');
   assert.match(html, /id="openLobbyTabBtn" class="outline hidden"[^>]*>Åpne lobby i ny fane/);
   assert.match(html, /id="cancelMatchBtn" class="danger">Avbryt kamp/);
-  assert.match(html, /id="closeMatchBtn" class="outline">Lukk kampfane/);
+  assert.match(html, /id="closeMatchBtn" class="outline">Til hovedlobby/);
   assert.match(html, /open-lobby-tab\.js\?v=20261013-roomjdc1/);
-  assert.match(html, /tournament-match-sync\.js\?v=20261013-tournlobby1/);
+  const version=html.match(/tournament-match-sync\.js\?v=(\d{8})-[\w-]+/);
+  assert.ok(version);
+  assert.ok(version[1]>='20261013');
 });
 
 test('tournament sync reveals lobby action without changing match state', () => {

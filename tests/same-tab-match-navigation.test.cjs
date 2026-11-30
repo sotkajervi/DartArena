@@ -33,6 +33,8 @@ function prepare({ tournament = false, playing = false, blockPopup = false } = {
   const location = {
     search: tournament ? '?id=match-1&tournamentMatch=t-1' : '?id=match-1',
     origin: 'https://dartarena.test',
+    pathname: '/match.html',
+    replace(value) { navigations.push(value); },
     set href(value) { navigations.push(value); },
     get href() { return navigations.at(-1) || ''; }
   };
@@ -152,7 +154,9 @@ test('tournament close guard still uses the existing window-close behavior', asy
 test('all normal online match variants load the refreshed lobby-return handler', () => {
   for (const file of ['match.html', 'cricket.html', 'half-it.html', '61-match.html']) {
     const html = fs.readFileSync(path.join(root, file), 'utf8');
-    assert.match(html, /secure-match-cancel\.js\?v=20261013-lobbytab1/);
+    const version=html.match(/secure-match-cancel\.js\?v=(\d{8})-[\w-]+/);
+    assert.ok(version, file);
+    assert.ok(version[1]>='20261013', file);
   }
 });
 
@@ -171,7 +175,7 @@ test('completed-match result screen retains a same-tab Til lobby action', () => 
 });
 
 
-test('opponent-cancelled popup Til lobby navigates SAME tab and never calls window.close', () => {
+test('opponent-cancelled popup Til lobby navigates SAME tab and never calls window.close', async () => {
   const script = fs.readFileSync(path.join(root, 'cancelled-match-modal.js'), 'utf8');
   for (const openedFromLobby of [false, true]) {
     const navigations = [], messages = [];
@@ -188,6 +192,8 @@ test('opponent-cancelled popup Til lobby navigates SAME tab and never calls wind
     const location = {
       origin: 'https://dartarena.test',
       search: '?id=match-1',
+      pathname: '/match.html',
+      assign(next) { navigations.push(next); },
       set href(next) { navigations.push(next); }
     };
     const doc = {
@@ -226,7 +232,7 @@ test('opponent-cancelled popup Til lobby navigates SAME tab and never calls wind
     });
     assert.equal(typeof lobbyClick, 'function');
     win.DartArenaCancelledMatchModal.show();
-    lobbyClick();
+    await lobbyClick();
     assert.deepEqual(navigations, ['./']);
     assert.equal(closeCount, 0, 'An opponent cancellation must not close the browser tab');
     assert.equal(cleared, true);
@@ -241,6 +247,8 @@ test('opponent-cancelled popup Til lobby navigates SAME tab and never calls wind
 test('opponent-cancelled popup fix loads for every online game variant', () => {
   for (const file of ['match.html', 'cricket.html', 'half-it.html', '61-match.html', 'jdc-match.html']) {
     const html = fs.readFileSync(path.join(root, file), 'utf8');
-    assert.match(html, /cancelled-match-modal\.js\?v=20261023-sametab1/);
+    const version=html.match(/cancelled-match-modal\.js\?v=(\d{8})-[\w-]+/);
+    assert.ok(version, file);
+    assert.ok(version[1]>='20261023', file);
   }
 });
