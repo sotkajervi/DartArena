@@ -141,4 +141,10 @@ initializeAuth().catch(error=>{
  console.error('Auth initialization failed',error);
  showSessionError('Kunne ikke starte DartArena. Prøv igjen.');
 });
-setInterval(()=>{if(profile)loadLobby()},5000);
+// Background tabs keep Realtime and auth, not recurring lobby reads.
+function refreshVisibleLobby(){
+  if(document.hidden||!profile||lobbyLoading)return;
+  void loadLobby().catch(error=>console.warn('Lobby refresh failed',error));
+}
+setInterval(refreshVisibleLobby,5000);
+document.addEventListener('visibilitychange',refreshVisibleLobby);

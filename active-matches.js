@@ -112,12 +112,12 @@
     });
   }
   async function load(){
-    if(loading||!$('liveMatchesList'))return;loading=true;
+    if(document.hidden||loading||!$('liveMatchesList'))return;loading=true;
     try{
       ensureFilters();
       const {data:{session}}=await db.auth.getSession();
       currentUserId=session?.user?.id||null;
-      if(!currentUserId)return;
+      if(!currentUserId||document.hidden)return;
       const {data:matches,error}=await db.rpc('get_lobby_active_matches');
       if(error)throw error;
       const rows=matches||[];
@@ -138,5 +138,6 @@
   }
   function start(){ensureFilters();load();clearInterval(timer);timer=setInterval(load,3000)}
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)load()});
   window.addEventListener('pagehide',()=>{clearInterval(timer);viewerChannels.forEach(ch=>db.removeChannel(ch).catch(()=>{}));viewerChannels.clear()},{once:true});
 })();
