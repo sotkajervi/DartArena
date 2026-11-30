@@ -52,6 +52,34 @@
       setText(`spectateCheckout${index}`,Number(m[`player${index}_high_checkout`]||0));
       $(`spectateStats${index}`)?.classList.remove('hidden');
     }
+    const pentathlonStatKeys=['100P','140P','180P','Checkout','FastLeg'];
+    function setPentathlonStatRow(slot,labels,values){
+      pentathlonStatKeys.forEach((key,i)=>{
+        setText('spectateLabel'+key+slot,labels[i]);
+        setText('spectate'+key+slot,values[i]??'–');
+      });
+      $('spectateStats'+slot)?.classList.remove('hidden');
+    }
+    function renderPentathlonSpecial(p,c,i,number){
+      const slot=i+1,used=number(c.used?.[i]),stats=c.specialStats?.[i];
+      const hits=number(stats?.hits),misses=used===null||hits===null?null:Math.max(0,used-hits);
+      const max=c.kind==='shanghai'?27:c.kind==='clock'?42:21;
+      const clock=number(c.clockTarget?.[i]);
+      const done=c.done?.[i]===true||p.status==='review'||used!==null&&used>=max||c.kind==='clock'&&clock===21;
+      const half=['20','16','D7','14','T10','17','BULL 50'];
+      const target=done?'FERDIG':c.kind==='clock'?(clock!==null&&clock>=1&&clock<=20?'D'+clock:'–'):used===null?'–':c.kind==='shanghai'?String(Math.floor(used/3)+1):half[Math.floor(used/3)]??'–';
+      const points=number(c.pent?.[i]),rounds=used===null?null:Math.ceil(used/3);
+      const perRound=points===null||rounds===null?null:rounds?points/rounds:0;
+      setText('spectateCardAvg'+slot,perRound===null?'–':perRound.toFixed(2));
+      setText('spectateMetricLabel'+slot,'P/R');
+      if(c.kind==='shanghai'){
+        setPentathlonStatRow(slot,['MÅL','S','D','T','SHANGHAI'],[target,number(stats?.singles),number(stats?.doubles),number(stats?.triples),number(stats?.shanghai)]);
+      }else if(c.kind==='clock'){
+        setPentathlonStatRow(slot,['MÅL','DOBLER','BOM','PILER IGJEN','BONUS'],[target,hits,misses,used===null?null:done?0:Math.max(0,42-used),clock===null||used===null?null:clock===21?Math.max(0,42-used):0]);
+      }else{
+        setPentathlonStatRow(slot,['MÅL','TREFF','BOM','HALVERINGER','SISTE RUNDE'],[target,hits,misses,number(stats?.halvings),number(stats?.lastRound)]);
+      }
+    }
     function renderPentathlon(m){
       const p=m.pentathlon,c=p?.current;
       const live=p?.status==='playing',finished=p?.status==='finished';
@@ -71,10 +99,10 @@
           setText('spectateCardAvg'+slot,avg===null?'–':avg.toFixed(2));
           setText('spectateMetricLabel'+slot,'AVG');
           setText('spectateSub'+slot,(stagePoints===null?'–':stagePoints)+' P ØVELSE · '+(running===null?'–':running)+' P TOTALT');
-          for(const key of ['100','140','180'])setText('spectate'+key+'P'+slot,number(stats?.['c'+key])??'–');
-          setText('spectateCheckout'+slot,number(stats?.checkout)||'–');
-          setText('spectateFastLeg'+slot,number(stats?.checkout)>0&&darts?darts+' PILER':'–');
-          $('spectateStats'+slot)?.classList.remove('hidden');
+          setPentathlonStatRow(slot,['100+','140+','180','HØY UTG.','RASKESTE LEG'],[number(stats?.c100),number(stats?.c140),number(stats?.c180),number(stats?.checkout)||'–',number(stats?.checkout)>0&&darts?darts+' PILER':'–']);
+        }else if(!finished&&['shanghai','clock','half'].includes(c?.kind)){
+          setText('spectateSub'+slot,(stagePoints===null?'–':stagePoints)+' P ØVELSE · '+(running===null?'–':running)+' P TOTALT');
+          renderPentathlonSpecial(p,c,i,number);
         }else{
           setText('spectateCardAvg'+slot,stagePoints??'–');
           setText('spectateMetricLabel'+slot,'ØVELSE P');
