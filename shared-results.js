@@ -54,6 +54,7 @@
 
   async function namesFor(m){
     const{data}=await resultDb.from('profiles').select('id,username').in('id',[m.player1_id,m.player2_id]);
+    if(m.game_variant==='cricket'&&window.DartArenaProfileLink?.resolve)return window.DartArenaProfileLink.resolve(resultDb,data||[]);
     return Object.fromEntries((data||[]).map(p=>[p.id,p.username]));
   }
 

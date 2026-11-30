@@ -12,7 +12,9 @@ let lastCompletionPopupKey=null,stageReadyError='',cancelled=false;
 const copy=o=>JSON.parse(JSON.stringify(o));
 const clean=o=>{const a=copy(o);delete a.undo;return a};
 const game=()=>record?.state,stage=()=>game()?.current;
-let matchPlayerIds=null;
+let matchPlayerIds=null,displayNames={};
+// Presentation only: never copy full names into persisted scoring state.
+function presentation(s){return {...s,players:s.players.map((n,i)=>displayNames[matchPlayerIds?.[i]]||n)}}
 const player=()=>matchPlayerIds?matchPlayerIds.indexOf(uid):(uid===challenge?.challenger_id?0:1);
 const isCancelled=()=>cancelled||(!!activeMatchId&&window.DartArenaMatchEngineState?.match?.()?.id===activeMatchId&&window.DartArenaMatchEngineState.match().status==='cancelled');
 const mine=()=>!isCancelled()&&game()?.status==='playing'&&stage()?.turn===player();
@@ -736,7 +738,9 @@ function render(){
  if(!record)return;
  if(!sceneReady)return;
  if(isCancelled()){presentCancellation();return}
- const panel=$('ptPanel'),s=game(),c=s.current;
+ const panel=$('ptPanel'),s=presentation(game()),c=s.current;
+ const myIndex=player();
+ if(myIndex===0||myIndex===1){const local=$('localVideoName'),remote=$('remoteVideoName');if(local)local.textContent=s.players[myIndex];if(remote)remote.textContent=s.players[1-myIndex];}
  panel.hidden=false;
  const live=s.status==='playing',review=s.status==='review',finished=s.status==='finished';
  // X01 opponent-focus watches this existing grid class to position own
@@ -934,6 +938,7 @@ async function enter({matchId,resuming=false,mediaManaged=false}={}){
    const {data:players,error:pe}=await db.from('profiles')
      .select('id,username').in('id',[m.player1_id,m.player2_id]);
    if(pe)throw pe;
+   displayNames=await window.DartArenaProfileLink.resolve(db,players||[],{fresh:true});
    const name=id=>players?.find(p=>p.id===id)?.username||'Spiller';
    const seed=E.create({name1:name(m.player1_id),name2:name(m.player2_id),
      starter:m.match_starter_id===m.player1_id?0:1});
@@ -972,7 +977,10 @@ async function showFinishedResult(matchId){
        ||archived.state?.summaries?.length!==E.STAGES.length
        ||![archived.player1_id,archived.player2_id].includes(uid))
      throw Error('Fullført Pentathlon-resultat mangler.');
-   const s=archived.state;
+   matchPlayerIds=[archived.player1_id,archived.player2_id];
+   const {data:players}=await db.from('profiles').select('id,username').in('id',matchPlayerIds);
+   displayNames=await window.DartArenaProfileLink.resolve(db,players||[],{fresh:true});
+   const s=presentation(archived.state);
    // Use EXACTLY the same final summary renderer and player stats as the
    // live match's end-of-game popup, on X01's result-card surface.
    document.body.classList.add('pt-online-test');
