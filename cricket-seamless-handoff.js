@@ -23,7 +23,7 @@
    window.DartArenaTransferredMediaOwnership=state.takeMediaOwnership?.()||null;
    await load('cricket-mark-history.js?v=20261125-mark-sync1');
    await load('cricket-correction-dialog.js?v=20261130-correction1');
-   await load('cricket-seamless-bundle.js?v=20261130-correction1');
+   await load('cricket-seamless-bundle.js?v=20261130-matchnames1');
    await window.DartArenaBootCricketSeamless(liveMatchId);
    await load('cricket-leg-starter.js?v=20261104-starter-badge1');
    // Bind the existing DartArena confirmation dialog to Cricket cancellation.
@@ -36,7 +36,7 @@
    await load('opponent-focus.js?v=20261105-cricket-pip1');
    await load('cricket-status-align.js?v=20261104-stable-video-height1');
    await load('cricket-sfu-media.js?v=20261104-dev1');
-   await load('shared-results.js?v=20261125-stat-align1');
+   await load('shared-results.js?v=20261130-matchnames1');
    await load('post-match-media-lifecycle.js?v=20261104-shared-auth1');
    const deadline=Date.now()+15000;
    while(!window.DartArenaMatchMedia?.readyForHandoff?.()){
