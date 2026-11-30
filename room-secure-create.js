@@ -112,7 +112,7 @@
       const live=document.getElementById('roomLive')?.checked!==false;
       if(legs<1||legs>21||legs%2===0||sets<1||sets>11||sets%2===0){document.getElementById('roomMessage').textContent='Best of må være et gyldig oddetall.';return}
       if(sixty&&![10,20,30,45,60].includes(durationMinutes)){document.getElementById('roomMessage').textContent='Velg gyldig tid per leg.';return}
-      const starterChoice=document.getElementById('roomStarter').value;
+      const starterChoice=raw==='pentathlon'?'random':document.getElementById('roomStarter').value;
       const starterId=starterChoice==='me'?profile.id:starterChoice==='opponent'?other:null;
       const gameConfig=raw==='pentathlon'?{pentathlon:true,ranked:false}:chicago?{chicago:true,chicago_stage:1,ranked:false,chicago_results:[]}:sixty?{duration_seconds:durationMinutes*60}:half?{half_it_mode:halfModeFor(raw)}:jdc?{ranked:!warmup}:{};
       const game=chicago?301:special?501:Number(raw);
@@ -125,7 +125,7 @@
         });
         if(error||!data)throw error||new Error('Forslaget kunne ikke lagres.');
         const serverChicago=String(data.game_config?.chicago??chicago).toLowerCase()==='true';
-        const payload={proposalId:data.id,game:raw,gameVariant:variant,isChicago:serverChicago,gameConfig:data.game_config||gameConfig,halfItMode:half?halfModeFor(raw):null,legs:Number(data.legs),sets:Number(data.best_of_sets),mode:data.match_mode,starter:data.starter_id||'random',durationMinutes,isWarmup:!!data.is_warmup,isLive:data.is_live!==false};
+        const payload={proposalId:data.id,game:raw,gameVariant:variant,isChicago:serverChicago,gameConfig:data.game_config||gameConfig,halfItMode:half?halfModeFor(raw):null,legs:Number(data.legs),sets:Number(data.best_of_sets),mode:data.match_mode,starter:raw==='pentathlon'?'random':data.starter_id||'random',durationMinutes,isWarmup:!!data.is_warmup,isLive:data.is_live!==false};
         await send('proposal',payload);
         const label=labelFor(raw),prefix=warmup?'Oppvarming • ':'',liveText=live?'Live PÅ':'Live AV';
         const core=raw==='pentathlon'?`${prefix}Pentathlon • 7 øvelser • ikke ranket`

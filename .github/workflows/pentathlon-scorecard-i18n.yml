@@ -1,7 +1,7 @@
 name: Pentathlon scorecard language regression
 on:
   push:
-    branches: ['fix/pentathlon-scorecard-i18n-20261130']
+    branches: ['fix/pentathlon-combined-20261130']
   pull_request:
     branches: [main]
 permissions:
