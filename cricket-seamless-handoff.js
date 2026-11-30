@@ -45,6 +45,10 @@
    if(!window.DartArenaHandoffBarrier?.wait)throw Error('Handoff barrier unavailable');
    await window.DartArenaHandoffBarrier.wait({client,matchId:liveMatchId,me,opponent:me===match.player1_id?match.player2_id:match.player1_id});
    state.releaseForHandoff?.();released=true;
+   // Spectator-only listeners start after the player transport has completed.
+   // The shared broadcaster reuses publicationInfo; no extra camera publisher.
+   void load('spectator-presence.js?v=20261104-shared-auth1').catch(error=>console.warn('[Cricket viewers]',error));
+   void load('match-spectator-broadcast.js?v=20261130-pentaspectate1').catch(error=>console.warn('[Cricket spectator video]',error));
    window.DartArenaMediaTrace?.mark('CRICKET_HANDOFF_SUCCESS',{matchId:liveMatchId.slice(0,8)});
    return true;
   }catch(err){

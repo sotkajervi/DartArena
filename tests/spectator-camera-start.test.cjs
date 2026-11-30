@@ -39,7 +39,7 @@ test('old camera events cannot attach after replacement; audio-only publications
  await h.api.subscribePlayer('b',{sessionId:'audio',tracks:['microphone-1']});a.equal(h.subs.length,2);
 });
 test('shared spectator entry points load versioned runtime and teardown retry timer',()=>{
- a.match(fs.readFileSync('spectate.html','utf8'),/spectate-runtime\.js\?v=20261130-pentaspecial1/);
+ a.match(fs.readFileSync('spectate.html','utf8'),/spectate-runtime\.js\?v=20261130-cricketspectate1/);
  a.match(source,/function stopVideo\(\)\{clearInterval\(mediaRequestTimer\)/);
 });
 
@@ -60,3 +60,6 @@ test('a negotiated subscription without a first frame retries only the missing c
 });
 
 test('Pentathlon uses the same two camera subscriptions without X01 scoring',async()=>{const h=harness('pentathlon');await h.api.setupVideo();await h.channel.status('SUBSCRIBED');await h.api.subscribePlayer('a',{sessionId:'a1',tracks:['camera']});await h.api.subscribePlayer('b',{sessionId:'b1',tracks:['camera']});a.equal(h.requests.length,1);a.equal(h.subs.length,2);});
+
+test('Cricket subscribes to both existing camera publications',async()=>{const h=harness('cricket');await h.api.setupVideo();await h.channel.status('SUBSCRIBED');await h.api.subscribePlayer('a',{sessionId:'a1',tracks:['camera']});await h.api.subscribePlayer('b',{sessionId:'b1',tracks:['camera']});a.equal(h.requests.length,1);a.equal(h.subs.length,2);});
+test('Cricket same page adds broadcaster after successful player handoff',()=>{const h=fs.readFileSync('cricket-seamless-handoff.js','utf8');a.ok(h.indexOf("void load('match-spectator-broadcast.js")>h.indexOf('state.releaseForHandoff?.();released=true;'));a.match(fs.readFileSync('cricket-sfu-media.js','utf8'),/publicationInfo:/);});
