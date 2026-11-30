@@ -1,0 +1,19 @@
+name: Hidden lobby pause (offline)
+on:
+  push:
+    branches: ['test/hidden-lobby-pause-20261130']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check app.js && node --check lobby-presence.js && node --check active-matches.js
+      - run: node --test tests/hidden-lobby-pause.test.cjs tests/challenge-outgoing.test.cjs tests/lobby-social.test.cjs tests/lobby-display-names.test.cjs tests/tournament-realtime-auth-gate.test.cjs

@@ -54,7 +54,7 @@
     };
     actions.insertBefore(btn,actions.firstChild);
   }
-  function refreshPlayersSoon(delay=120){clearTimeout(refreshTimer);refreshTimer=setTimeout(async()=>{if(!ready()||typeof loadPlayers!=='function')return;const now=Date.now();if(now-lastRefresh<250){refreshPlayersSoon(300);return}lastRefresh=now;try{await loadPlayers()}catch(e){console.warn('Live player refresh failed',e)}},delay)}
+  function refreshPlayersSoon(delay=120){clearTimeout(refreshTimer);refreshTimer=setTimeout(async()=>{if(document.hidden||!ready()||typeof loadPlayers!=='function')return;const now=Date.now();if(now-lastRefresh<250){refreshPlayersSoon(300);return}lastRefresh=now;try{await loadPlayers()}catch(e){console.warn('Live player refresh failed',e)}},delay)}
   function inActiveMatch(){
     try{return (typeof activeMatch!=='undefined'&&!!activeMatch)||profile?.status==='in_game'}catch{return profile?.status==='in_game'}
   }
@@ -116,7 +116,7 @@
     clearInterval(heartbeatTimer);
     heartbeatTimer=setInterval(()=>{heartbeat().catch(e=>console.warn('Presence heartbeat failed',e))},45000);
     clearInterval(playersPollTimer);
-    playersPollTimer=setInterval(()=>refreshPlayersSoon(0),20000);
+    playersPollTimer=setInterval(()=>{if(!document.hidden)refreshPlayersSoon(0)},20000);
     if(!idleCheckTimer)idleCheckTimer=setInterval(()=>checkIdle().catch(e=>console.warn('Idle presence check failed',e)),60000);
     return true
   }
