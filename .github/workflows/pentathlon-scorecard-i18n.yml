@@ -1,0 +1,21 @@
+name: Pentathlon scorecard language regression
+on:
+  push:
+    branches: ['fix/pentathlon-scorecard-i18n-20261130']
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  scorecard:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check dartarena-i18n.js && node --check pentathlon-2p.js && node --check pentathlon-room-test.js
+      - run: node --test tests/new-games-i18n.test.cjs tests/pentathlon-2p.test.cjs tests/pentathlon-stage-points.test.cjs tests/pentathlon-standard-final.test.cjs

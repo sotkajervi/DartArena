@@ -887,7 +887,7 @@
       tbody.appendChild(row);
     });
     const totals=create('tr');
-    totals.append(create('td','','TOTAL'),create('td','',liveTotal(0)),create('td','',liveTotal(1)));
+    totals.append(create('td','','TOTALT'),create('td','',liveTotal(0)),create('td','',liveTotal(1)));
     tbody.appendChild(totals);
     table.appendChild(tbody);host.appendChild(table);
   }
@@ -1057,7 +1057,7 @@
       rounds.appendChild(row);
     }
     const total=create('div','penta-finish-round penta-finish-round-total');
-    total.append(create('span','','TOTAL'),create('strong','',state.total[order[0]]),create('strong','',state.total[order[1]]));
+    total.append(create('span','','TOTALT'),create('strong','',state.total[order[0]]),create('strong','',state.total[order[1]]));
     rounds.appendChild(total);
   }
   function render(){

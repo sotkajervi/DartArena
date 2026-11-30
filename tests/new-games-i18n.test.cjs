@@ -61,3 +61,22 @@ test('Persistent heatmap and new 61 messages translate both directions',()=>{
 test('Both history views, personal profile and live game load the current language dictionary',()=>{
  for(const p of ['match.html','match-stats.html','tournament-match-stats.html','player.html','61-match.html','half-it.html','pentathlon-rejoin.html'])assert.match(read(p),/dartarena-i18n\.js\?v=202611(?:25-heatmap-i18n1|26-(?:profile1|identity[1-4]|crop1|presentation1|input-i18n1))/,p);
 });
+
+test('Pentathlon result cards translate all seven numbered events and both dialog headings',()=>{
+ const {api}=i18n();
+ const stages=['1. 501 · Leg 1','2. 501 · Leg 2','3. 1001','4. 2001','5. Shanghai','6. Klokka rundt på dobbel','7. Half-It · Pentathlon'];
+ const pairs=[['KONTROLLKORT','SCORECARD'],['Resultatliste','Results'],['Poeng i hver øvelse og akkumulert total.','Points per event and cumulative total.'],['ØVELSE','EVENT'],['TOTALT','TOTAL'],['Resultatliste · 7 øvelser','Results · 7 events'],['Lukk resultatliste','Close results'],['Lukk ×','Close ×'],...stages.map((s,i)=>[s,i===5?'6. Around the Clock on doubles':s])];
+ for(const [no,en] of pairs)assert.equal(api.t(no),en,no);
+ api.setLanguage('no');for(const [no] of pairs)assert.equal(api.t(no),no);
+ api.setLanguage('en');for(const [no,en] of pairs)assert.equal(api.t(no),en);
+ const local=read('pentathlon-2p.js'),online=read('pentathlon-room-test.js');
+ const localTable=local.slice(local.indexOf('function resultTable(){'),local.indexOf('function review(){'));
+ const onlineTable=online.slice(online.indexOf("const table=$('ptResultsTable')"),online.indexOf('async function refresh(){'));
+ assert.match(localTable,/create\('td','','TOTALT'\)/);
+ assert.match(onlineTable,/node\('td','','TOTALT'\)/);
+ assert.match(localTable,/\(i\+1\)\+'\. '\+stage\.label/);
+ assert.match(onlineTable,/\(i\+1\)\+'\. '\+item\.label/);
+ for(const page of ['pentathlon-2p.html','room.html'])assert.match(read(page),/dartarena-i18n\.js\?v=20261130-scorecard-i18n1/);
+ assert.match(read('pentathlon-2p.html'),/pentathlon-2p\.js\?v=20261130-scorecard-i18n1/);
+ assert.match(read('room.html'),/pentathlon-room-test\.js\?v=20261130-scorecard-i18n1/);
+});

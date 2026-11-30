@@ -886,7 +886,7 @@ function render(){
    tbody.append(tr);
  });
  const total=node('tr');
- total.append(node('td','','TOTAL'),node('td','',s.total[0]+(live?c.pent[0]:0)),node('td','',s.total[1]+(live?c.pent[1]:0)));
+ total.append(node('td','','TOTALT'),node('td','',s.total[0]+(live?c.pent[0]:0)),node('td','',s.total[1]+(live?c.pent[1]:0)));
  tbody.append(total);t.append(tbody);table.append(t);
 
 }
