@@ -39,7 +39,7 @@ test('old camera events cannot attach after replacement; audio-only publications
  await h.api.subscribePlayer('b',{sessionId:'audio',tracks:['microphone-1']});a.equal(h.subs.length,2);
 });
 test('shared spectator entry points load versioned runtime and teardown retry timer',()=>{
- a.match(fs.readFileSync('spectate.html','utf8'),/spectate-runtime\.js\?v=20261130-pentascore1/);
+ a.match(fs.readFileSync('spectate.html','utf8'),/spectate-runtime\.js\?v=20261130-pentax01layout1/);
  a.match(source,/function stopVideo\(\)\{clearInterval\(mediaRequestTimer\)/);
 });
 

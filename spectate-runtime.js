@@ -56,6 +56,7 @@
       const p=m.pentathlon,c=p?.current;
       const live=p?.status==='playing',finished=p?.status==='finished';
       const number=v=>typeof v==='number'&&Number.isFinite(v)?v:null;
+      const x01=!finished&&c?.kind==='x01';
       for(const i of [0,1]){
         const slot=i+1,stagePoints=number(c?.pent?.[i]),total=number(p?.total?.[i]);
         const score=finished?total:c?.kind==='x01'?number(c.remaining?.[i]):c?.kind==='half'?number(c.halfScores?.[i]):stagePoints;
@@ -63,9 +64,22 @@
         setText('spectateResult'+slot,score??'–');
         setText('spectateSub'+slot,running===null?'TOTAL –':running+' P TOTALT');
         setText('spectateDarts'+slot,number(c?.used?.[i])??'–');
-        setText('spectateCardAvg'+slot,stagePoints??'–');
-        setText('spectateMetricLabel'+slot,'ØVELSE P');
-        $('spectateStats'+slot)?.classList.add('hidden');
+        if(x01){
+          const stats=c.x01Stats?.[i],darts=number(c.used?.[i]);
+          const start=[501,501,1001,2001][p.stageIndex],remaining=number(c.remaining?.[i]);
+          const avg=darts===0?0:darts&&Number.isFinite(start)&&remaining!==null?(start-remaining)*3/darts:null;
+          setText('spectateCardAvg'+slot,avg===null?'–':avg.toFixed(2));
+          setText('spectateMetricLabel'+slot,'AVG');
+          setText('spectateSub'+slot,(stagePoints===null?'–':stagePoints)+' P ØVELSE · '+(running===null?'–':running)+' P TOTALT');
+          for(const key of ['100','140','180'])setText('spectate'+key+'P'+slot,number(stats?.['c'+key])??'–');
+          setText('spectateCheckout'+slot,number(stats?.checkout)||'–');
+          setText('spectateFastLeg'+slot,number(stats?.checkout)>0&&darts?darts+' PILER':'–');
+          $('spectateStats'+slot)?.classList.remove('hidden');
+        }else{
+          setText('spectateCardAvg'+slot,stagePoints??'–');
+          setText('spectateMetricLabel'+slot,'ØVELSE P');
+          $('spectateStats'+slot)?.classList.add('hidden');
+        }
       }
       if(m.status==='playing')setText('spectateStatus',p?.status==='review'?'Øvelse fullført · Venter på neste':live?'Pågår':'Venter på Pentathlon-poeng');
     }
