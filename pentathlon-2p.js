@@ -101,7 +101,7 @@
       try{
         const pos=state.current.entries.length;
         state=state.ghost?G.step(state,ghostProfile,E):window.DartArenaPentathlonRival.step(state,rivalProfile,E);
-        feedback=state.players[1]+': '+state.current.entries.slice(pos).map(e=>e.type==='visit'?(e.checkout?'CHECKOUT '+e.score:e.bust?'BUST':e.score):e.hit).join(' · ');
+        feedback=state.players[1]+(state.current.entries.slice(pos).some(e=>e.ghostAI)?' · AI: ':': ')+state.current.entries.slice(pos).map(e=>e.type==='visit'?(e.checkout?'CHECKOUT '+e.score:e.bust?'BUST':e.score):e.hit).join(' · ');
         persist();render();
         if(state.status==='playing'&&!rivalTurn())focusX01Score();
         if(state.status==='review')$('pentaReviewPanel').scrollIntoView({block:'nearest',behavior:'smooth'});

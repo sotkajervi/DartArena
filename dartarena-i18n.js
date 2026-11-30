@@ -309,6 +309,7 @@
   "Resultatrapport": "Result report",
   "Regneark": "Spreadsheet",
   "DARTARENA · LOKAL PENTATHLON": "DARTARENA · LOCAL PENTATHLON",
+  "Bruk samme spillernavn som tidligere. Beste fullførte kamp velges først. Ghost spiller faktiske kast med samme startrekkefølge. Ved ufullført X01-opptak fortsetter AI fra samme rest til en spiller sjekker ut.": "Use the same player name as before. The best completed match is listed first. Ghost replays recorded visits in the same starting order. If an X01 recording ends unfinished, AI continues from the same remaining score until either player checks out.",
   "KONTROLLKORT": "SCORECARD",
   "Resultatliste": "Results",
   "Poeng i hver øvelse og akkumulert total.": "Points per event and cumulative total.",

@@ -77,6 +77,6 @@ test('Pentathlon result cards translate all seven numbered events and both dialo
  assert.match(localTable,/\(i\+1\)\+'\. '\+stage\.label/);
  assert.match(onlineTable,/\(i\+1\)\+'\. '\+item\.label/);
  for(const page of ['pentathlon-2p.html','room.html'])assert.match(read(page),/dartarena-i18n\.js\?v=20261130-scorecard-i18n1/);
- assert.match(read('pentathlon-2p.html'),/pentathlon-2p\.js\?v=20261130-scorecard-i18n1/);
+ assert.match(read('pentathlon-2p.html'),/pentathlon-2p\.js\?v=20261130-continuation1/);
  assert.match(read('room.html'),/pentathlon-room-test\.js\?v=20261130-scorecard-i18n1/);
 });

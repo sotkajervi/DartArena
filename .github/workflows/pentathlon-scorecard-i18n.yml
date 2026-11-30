@@ -18,4 +18,6 @@ jobs:
         with:
           node-version: '22'
       - run: node --check dartarena-i18n.js && node --check pentathlon-2p.js && node --check pentathlon-room-test.js
-      - run: node --test tests/new-games-i18n.test.cjs tests/pentathlon-2p.test.cjs tests/pentathlon-stage-points.test.cjs tests/pentathlon-standard-final.test.cjs
+      - run: npm install --no-save --package-lock=false --ignore-scripts playwright@1.58.2
+      - run: npx playwright install --with-deps chromium
+      - run: node --test tests/pentathlon-ghost-continuation.test.cjs tests/new-games-i18n.test.cjs tests/pentathlon-2p.test.cjs tests/pentathlon-stage-points.test.cjs tests/pentathlon-standard-final.test.cjs
