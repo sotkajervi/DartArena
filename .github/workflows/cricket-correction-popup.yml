@@ -1,0 +1,19 @@
+name: Cricket correction popup (offline)
+on:
+  push:
+    branches: ['test/cricket-correction-popup-20261130']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check cricket-correction-dialog.js && node --check cricket-keyboard-log.js && node --check cricket-seamless-bundle.js && node --check cricket-seamless-handoff.js
+      - run: node --test tests/cricket-correction-popup.test.cjs tests/cricket-mark-history.test.cjs tests/cricket-spectator-score.test.cjs tests/spectator-camera-start.test.cjs
