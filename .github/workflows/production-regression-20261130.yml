@@ -1,0 +1,24 @@
+name: Published rollback offline regression
+on:
+  push:
+    branches: ['test/production-regression-20261130']
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Score recovery and tournament
+        run: |
+          node --test tests/x01-score-recovery.test.cjs tests/tournament-live-scores.test.cjs tests/tournament-performance-regression.test.cjs tests/tournament-stats-fetch.test.cjs tests/tournament-realtime-auth-gate.test.cjs tests/tournament-lobby-navigation.test.cjs tests/production-eight-player-scores.test.cjs
+      - name: Media and room navigation
+        if: always()
+        run: |
+          node --test tests/sfu-client-rollback.test.cjs tests/secure-media-fallback.test.cjs tests/secure-media-retire-legacy.test.cjs tests/post-match-media-lifecycle.test.cjs tests/spectator-camera-start.test.cjs tests/same-tab-match-navigation.test.cjs tests/lobby-tab-rooms.test.cjs
