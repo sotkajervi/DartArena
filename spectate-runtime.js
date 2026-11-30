@@ -34,7 +34,7 @@
     if(title)title.textContent='Kobler til kamp…';
 
     const isX01=m=>!['jdc','cricket','half_it','sixty_one','pentathlon'].includes(m?.game_variant||'x01');
-    const supportsVideo=m=>isX01(m)||m?.game_variant==='pentathlon';
+    const supportsVideo=m=>isX01(m)||['pentathlon','cricket'].includes(m?.game_variant);
     function gameLabel(m){if(m.game_variant==='pentathlon')return'Pentathlon';if(m.game_variant==='jdc')return'JDC Challenge';if(m.game_variant==='cricket')return'Cricket';if(m.game_variant==='half_it')return'Half-It';if(m.game_variant==='sixty_one')return'61';return String(m.game||501)}
     function formatLabel(m){if(m.game_variant==='pentathlon'){const p=m.pentathlon;const stages=['501 · Leg 1','501 · Leg 2','1001','2001','Shanghai','Klokka rundt på dobbel','Half-It'];return p?.status==='finished'?'7 øvelser · Fullført':Number.isInteger(p?.stageIndex)&&stages[p.stageIndex]?'Øvelse '+(p.stageIndex+1)+'/7 · '+stages[p.stageIndex]:'7 øvelser · Venter på poeng'}if(m.game_variant==='jdc')return'57 piler hver';if(m.game_variant==='half_it')return'12 runder';return`Best of ${Number(m.legs||1)}`}
     function setText(id,value){const el=$(id);if(el)el.textContent=String(value)}
@@ -111,6 +111,32 @@
       }
       if(m.status==='playing')setText('spectateStatus',p?.status==='review'?'Øvelse fullført · Venter på neste':live?'Pågår':'Venter på Pentathlon-poeng');
     }
+    function renderCricket(m){
+      setText('spectateCricketPlayer1',names[m.player1_id]||'Spiller 1');setText('spectateCricketPlayer2',names[m.player2_id]||'Spiller 2');
+      const c=m.cricket,targets=['20','19','18','17','16','15','B'];
+      for(const i of [0,1]){
+        const slot=i+1,stats=c?.players?.[i],points=m['player'+slot+'_score'],legs=m['player'+slot+'_legs'];
+        setText('spectateResult'+slot,typeof points==='number'?points:'–');
+        setText('spectateSub'+slot,typeof legs==='number'?legs+' LEGS':'– LEGS');
+        setText('spectateDarts'+slot,typeof stats?.rounds==='number'?stats.rounds*3:'–');
+        setText('spectateMetricLabel'+slot,'MPR');
+        setText('spectateCardAvg'+slot,typeof stats?.mpr==='number'?stats.mpr.toFixed(2):'–');
+        $('spectateStats'+slot)?.classList.add('hidden');
+      }
+      for(const key of targets){
+        const a=c?.players?.[0]?.marks?.[key],b=c?.players?.[1]?.marks?.[key];
+        $('spectateCricketTarget'+key)?.classList.toggle('both-closed',a===3&&b===3);
+        for(const [i,marks] of [[0,a],[1,b]]){
+          const cell=$('spectateCricketMark'+(i+1)+key);if(!cell)continue;
+          const before=c?.players?.[i]?.closureBefore?.[key];
+          const kind=marks===3?(before===1?'slash-circle':before===2?'cross-circle':'circle'):marks===2?'cross':marks===1?'slash':'empty';
+          // Only fixed glyph names from validated numeric marks; no arbitrary markup.
+          cell.innerHTML=typeof marks==='number'?(window.DartArenaCricketMarkHistory?.render?.(kind)??(marks===3?'◯':marks===2?'×':marks===1?'╱':'–')):'–';
+          cell.classList.toggle('closed',marks===3);
+          cell.setAttribute('aria-label',typeof marks==='number'?String(marks)+' treff':'Ukjent');
+        }
+      }
+    }
     function render(){
       if(!match)return;
       const p1=names[match.player1_id]||'Spiller 1',p2=names[match.player2_id]||'Spiller 2';
@@ -121,7 +147,10 @@
       setText('spectateFormat',(match.is_warmup?'Oppvarming • ':'')+formatLabel(match));
       setText('spectateStatus',match.status==='playing'?(match.is_warmup?'Pågår • Oppvarming':'Pågår'):match.status==='finished'?'Ferdig':'Avbrutt');
 
-      if(match.game_variant==='pentathlon'){
+      $('spectateCricketBoard')?.classList.toggle('hidden',match.game_variant!=='cricket');
+      if(match.game_variant==='cricket'){
+        renderCricket(match);
+      }else if(match.game_variant==='pentathlon'){
         renderPentathlon(match);
       }else if(isX01(match)){
         setText('spectateResult1',Number(match.player1_score||0));
@@ -150,14 +179,14 @@
         $('spectatePlayerCard'+index)?.classList.toggle('active',throwing===id);
         $('spectateVideoCard'+index)?.classList.toggle('active-turn',throwing===id);
       }
-      if(match.game_variant!=='pentathlon'){
+      if(!['pentathlon','cricket'].includes(match.game_variant)){
         window.DartArenaSpectatorScorecard?.sync(match,fxVisits,{mode:'spectate'});
         window.DartArenaSpectatorFX?.snapshot(match);
       }
       window.DartArenaSpectateRolePolish?.apply?.(p1,p2);
     }
     function stopVideo(){clearInterval(mediaRequestTimer);mediaRequestTimer=null;mediaSubscribed=false;mediaRequestCount=0;mediaAttempts.clear();clients.forEach(c=>{try{c.close()}catch{}});clients.clear();publications.clear();if(channel){db.removeChannel(channel).catch(()=>{});channel=null}}
-    function blockPrivate(){match=null;stopVideo();setText('spectateTitle','Kampen finnes ikke eller er ikke offentlig live');document.querySelectorAll('.spectate-grid,.spectate-meta').forEach(el=>el.style.display='none')}
+    function blockPrivate(){match=null;stopVideo();setText('spectateTitle','Kampen finnes ikke eller er ikke offentlig live');document.querySelectorAll('.spectate-grid,.spectate-meta,#spectateCricketBoard').forEach(el=>el.style.display='none')}
     async function refresh(){
       if(!matchId){setText('spectateTitle','Mangler kamp-ID');return false}
       const [{data,error},{data:fxData,error:fxError}]=await Promise.all([
@@ -171,7 +200,7 @@
       if(!m){blockPrivate();return false}
       match=m;
       names={[m.player1_id]:m.player1_name||'Spiller 1',[m.player2_id]:m.player2_name||'Spiller 2'};
-      document.querySelectorAll('.spectate-grid,.spectate-meta').forEach(el=>el.style.removeProperty('display'));
+      document.querySelectorAll('.spectate-grid,.spectate-meta,#spectateCricketBoard').forEach(el=>el.style.removeProperty('display'));
       render();
       return true;
     }
