@@ -36,3 +36,10 @@ test('Half-It uses correct per-player target, actual score, halvings and last co
  a.equal($('spectate100P1').textContent,'D7');a.equal($('spectate100P2').textContent,'BULL 50');a.equal($('spectateResult1').textContent,'40');a.equal($('spectate180P1').textContent,'4');a.equal($('spectateCheckout1').textContent,'1');a.equal($('spectateFastLeg1').textContent,'0');
 });
 test('unknown special stats are not invented',()=>{const $=render({...state,stageIndex:5,current:{kind:'clock',used:[3,3],pent:[0,0]}});a.equal($('spectate100P1').textContent,'–');a.equal($('spectate140P1').textContent,'–');a.equal($('spectate180P1').textContent,'–');});
+
+test('Half-It weighted hits count triple as three and misses count physical darts',()=>{
+ for(const [used,pent,hits,score,bom] of [[3,5,3,100,0],[3,3,1,60,2],[3,2,1,40,2],[3,0,0,0,3],[6,7,4,132,2]]){
+  const $=render({...state,stageIndex:6,current:{kind:'half',turn:1,used:[used,0],pent:[pent,0],halfScores:[score,0],specialStats:[{hits,halvings:0,lastRound:score},{hits:0,halvings:0}]}});
+  a.equal($('spectate140P1').textContent,String(pent));a.equal($('spectate180P1').textContent,String(bom));a.equal($('spectateDarts1').textContent,String(used));a.equal($('spectateResult1').textContent,String(score));
+ }
+});

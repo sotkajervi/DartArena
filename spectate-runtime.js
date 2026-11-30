@@ -77,7 +77,7 @@
       }else if(c.kind==='clock'){
         setPentathlonStatRow(slot,['MÅL','DOBLER','BOM','PILER IGJEN','BONUS'],[target,hits,misses,used===null?null:done?0:Math.max(0,42-used),clock===null||used===null?null:clock===21?Math.max(0,42-used):0]);
       }else{
-        setPentathlonStatRow(slot,['MÅL','TREFF','BOM','HALVERINGER','SISTE RUNDE'],[target,hits,misses,number(stats?.halvings),number(stats?.lastRound)]);
+        setPentathlonStatRow(slot,['MÅL','TREFF','BOM','HALVERINGER','SISTE RUNDE'],[target,points,misses,number(stats?.halvings),number(stats?.lastRound)]);
       }
     }
     function renderPentathlon(m){
