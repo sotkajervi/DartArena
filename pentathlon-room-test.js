@@ -3,8 +3,42 @@
 (()=>{
 'use strict';
 const R=window.DartArenaChallengeRoomState,E=window.DartArenaPentathlon;
+const $=id=>document.getElementById(id);
+// Archive mode deliberately never initializes a challenge room, scoring, or media.
+if(document.body?.dataset.hofArchive==='true'){
+ if(!E)return;
+ window.DartArenaPentathlonFinalPresentation=Object.freeze({
+  show(s,back){
+   document.body.classList.add('pt-online-test');
+   document.title='DartArena • Pentathlon-resultat';
+   const overlay=node('div','da-result-overlay');
+   overlay.id='ptStageOverlay';
+   overlay.innerHTML='<section class="da-result-card da-result-card--match pt-stage-modal" role="dialog" aria-modal="true" aria-labelledby="ptWinner">'+
+       '<h2 class="da-result-kicker">PENTATHLON · KAMP FERDIG</h2>'+
+       '<div id="ptFinished" class="pt-finished">'+
+       '<small>ALLE SJU ØVELSER FULLFØRT</small>'+
+       '<h3 id="ptWinner"></h3><p id="ptFinalText">Endelig resultat etter sju øvelser</p>'+
+       '<strong id="ptFinalScore"></strong>'+
+       '<div id="ptFinalDetails" class="pt-final-details"></div></div>'+
+       '<div class="da-result-actions"><button id="ptFinishedLobby" type="button" class="primary">Til Hall of Fame</button></div>'+
+       '</section>';
+   $('ptStageOverlay')?.remove();document.body.append(overlay);
+   renderPentathlonWinner(s.total[0]===s.total[1]?'Uavgjort':s.players[s.total[0]>s.total[1]?0:1]+' vant',s.total[0]!==s.total[1]);
+   preparePentathlonFinalSurface();
+   renderPentathlonFinalScore(s);
+   renderFinalPentathlon(s);
+   $('ptFinishedLobby').textContent='Til Hall of Fame';
+   $('ptFinishedLobby').onclick=back;
+   requestAnimationFrame(fitPentathlonFinal);
+   document.fonts?.ready?.then(()=>requestAnimationFrame(fitPentathlonFinal));
+   $('ptFinishedLobby').focus({preventScroll:true});
+  }
+ });
+ window.addEventListener('resize',()=>requestAnimationFrame(fitPentathlonFinal));
+ return;
+}
 if(!R||!E)return;
-const $=id=>document.getElementById(id),db=R.client(),challengeId=R.challengeId();
+const db=R.client(),challengeId=R.challengeId();
 if(!challengeId)return;
 let uid=null,challenge=null,record=null,channel=null,poll=null,pending=[],saving=false,lastInputTurn=null,sceneReady=false,sceneConfigured=false,sceneLoading=null,activeMatchId=null,entering=null;
 let bootReady=false,resumeMatchId=null;
@@ -659,7 +693,10 @@ function renderFinalPentathlon(s){
    for(let p=0;p<2;p++){
      if(stage.kind==='x01'){
        xDarts[p]+=Number(stage.used?.[p]||0);
-       for(const e of stage.entries||[]){
+       // Archived records contain aggregates rather than private visit entries.
+       if(Array.isArray(stage.x01_score)&&Array.isArray(stage.x01_tons)&&document.body?.dataset.hofArchive==='true'){
+         xScored[p]+=Number(stage.x01_score[p]||0);tons[p]+=Number(stage.x01_tons[p]||0);
+       }else for(const e of stage.entries||[]){
          if(e.type!=='visit'||e.player!==p)continue;
          xScored[p]+=Number(e.score||0);
          if(Number(e.score||0)>=100)tons[p]++;

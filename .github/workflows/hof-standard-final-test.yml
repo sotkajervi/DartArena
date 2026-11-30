@@ -1,0 +1,18 @@
+name: Hall of Fame standard final screen
+on:
+  push:
+    branches: ['test/hof-standard-final-screen-20261130']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/hof-standard-final.test.cjs tests/hof-archived-result.test.cjs tests/hall-of-fame-result-links.test.cjs tests/pentathlon-room-test.test.cjs tests/online-result-standardization.test.cjs tests/shared-online-result-labels.test.cjs
