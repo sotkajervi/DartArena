@@ -32,5 +32,5 @@ test('X01 boot uses the same preference resolver on every entry route',()=>{
   const h=read(path);
   assert.ok(h.indexOf("await script('profile-name-link.js")<h.indexOf("await script('match.js?v=20261201-pentanames1"));
  }
- assert.match(read('room.html'),/pentathlon-room-test\.js\?v=20261201-pentanames1/);
+ assert.match(read('room.html'),/pentathlon-room-test\.js\?v=20261201-visiblemic1/);
 });

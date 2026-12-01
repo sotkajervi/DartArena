@@ -93,6 +93,17 @@ function focusStageAction(){
  const action=$('ptReview')?.hidden ? $('ptCloseStageModal') : $('ptAdvance');
  action?.focus({preventScroll:true});
 }
+// Keep a single shared microphone control outside the clipped scoring sidebar.
+function placePentathlonMicrophone(scene){
+ const actions=scene.querySelector('.match-head .top-actions');
+ if(!actions)throw Error('Pentathlon: toppknapper mangler');
+ let mic=document.getElementById('micBtn');
+ if(!mic){mic=document.createElement('button');mic.id='micBtn';mic.type='button';mic.className='outline';mic.textContent='Mikrofon på';mic.disabled=true}
+ mic.hidden=false;
+ mic.classList.remove('wide','hidden');
+ if(mic.parentElement!==actions)actions.prepend(mic);
+ window.DartArenaMicrophone?.sync?.();
+}
 async function ensureScene(){
  if(sceneReady)return;
  if(sceneLoading)return sceneLoading;
@@ -298,17 +309,7 @@ async function ensureScene(){
    await host.enter();
    const local=document.getElementById('localVideoCard');
    local?.classList.add('focus-local-pip');
-   // Keep X01's ORIGINAL microphone button and its match-controls.js
-   // handlers. Move that same DOM element beside the original camera button.
-   // Do not create a second control or a Pentathlon-specific media handler.
-   const mic=local?.querySelector('#micBtn');
-   const camera=scene.querySelector('#cameraBtn');
-   const controls=scene.querySelector('.match-info');
-   if(mic&&camera&&controls){
-     mic.hidden=false;
-     mic.classList.add('wide');
-     camera.after(mic);
-   }
+   placePentathlonMicrophone(scene);
    document.body.classList.add('pt-online-test');
    sceneReady=true;
  })();
