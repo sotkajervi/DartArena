@@ -99,7 +99,8 @@
        // The match page owns the new authenticated SFU session.
        await script('match-preferred-media.js?v=20261031-owner1');
        // Module scope isolates match.js declarations from classic room.js globals.
-       await script('match.js?v=20261125-score-roll1',{module:true});
+       if(!window.DartArenaProfileLink?.resolve)await script('profile-name-link.js?v=20261127-displaynames1');
+       await script('match.js?v=20261201-pentanames1',{module:true});
        if(typeof window.DartArenaBootLiveMatch!=='function')throw Error('Kampmotor mangler');
        await window.DartArenaBootLiveMatch(liveMatchId);
        window.DartArenaMediaTrace?.mark('MATCH_ENGINE_BOOTED');
@@ -109,7 +110,8 @@
          // Load the EXACT X01 camera PiP and scoring-dock positioning module
          // before Pentathlon adapts the scoring controls. Never build a second dock.
          await script('opponent-focus.js?v=20261026-owncam-pip1');
-         await script('match-controls.js?v=20261123-action-label25');
+         await script('match-microphone.js?v=20261201-mic1');
+         await script('match-controls.js?v=20261201-mic1');
          await script('dartarena-dialog.js?v=20261027-correction2');
          await script('cancelled-match-modal.js?v=20261103-tournament-return3');
          await script('throw-log.js?v=20261125-score-roll1');
@@ -144,7 +146,8 @@
          'online-heatmap-chart.js?v=20261023-shareheat1',
          'online-heatmap-result.js?v=20261104-shared-auth1',
          'match-media-router.js?v=20261127-secureonly1',
-         'match-controls.js?v=20261123-action-label25',
+         'match-microphone.js?v=20261201-mic1',
+         'match-controls.js?v=20261201-mic1',
          'opponent-focus.js?v=20261026-owncam-pip1',
           'x01-stable-sidebar.js?v=20261104-measure1',
          'dartarena-dialog.js?v=20261027-correction2',

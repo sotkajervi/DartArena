@@ -59,7 +59,8 @@
        // match.js is now safe to load: tournament engine is IIFE scoped.
        // The match page owns the new authenticated SFU session.
        await script('match-preferred-media.js?v=20261031-owner1');
-       await script('match.js?v=20261125-score-roll1');
+       if(!window.DartArenaProfileLink?.resolve)await script('profile-name-link.js?v=20261127-displaynames1');
+       await script('match.js?v=20261201-pentanames1');
        if(typeof window.DartArenaBootLiveMatch!=='function')throw Error('Kampmotor mangler');
        await window.DartArenaBootLiveMatch(liveMatchId);
        window.DartArenaMediaTrace?.mark('MATCH_ENGINE_BOOTED');
@@ -73,7 +74,8 @@
          'online-heatmap-chart.js?v=20261023-shareheat1',
          'online-heatmap-result.js?v=20261102-live-id-fix3',
          'match-media-router.js?v=20261127-secureonly1',
-         'match-controls.js?v=20261102-samepage-dev1',
+         'match-microphone.js?v=20261201-mic1',
+         'match-controls.js?v=20261201-mic1',
          'opponent-focus.js?v=20261026-owncam-pip1',
          'dartarena-dialog.js?v=20261027-correction2',
          'cancelled-match-modal.js?v=20261103-tournament-return3',

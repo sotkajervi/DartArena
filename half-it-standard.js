@@ -125,8 +125,6 @@ async function startCamera(){
     stream.getVideoTracks().forEach(t=>t.enabled=true);
     $('localPlaceholder').classList.add('hidden');
     $('cameraBtn').textContent='Stopp kamera';
-    const a=stream.getAudioTracks()[0];
-    if($('micBtn'))$('micBtn').textContent=a?.enabled?'Mikrofon på':'Mikrofon av';
 
     try{publisherSfu?.close()}catch{}
     publisherSfu=new window.DartArenaSecureSFU(window.DARTARENA_SFU.secureWorkerUrl,{kind:'match',id:matchId},db);
@@ -182,7 +180,6 @@ $('cameraBtn').onclick=async()=>{
   $('cameraBtn').textContent=localCameraEnabled?'Stopp kamera':'Start kamera';
   await send('camera-state',{enabled:localCameraEnabled});
 };
-if($('micBtn'))$('micBtn').onclick=()=>{const t=stream?.getAudioTracks?.()[0];if(!t)return;t.enabled=!t.enabled;$('micBtn').textContent=t.enabled?'Mikrofon på':'Mikrofon av'};
 async function setPlayersUnavailable(){if(m)await db.from('profiles').update({status:'unavailable'}).in('id',[m.player1_id,m.player2_id])}
 function cleanup(){leaving=true;clearInterval(readyTimer);clearInterval(publicationTimer);readyTimer=publicationTimer=null;stream?.getTracks?.().forEach(t=>t.stop());stopHalfItZoom();halfItPictureSession?.stop();halfItPictureSession?.sourceTrack?.stop();halfItPictureSession=null;stream=null;publication=null;try{publisherSfu?.close()}catch{};try{subscriberSfu?.close()}catch{};publisherSfu=subscriberSfu=null;clearRemote(false);if(channel)db.removeChannel(channel).catch?.(()=>{});channel=null}
 $('cancelMatchBtn').onclick=async()=>{if(!m||m.status!=='playing'||!confirm('Vil du avbryte kampen?'))return;const b=$('cancelMatchBtn');b.disabled=true;b.textContent='Avbryter…';const{error}=await db.from('matches').update({status:'cancelled',finished_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq('id',m.id);if(error){b.disabled=false;b.textContent='Avbryt kamp';return $('matchMessage').textContent='Kunne ikke avbryte: '+error.message}await setPlayersUnavailable();window.opener?.postMessage({type:'dartarena-match-ended',id:m.id},location.origin);window.close();if(!window.closed)location.href='./'};

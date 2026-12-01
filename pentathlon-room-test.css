@@ -264,8 +264,10 @@ body.pt-online-test #ptPointsOverlay .pt-guide-note{font-size:11px;margin-top:12
 body.pt-online-test #ptPointsButton{white-space:nowrap}
 @media(max-width:700px){body.pt-online-test #ptPointsButton{padding:7px 8px;font-size:11px}}
 
-/* Reuse the existing X01 media buttons in the sidebar; no new media UI. */
-body.pt-online-test #ptPanel .match-info > #micBtn{display:block;width:100%;margin-top:6px}
+/* Keep the microphone reachable on both turns, even with a clipped sidebar. */
+body.pt-online-test .match-head .top-actions{flex-wrap:wrap;justify-content:flex-end;gap:6px;min-width:0}
+body.pt-online-test .match-head .top-actions #micBtn{position:static;display:inline-flex;align-items:center;justify-content:center;width:auto;max-width:100%;margin:0;white-space:nowrap}
+@media(max-width:700px){body.pt-online-test .match-head .top-actions{justify-content:flex-start}body.pt-online-test .match-head .top-actions #micBtn{flex:1 1 auto}}
 
 /* Stage completion: match the existing .da-dialog-card exactly.
    The match-room/global section rules otherwise override its border. */

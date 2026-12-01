@@ -23,8 +23,10 @@
    window.DartArenaTransferredMediaOwnership=state.takeMediaOwnership?.()||null;
    await load('cricket-mark-history.js?v=20261125-mark-sync1');
    await load('cricket-correction-dialog.js?v=20261130-correction1');
+   if(!window.DartArenaProfileLink?.resolve)await load('profile-name-link.js?v=20261127-displaynames1');
    await load('cricket-seamless-bundle.js?v=20261201-displaynames1');
    await window.DartArenaBootCricketSeamless(liveMatchId);
+   await load('match-microphone.js?v=20261201-mic1');
    await load('cricket-leg-starter.js?v=20261104-starter-badge1');
    // Bind the existing DartArena confirmation dialog to Cricket cancellation.
    await load('dartarena-dialog.js?v=20261002-dialog1');
@@ -35,7 +37,7 @@
    // Load after the Cricket board exists, before SFU attaches its live tracks.
    await load('opponent-focus.js?v=20261105-cricket-pip1');
    await load('cricket-status-align.js?v=20261104-stable-video-height1');
-   await load('cricket-sfu-media.js?v=20261104-dev1');
+   await load('cricket-sfu-media.js?v=20261201-cricket-rejoin1');
    await load('shared-results.js?v=20261125-stat-align1');
    await load('post-match-media-lifecycle.js?v=20261104-shared-auth1');
    const deadline=Date.now()+15000;

@@ -46,7 +46,14 @@ let lastCompletionPopupKey=null,stageReadyError='',cancelled=false;
 const copy=o=>JSON.parse(JSON.stringify(o));
 const clean=o=>{const a=copy(o);delete a.undo;return a};
 const game=()=>record?.state,stage=()=>game()?.current;
-let matchPlayerIds=null;
+let matchPlayerIds=null,displayNames=null;
+// Presentation only: never replace the authoritative state or its saved names.
+function withDisplayNames(state,labels){return labels?{...state,players:state.players.map((name,i)=>labels[i]||name)}:state}
+async function resolveDisplayNames(ids,profiles){
+ if(!profiles){const {data,error}=await db.from('profiles').select('id,username').in('id',ids);if(error)return null;profiles=data||[]}
+ const shown=window.DartArenaProfileLink?.resolve?await window.DartArenaProfileLink.resolve(db,profiles,{fresh:true}):Object.fromEntries(profiles.map(p=>[p.id,p.username]));
+ return ids.map(id=>shown[id]||null);
+}
 const player=()=>matchPlayerIds?matchPlayerIds.indexOf(uid):(uid===challenge?.challenger_id?0:1);
 const isCancelled=()=>cancelled||(!!activeMatchId&&window.DartArenaMatchEngineState?.match?.()?.id===activeMatchId&&window.DartArenaMatchEngineState.match().status==='cancelled');
 const mine=()=>!isCancelled()&&game()?.status==='playing'&&stage()?.turn===player();
@@ -85,6 +92,17 @@ function setup(){
 function focusStageAction(){
  const action=$('ptReview')?.hidden ? $('ptCloseStageModal') : $('ptAdvance');
  action?.focus({preventScroll:true});
+}
+// Keep a single shared microphone control outside the clipped scoring sidebar.
+function placePentathlonMicrophone(scene){
+ const actions=scene.querySelector('.match-head .top-actions');
+ if(!actions)throw Error('Pentathlon: toppknapper mangler');
+ let mic=document.getElementById('micBtn');
+ if(!mic){mic=document.createElement('button');mic.id='micBtn';mic.type='button';mic.className='outline';mic.textContent='Mikrofon på';mic.disabled=true}
+ mic.hidden=false;
+ mic.classList.remove('wide','hidden');
+ if(mic.parentElement!==actions)actions.prepend(mic);
+ window.DartArenaMicrophone?.sync?.();
 }
 async function ensureScene(){
  if(sceneReady)return;
@@ -291,17 +309,7 @@ async function ensureScene(){
    await host.enter();
    const local=document.getElementById('localVideoCard');
    local?.classList.add('focus-local-pip');
-   // Keep X01's ORIGINAL microphone button and its match-controls.js
-   // handlers. Move that same DOM element beside the original camera button.
-   // Do not create a second control or a Pentathlon-specific media handler.
-   const mic=local?.querySelector('#micBtn');
-   const camera=scene.querySelector('#cameraBtn');
-   const controls=scene.querySelector('.match-info');
-   if(mic&&camera&&controls){
-     mic.hidden=false;
-     mic.classList.add('wide');
-     camera.after(mic);
-   }
+   placePentathlonMicrophone(scene);
    document.body.classList.add('pt-online-test');
    sceneReady=true;
  })();
@@ -789,7 +797,7 @@ function render(){
  if(!record)return;
  if(!sceneReady)return;
  if(isCancelled()){presentCancellation();return}
- const panel=$('ptPanel'),s=game(),c=s.current;
+ const panel=$('ptPanel'),s=withDisplayNames(game(),displayNames),c=s.current;
  panel.hidden=false;
  const live=s.status==='playing',review=s.status==='review',finished=s.status==='finished';
  // X01 opponent-focus watches this existing grid class to position own
@@ -806,7 +814,8 @@ function render(){
  $('ptProgressTitle').textContent=finished?'PENTATHLON FULLFØRT':'ØVELSE '+(s.stageIndex+1)+' AV '+E.STAGES.length;
  const formatEl=$('matchFormat');
  if(formatEl)formatEl.textContent=finished?'PENTATHLON · FULLFØRT':'PENTATHLON · '+(s.stageIndex+1)+'/7 · '+stLabel(s.stageIndex);
- const titleEl=$('matchTitle');if(titleEl)titleEl.textContent=s.players[0]+' vs '+s.players[1];
+ const titleEl=$('matchTitle');if(titleEl){titleEl.setAttribute('data-no-i18n','');titleEl.textContent=s.players[0]+' vs '+s.players[1]}
+ for(const [id,index] of [['localVideoName',player()],['remoteVideoName',1-player()]]){const el=$(id);if(el&&index>=0&&index<2){el.dataset.userId=matchPlayerIds[index];el.setAttribute('data-no-i18n','');el.textContent=s.players[index]}}
  const progress=$('ptProgress');progress.replaceChildren();
  E.STAGES.forEach((item,i)=>{
    const step=node('div',s.summaries[i]?'done':i===s.stageIndex?'active':'',String(i+1));
@@ -824,7 +833,7 @@ function render(){
    const x01=c.kind==='x01';
    const avg=x01?(c.used[i]?scored*3/c.used[i]:0):(visits?c.pent[i]/visits:0);
    const nameEl=$('ptName'+i);
-   nameEl.textContent=s.players[i];
+   nameEl.dataset.userId=matchPlayerIds[i];nameEl.setAttribute('data-no-i18n','');nameEl.textContent=s.players[i];
    if(c.starter===i&&live){
      const marker=window.DartArenaLegStarterMarkerUI?.create?.();
      if(marker){
@@ -981,6 +990,7 @@ async function enter({matchId,resuming=false,mediaManaged=false}={}){
    const {data:players,error:pe}=await db.from('profiles')
      .select('id,username').in('id',[m.player1_id,m.player2_id]);
    if(pe)throw pe;
+   displayNames=await resolveDisplayNames(matchPlayerIds,players||[]);
    const name=id=>players?.find(p=>p.id===id)?.username||'Spiller';
    const seed=E.create({name1:name(m.player1_id),name2:name(m.player2_id),
      starter:m.match_starter_id===m.player1_id?0:1});
@@ -1019,7 +1029,7 @@ async function showFinishedResult(matchId){
        ||archived.state?.summaries?.length!==E.STAGES.length
        ||![archived.player1_id,archived.player2_id].includes(uid))
      throw Error('Fullført Pentathlon-resultat mangler.');
-   const s=archived.state;
+   const s=withDisplayNames(archived.state,await resolveDisplayNames([archived.player1_id,archived.player2_id]));
    // Use EXACTLY the same final summary renderer and player stats as the
    // live match's end-of-game popup, on X01's result-card surface.
    document.body.classList.add('pt-online-test');
