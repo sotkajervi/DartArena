@@ -40,26 +40,26 @@ function createRoom({ buttonPresent = true, popupBlocked = false } = {}) {
   vm.runInNewContext(script, context);
   return {
     opens, alerts, navigations, handlers,
-    click() { assert.equal(typeof handlers.click, 'function'); handlers.click(); }
+    click() { assert.equal(typeof handlers.click, 'function'); handlers.click({preventDefault(){},stopImmediatePropagation(){}}); }
   };
 }
 
-test('lobby opens from a direct click in a named, reusable tab', () => {
+test('lobby opens from a direct click in a fresh isolated tab', () => {
   const view = createRoom();
   view.click();
   assert.equal(view.opens.length, 1);
-  assert.deepEqual(view.opens[0], { url: './', name: 'dartarena-lobby' });
+  assert.deepEqual(view.opens[0], { url: './', name: '_blank' });
   assert.deepEqual(view.navigations, []);
   assert.deepEqual(view.alerts, []);
 });
 
-test('repeated clicks reuse the same named target', () => {
+test('repeated clicks always request a fresh tab', () => {
   const view = createRoom();
   view.click();
   view.click();
   assert.equal(view.opens.length, 2);
-  assert.equal(view.opens[0].name, 'dartarena-lobby');
-  assert.equal(view.opens[1].name, 'dartarena-lobby');
+  assert.equal(view.opens[0].name, '_blank');
+  assert.equal(view.opens[1].name, '_blank');
   assert.deepEqual(view.navigations, []);
 });
 
@@ -81,7 +81,7 @@ test('the ordinary waiting room has an independent lobby button and cancel actio
   const html = fs.readFileSync(path.join(root, 'room.html'), 'utf8');
   assert.match(html, /id="openLobbyTabBtn"[^>]*>Åpne lobby i ny fane/);
   assert.match(html, /id="leaveRoomBtn"[^>]*>Avbryt venterom/);
-  assert.match(html, /open-lobby-tab\.js\?v=20261013-roomjdc1/);
+  assert.match(html, /open-lobby-tab\.js\?v=20261201-lobby-isolation1/);
   const room = fs.readFileSync(path.join(root, 'room.js'), 'utf8');
   assert.match(room, /\$\('leaveRoomBtn'\)\.onclick=async/);
   assert.match(room, /location\.replace\('\.\/'\)/);
@@ -93,7 +93,7 @@ test('the JDC online match has a visible lobby button alongside its cancel actio
   assert.match(html, /id="openLobbyTabBtn"[^>]*>Åpne lobby i ny fane/);
   assert.match(html, /id="cancelMatchBtn"[^>]*>Avbryt kamp/);
   assert.match(html, /id="closeMatchBtn"[^>]*class="outline hidden"/);
-  assert.match(html, /open-lobby-tab\.js\?v=20261013-roomjdc1/);
+  assert.match(html, /open-lobby-tab\.js\?v=20261201-lobby-isolation1/);
   const jdc = fs.readFileSync(path.join(root, 'jdc-match.js'), 'utf8');
   assert.match(jdc, /\$\('closeMatchBtn'\)\.onclick=goLobby/);
   assert.doesNotMatch(script, /cancelMatchBtn|closeMatchBtn|submit_jdc_match_turn/);
@@ -103,7 +103,7 @@ test('tournament waiting room can open lobby without losing Til turnering', () =
   const html = fs.readFileSync(path.join(root, 'tournament-match-room.html'), 'utf8');
   assert.match(html, /id="openLobbyTabBtn"[^>]*>Åpne lobby i ny fane/);
   assert.match(html, /id="backBtn"[^>]*>Til turnering/);
-  assert.match(html, /open-lobby-tab\.js\?v=20261013-roomjdc1/);
+  assert.match(html, /open-lobby-tab\.js\?v=20261201-lobby-isolation1/);
   const room = fs.readFileSync(path.join(root, 'tournament-match-room.js'), 'utf8');
   assert.match(room, /\$\('backBtn'\)\.onclick=/);
   assert.match(room, /location\.href=matchUrl\(liveId\)/);
@@ -111,7 +111,7 @@ test('tournament waiting room can open lobby without losing Til turnering', () =
 
 test('normal active matches keep their own working lobby button', () => {
   const script = fs.readFileSync(path.join(root, 'secure-match-cancel.js'), 'utf8');
-  assert.match(script, /window\.open\('\.\/','dartarena-lobby'\)/);
+  assert.match(script, /window\.open\('\.\/','_blank'\)/);
   assert.match(script, /close\.textContent='Åpne lobby i ny fane'/);
 });
 
@@ -120,7 +120,7 @@ test('tournament match exposes a lobby action without replacing existing control
   assert.match(html, /id="openLobbyTabBtn" class="outline hidden"[^>]*>Åpne lobby i ny fane/);
   assert.match(html, /id="cancelMatchBtn" class="danger">Avbryt kamp/);
   assert.match(html, /id="closeMatchBtn" class="outline">Lukk kampfane/);
-  assert.match(html, /open-lobby-tab\.js\?v=20261013-roomjdc1/);
+  assert.match(html, /open-lobby-tab\.js\?v=20261201-lobby-isolation1/);
   assert.match(html, /tournament-match-sync\.js\?v=20261013-tournlobby1/);
 });
 
