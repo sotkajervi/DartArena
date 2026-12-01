@@ -31,6 +31,7 @@ function prepare({ tournament = false, playing = false, blockPopup = false } = {
   };
   const message = { textContent: '' };
   const location = {
+    pathname: '/match.html',
     search: tournament ? '?id=match-1&tournamentMatch=t-1' : '?id=match-1',
     origin: 'https://dartarena.test',
     set href(value) { navigations.push(value); },
