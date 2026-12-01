@@ -23,8 +23,10 @@
    window.DartArenaTransferredMediaOwnership=state.takeMediaOwnership?.()||null;
    await load('cricket-mark-history.js?v=20261125-mark-sync1');
    await load('cricket-correction-dialog.js?v=20261130-correction1');
+   if(!window.DartArenaProfileLink?.resolve)await load('profile-name-link.js?v=20261127-displaynames1');
    await load('cricket-seamless-bundle.js?v=20261201-displaynames1');
    await window.DartArenaBootCricketSeamless(liveMatchId);
+   await load('match-microphone.js?v=20261201-mic1');
    await load('cricket-leg-starter.js?v=20261104-starter-badge1');
    // Bind the existing DartArena confirmation dialog to Cricket cancellation.
    await load('dartarena-dialog.js?v=20261002-dialog1');

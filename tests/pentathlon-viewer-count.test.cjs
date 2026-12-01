@@ -12,7 +12,7 @@ test('Pentathlon shows the common viewer pill, after the live match is ready',()
  a.doesNotMatch(read('pentathlon-room-test.css'),/#viewerCount\s*\{[^}]*display\s*:\s*none/);
  a.match(read('match.html'),/id="viewerCountNumber"/);
  a.match(read('match-scene-host.js'),/header.innerHTML=matchHeader/);
- a.match(read('room.html'),/challenge-same-page-handoff-dev\.js\?v=20261130-pentaspectate1/);
+ a.match(read('room.html'),/challenge-same-page-handoff-dev\.js\?v=20261201-mic1/);
 });
 test('Existing Presence counter deduplicates viewers and excludes players',()=>{
  const src=read('spectator-presence.js');
