@@ -1,0 +1,21 @@
+name: Cricket display names regression
+on:
+  push:
+    branches: ['fix/cricket-display-names-20261201']
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check cricket.js && node --check cricket-seamless-bundle.js && node --check cricket-seamless-handoff.js
+      - run: node --test tests/cricket-display-names.test.cjs tests/lobby-display-names.test.cjs tests/cricket-mark-history.test.cjs tests/cricket-correction-popup.test.cjs tests/cricket-spectator-score.test.cjs tests/spectator-camera-start.test.cjs

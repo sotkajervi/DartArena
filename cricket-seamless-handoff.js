@@ -23,7 +23,7 @@
    window.DartArenaTransferredMediaOwnership=state.takeMediaOwnership?.()||null;
    await load('cricket-mark-history.js?v=20261125-mark-sync1');
    await load('cricket-correction-dialog.js?v=20261130-correction1');
-   await load('cricket-seamless-bundle.js?v=20261130-correction1');
+   await load('cricket-seamless-bundle.js?v=20261201-displaynames1');
    await window.DartArenaBootCricketSeamless(liveMatchId);
    await load('cricket-leg-starter.js?v=20261104-starter-badge1');
    // Bind the existing DartArena confirmation dialog to Cricket cancellation.
