@@ -99,7 +99,8 @@
        // The match page owns the new authenticated SFU session.
        await script('match-preferred-media.js?v=20261031-owner1');
        // Module scope isolates match.js declarations from classic room.js globals.
-       await script('match.js?v=20261125-score-roll1',{module:true});
+       if(!window.DartArenaProfileLink?.resolve)await script('profile-name-link.js?v=20261127-displaynames1');
+       await script('match.js?v=20261201-pentanames1',{module:true});
        if(typeof window.DartArenaBootLiveMatch!=='function')throw Error('Kampmotor mangler');
        await window.DartArenaBootLiveMatch(liveMatchId);
        window.DartArenaMediaTrace?.mark('MATCH_ENGINE_BOOTED');

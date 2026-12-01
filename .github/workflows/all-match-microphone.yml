@@ -17,5 +17,5 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --check cricket.js && node --check cricket-sfu-media.js && node --check match-microphone.js && node --check match-controls.js && node --check room.js && node --check cricket-seamless-handoff.js && node --check half-it-standard.js
-      - run: node --test tests/cricket-refresh-media.test.cjs tests/all-match-microphone.test.cjs tests/cricket-display-names.test.cjs tests/cricket-mark-history.test.cjs tests/half-it-online-layout.test.cjs tests/pentathlon-room-test.test.cjs tests/pentathlon-viewer-count.test.cjs tests/secure-media-fallback.test.cjs tests/spectator-camera-start.test.cjs tests/remote-audio-autounlock.test.cjs tests/owner-sfu-rollback.test.cjs
+      - run: node --check match.js && node --check pentathlon-room-test.js && node --check cricket.js && node --check cricket-sfu-media.js && node --check match-microphone.js && node --check match-controls.js && node --check room.js && node --check cricket-seamless-handoff.js && node --check half-it-standard.js
+      - run: node --test tests/pentathlon-display-names.test.cjs tests/cricket-refresh-media.test.cjs tests/all-match-microphone.test.cjs tests/cricket-display-names.test.cjs tests/cricket-mark-history.test.cjs tests/half-it-online-layout.test.cjs tests/pentathlon-room-test.test.cjs tests/pentathlon-viewer-count.test.cjs tests/secure-media-fallback.test.cjs tests/spectator-camera-start.test.cjs tests/remote-audio-autounlock.test.cjs tests/owner-sfu-rollback.test.cjs
