@@ -97,7 +97,7 @@ test('finished match lobby button also opens a separate tab', async () => {
   await screen.click('close');
   assert.equal(screen.openedTabs.length, 1);
   assert.equal(screen.openedTabs[0].url, './');
-  assert.equal(screen.openedTabs[0].name, 'dartarena-lobby');
+  assert.equal(screen.openedTabs[0].name, '_blank');
   assert.equal(screen.openedTabs[0].tab.opener, null);
   assert.equal(screen.openedTabs[0].tab.focusCount, 1);
   assert.deepEqual(screen.navigations, []);
@@ -123,13 +123,13 @@ test('blocked lobby popup leaves the match intact and warns the player', async (
   assert.equal(screen.rpcCalls, 0);
 });
 
-test('repeated lobby clicks use a reusable named tab instead of new random names', async () => {
+test('repeated lobby clicks request independent tabs', async () => {
   const screen = prepare({ playing: true });
   await screen.click('close');
   await screen.click('close');
   assert.equal(screen.openedTabs.length, 2);
-  assert.equal(screen.openedTabs[0].name, 'dartarena-lobby');
-  assert.equal(screen.openedTabs[1].name, 'dartarena-lobby');
+  assert.equal(screen.openedTabs[0].name, '_blank');
+  assert.equal(screen.openedTabs[1].name, '_blank');
   assert.deepEqual(screen.navigations, []);
 });
 
@@ -152,7 +152,7 @@ test('tournament close guard still uses the existing window-close behavior', asy
 test('all normal online match variants load the refreshed lobby-return handler', () => {
   for (const file of ['match.html', 'cricket.html', 'half-it.html', '61-match.html']) {
     const html = fs.readFileSync(path.join(root, file), 'utf8');
-    assert.match(html, /secure-match-cancel\.js\?v=20261013-lobbytab1/);
+    assert.match(html, /secure-match-cancel\.js\?v=20261201-lobby-isolation1/);
   }
 });
 

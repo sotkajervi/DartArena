@@ -52,8 +52,9 @@
       event.stopImmediatePropagation();
       if(!tournamentRoom){
         // This runs directly on the player's click: no async popup blocking.
-        // Reuse an existing lobby tab if this button is clicked again.
-        const lobbyTab=window.open('./','dartarena-lobby');
+        // A named lobby tab may now contain this or another live match.
+        // Never target an existing tab from this action.
+        const lobbyTab=window.open('./','_blank');
         if(lobbyTab){
           try{lobbyTab.opener=null;lobbyTab.focus()}catch{}
         }else alert('Nettleseren blokkerte lobbyfanen. Tillat popup-vinduer for DartArena.');
