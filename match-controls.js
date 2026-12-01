@@ -6,14 +6,12 @@
     document.head.appendChild(roleScript);
   }
 
-  const mic=document.getElementById('micBtn');
   const camera=document.getElementById('cameraBtn');
   const remoteAudio=document.getElementById('remoteAudioBtn');
   const remoteVideo=document.getElementById('remoteVideo');
   const localVideo=document.getElementById('localVideo');
   const localPlaceholder=document.getElementById('localPlaceholder');
   const remotePlaceholder=document.getElementById('remotePlaceholder');
-  let micOn=true;
   let audioWanted=true;
   let audioUnlocked=false;
   let cameraBusy=false;
@@ -31,23 +29,6 @@
   }
   function liveVideoTracks(){return getStream()?.getVideoTracks?.().filter(t=>t.readyState==='live')||[]}
   function cameraOn(){const tracks=liveVideoTracks();return tracks.length>0&&tracks.some(t=>t.enabled)}
-
-  function syncMic(){
-    try{
-      const tracks=getStream()?.getAudioTracks?.()||[];
-      tracks.forEach(t=>t.enabled=micOn);
-      if(mic){
-        mic.disabled=!tracks.length;
-        mic.textContent=micOn?'Mikrofon av':'Mikrofon på';
-        mic.classList.toggle('danger',!micOn);
-      }
-    }catch{if(mic)mic.disabled=true}
-  }
-
-  if(mic){
-    mic.onclick=()=>{micOn=!micOn;syncMic()};
-    mic.disabled=true;
-  }
 
   async function broadcastCamera(enabled){
     try{
@@ -129,7 +110,6 @@
         cameraBusy=false;
         camera.disabled=false;
         syncCameraButton();
-        syncMic();
       }
     };
   }
@@ -200,7 +180,6 @@
   }
 
   setInterval(()=>{
-    syncMic();
     syncCameraButton();
     // SFU media restarts after outages. Its audio unlocker owns sound playback,
     // including newly attached remote streams; do not force muted=false based on

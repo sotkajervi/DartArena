@@ -11,7 +11,24 @@ test('authenticated publish and subscribe, local close only, repeated rooms',asy
  a.ok(peers.every(p=>p.signalingState==='closed'));a.equal(requests.length,30);
  a.ok(requests.every(r=>r.opt.headers.Authorization==='Bearer test-token'&&r.opt.headers['X-DartArena-Room-Kind']==='challenge'));a.ok(requests.some(r=>r.path.endsWith('/subscribe')&&r.opt.headers['X-DartArena-SFU-Intent']==='subscribe'));a.ok(!requests.some(r=>r.path.endsWith('/close')));
 });
-test('all active entrypoints use rollback cache version',()=>{for(const path of ["61-match.html","cricket.html","half-it-bootstrap.js","half-it.html","jdc-match.html","match.html","room.html","spectate.html","tournament-match-room.html","tournament-match-viewer.html"]){const s=fs.readFileSync(path,'utf8');a.match(s,/(sfu-client-secure|half-it-bootstrap)\.js\?v=20261128-rollback1/);a.doesNotMatch(s,/(sfu-client-secure|half-it-bootstrap)\.js\?v=20261127-close1/)}});
+test('all active entrypoints use rollback cache version',()=>{
+ const direct=["61-match.html","cricket.html","jdc-match.html","match.html","room.html","spectate.html","tournament-match-room.html","tournament-match-viewer.html"];
+ for(const path of direct){
+  const s=fs.readFileSync(path,'utf8');
+  const refs=[...s.matchAll(/sfu-client-secure\.js\?v=([^"'&\s]+)/g)];
+  a.ok(refs.length>0,path);
+  for(const ref of refs)a.equal(ref[1],'20261128-rollback1',path);
+ }
+ // Half-It loads SFU indirectly; its bootstrap cache key changes independently.
+ const html=fs.readFileSync('half-it.html','utf8');
+ const bootstrapRefs=[...html.matchAll(/half-it-bootstrap\.js\?v=([^"'&\s]+)/g)];
+ a.equal(bootstrapRefs.length,1);
+ a.equal(bootstrapRefs[0][1],'20261201-mic-sidebar1');
+ const bootstrap=fs.readFileSync('half-it-bootstrap.js','utf8');
+ const refs=[...bootstrap.matchAll(/sfu-client-secure\.js\?v=([^"'&\s]+)/g)];
+ a.equal(refs.length,2,'both Half-It modes must load the rollback SFU client');
+ for(const ref of refs)a.equal(ref[1],'20261128-rollback1');
+});
 test('authenticated request refreshes once for 401 but not 403; no unauthenticated requests',async()=>{
  const responses=[401,200,403];const sent=[];let refreshes=0;
  const auth={auth:{getSession:async()=>({data:{session:{access_token:'old-token'}}}),refreshSession:async()=>{refreshes++;return{data:{session:{access_token:'new-token'}}}}}};
