@@ -37,7 +37,7 @@
    // Load after the Cricket board exists, before SFU attaches its live tracks.
    await load('opponent-focus.js?v=20261105-cricket-pip1');
    await load('cricket-status-align.js?v=20261104-stable-video-height1');
-   await load('cricket-sfu-media.js?v=20261104-dev1');
+   await load('cricket-sfu-media.js?v=20261201-cricket-rejoin1');
    await load('shared-results.js?v=20261125-stat-align1');
    await load('post-match-media-lifecycle.js?v=20261104-shared-auth1');
    const deadline=Date.now()+15000;

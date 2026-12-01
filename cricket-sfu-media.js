@@ -1,6 +1,5 @@
-// Cloudflare SFU transport for player-to-player media in a live X01 match.
-// Scoring/state continue to use match.js + Supabase Realtime; this file replaces
-// the fragile direct browser-to-browser WebRTC media path with Cloudflare SFU.
+// Shared authenticated SFU for direct, refreshed and seamless Cricket matches.
+// Both entry routes publish on the same match-player-sfu channel.
 (()=>{
   if(window.__dartArenaMatchSfuMedia||window.DARTARENA_POSTMATCH_MEDIA_STOPPED)return;
   window.__dartArenaMatchSfuMedia=true;
@@ -66,6 +65,7 @@
   const safeOther=()=>engine()?.opponentId?.()||null;
   const engine=()=>window.DartArenaMatchEngineState;
   const safeStream=()=>engine()?.stream?.()||null;
+  const safeReady=()=>engine()?.ready?.()?.local===true;
   const safeDb=()=>engine()?.client?.()||null;
   const safeMatchId=()=>engine()?.matchId?.()||new URLSearchParams(location.search).get('id');
   const el=id=>document.getElementById(id);
@@ -136,7 +136,7 @@
   async function recoverPublisher(reason){
     if(stopped||window.DARTARENA_POSTMATCH_MEDIA_STOPPED||publishing||!hasPublishableTracks())return;
     if(window.navigator?.onLine===false)return;
-    if(!(()=>{try{return !!localReady}catch{return false}})())return;
+    if(!safeReady())return;
     const now=Date.now();
     if(now-lastPublisherRepairAt<PUBLISHER_REPAIR_COOLDOWN_MS)return;
     lastPublisherRepairAt=now;
@@ -215,9 +215,7 @@
 
   async function publish(force=false){
     if(stopped||publishing||!hasPublishableTracks())return;
-    let ready=false;
-    try{ready=!!localReady}catch{}
-    if(!ready)return;
+    if(!safeReady())return;
 
     const signature=trackSignature();
     if(!force&&publication&&signature===publishedSignature){
@@ -281,7 +279,7 @@
     const placeholder=el('remotePlaceholder');
     // In the opt-in same-page transition, retain the waiting-room image until
     // a new video track is received. Do not overwrite it with an empty stream.
-    const seamless=(new URLSearchParams(location.search).get('samePageDev')==='1'||new URLSearchParams(location.search).get('challengeSeamlessDev')==='1');
+    const seamless=document.body.classList.contains('da-cricket-seamless');
     const incomingStream=seamless?new MediaStream():null;
     if(seamless)handoffRemoteStream=null;
     const activateIncoming=()=>{
@@ -411,36 +409,12 @@
     return true;
   }
 
-  function disableDirectP2P(){
-    // In same-page challenges, match.js runs as an ES module but room.js owns
-    // the classic-script peer globals. Mutating them or calling destroyPeer()
-    // here tears down the STILL-VISIBLE waiting-room video before match SFU
-    // is ready. Let the handoff release the old room after both players are ready.
-    if(new URLSearchParams(location.search).get('challengeSeamlessDev')==='1'&&
-       /\/room(?:\.html)?$/.test(location.pathname))return;
-    // Keep the existing match Realtime channel for scoring/readiness, but prevent it
-    // from creating a direct RTCPeerConnection or entering the old reset loop.
-    try{ensureOffer=async()=>{}}catch{}
-    try{handleSignal=async()=>{}}catch{}
-    try{armAnswerWatch=()=>{}}catch{}
-    try{requestReset=async()=>{}}catch{}
-    try{startOffererRecovery=async()=>{}}catch{}
-    try{hardFailure=()=>{}}catch{}
-    try{
-      startHeartbeat=function(){
-        try{clearInterval(readyTimer)}catch{}
-        try{readyTimer=setInterval(()=>{if(!leaving&&localReady)send('ready',{generation}).catch(()=>{})},5000)}catch{}
-      };
-    }catch{}
-    try{if(pc)destroyPeer(false)}catch{}
-  }
-
   function debugText(){
     const local=safeStream();
     const remote=remoteMedia();
     return [
       'MEDIA: CLOUDFLARE SFU',
-      `LOCAL READY: ${(()=>{try{return !!localReady}catch{return false}})()}`,
+      `LOCAL READY: ${safeReady()}`,
       `CHANNEL: ${mediaChannel?.state||'none'}`,
       `PUBLISHER: ${publication?.sessionId||'none'}`,
       `SUBSCRIBER: ${sfu?.subscriberSessionId||'none'}`,
@@ -471,14 +445,11 @@
     }
   }
 
-  disableDirectP2P();
-
   // Bootstrap only until the media channel exists. The channel callback and
   // one-second watcher handle publication and later camera changes; keeping this
   // 150 ms timer running forever duplicated that work.
   const boot=setInterval(()=>{
     if(stopped){clearInterval(boot);return;}
-    disableDirectP2P();
     if(!setupChannel())return;
     clearInterval(boot);
   },150);
@@ -491,7 +462,6 @@
     if(stopped||watchdogRunning)return;
     watchdogRunning=true;
     try{
-    disableDirectP2P();
     setupChannel();
     const signature=trackSignature();
     if((offlineObserved||publisherNeedsRepair())&&window.navigator?.onLine!==false){
