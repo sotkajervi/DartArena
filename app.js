@@ -137,6 +137,10 @@ async function initializeAuth(){
  showAuth();
 }
 
+window.addEventListener('dartarena:session-restored',()=>{
+ if(!lobbyStarted&&!lobbyEnteringUserId)void initializeAuth().catch(error=>console.warn('Lobby recovery failed',error));
+});
+
 initializeAuth().catch(error=>{
  console.error('Auth initialization failed',error);
  showSessionError('Kunne ikke starte DartArena. Prøv igjen.');

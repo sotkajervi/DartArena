@@ -17,5 +17,5 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --check app.js && node --check lobby-presence.js && node --check active-matches.js
-      - run: node --test tests/auth-nickname-guidance.test.cjs tests/hidden-lobby-pause.test.cjs tests/challenge-outgoing.test.cjs tests/lobby-social.test.cjs tests/lobby-display-names.test.cjs tests/tournament-realtime-auth-gate.test.cjs
+      - run: node --check app.js && node --check lobby-presence.js && node --check active-matches.js && node --check lobby-session-guard.js
+      - run: node --test tests/auth-nickname-guidance.test.cjs tests/hidden-lobby-pause.test.cjs tests/lobby-session-guard.test.cjs tests/challenge-outgoing.test.cjs tests/lobby-social.test.cjs tests/lobby-display-names.test.cjs tests/tournament-realtime-auth-gate.test.cjs
