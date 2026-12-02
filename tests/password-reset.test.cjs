@@ -8,16 +8,17 @@ const compiled = '// Generated from src/pages/password-reset.ts. Do not edit dir
 const tick = () => new Promise(resolve => setImmediate(resolve));
 async function setup(hash = '', options = {}) {
   const nodes = {};
-  for (const id of ['resetMessage','requestForm','passwordForm','savePassword','sendReset','resetEmail','newPassword','confirmPassword']) {
+  for (const id of ['resetMessage','requestForm','passwordForm','savePassword','sendReset','resetEmail','codeForm','codeEmail','resetCode','verifyResetCode','newPassword','confirmPassword']) {
     nodes[id] = { textContent: '', className: '', value: '', hidden: id === 'passwordForm', disabled: id === 'savePassword', focus() {}, reset() { nodes.newPassword.value = nodes.confirmPassword.value = ''; } };
   }
   let callback;
-  const calls = { update: [], request: [], signout: [], history: [] };
-  const user = { id: 'existing-account' };
+  const calls = { update: [], request: [], verify: [], signout: [], history: [] };
+  const user = { id: 'existing-account', email: 'player@example.com' };
   const auth = {
     onAuthStateChange(fn) { callback = fn; },
     async getUser() { return options.invalid ? { data: {}, error: { code: 'bad_jwt' } } : { data: { user }, error: null }; },
     async resetPasswordForEmail(email, config) { calls.request.push({email, config}); return { error: options.sendError || null }; },
+    async verifyOtp(params) { calls.verify.push(params); return { data: { user: options.otpUser || user }, error: options.otpError || null }; },
     async updateUser(data) { calls.update.push(data); return { data: { user }, error: options.updateError || null }; },
     async signOut(config) { calls.signout.push(config); return { error: null }; },
   };
@@ -81,7 +82,53 @@ test('password reset HTML uses the same eight-character policy', () => {
   const html = fs.readFileSync('password-reset.html', 'utf8');
   for (const id of ['newPassword', 'confirmPassword']) assert.match(html, new RegExp('id="'+id+'"[^>]*minlength="8"'));
   assert.match(html, /Bruk minst 8 tegn/);
-  assert.match(html, /password-reset\.js\?v=20261126-auth1/);
+  assert.match(html, /password-reset\.js\?v=20261202-recovery-code1/);
 });
 
 test('reset request forwards CAPTCHA token and fails closed on challenge error', async()=>{const s=await setup('',{captcha:{token:async()=> 'test-token',message:()=>undefined}});await s.submit('requestForm');assert.equal(s.calls.request[0].config.captchaToken,'test-token');const t=await setup('',{captcha:{token:async()=>{throw Error('captcha')},message:()=> 'Try again'}});await t.submit('requestForm');assert.equal(t.calls.request.length,0);assert.equal(t.nodes.sendReset.disabled,false);});
+
+test('recovery OTP is verified for the specified email before password editing', async () => {
+  const s = await setup('', {captcha:{token:async()=> 'test-captcha',message:()=>undefined}});
+  s.nodes.codeEmail.value='Player@example.com';s.nodes.resetCode.value='012345';
+  await s.submit('codeForm');
+  assert.equal(s.calls.verify[0].email,'Player@example.com');
+  assert.equal(s.calls.verify[0].token,'012345');
+  assert.equal(s.calls.verify[0].type,'recovery');
+  assert.equal(s.calls.verify[0].options.captchaToken,'test-captcha');
+  assert.equal(s.nodes.passwordForm.hidden,false);
+  assert.equal(s.nodes.codeForm.hidden,true);
+  assert.equal(s.nodes.resetCode.value,'');
+  s.nodes.newPassword.value=s.nodes.confirmPassword.value='new-unique-password';
+  await s.submit('passwordForm');
+  assert.equal(s.calls.update.length,1);
+  assert.equal(s.calls.signout[0].scope,'local');
+  assert.equal(s.nodes.codeForm.hidden,true);
+});
+test('invalid code, mismatched identity and malformed code cannot unlock password editing', async () => {
+  for(const options of [{otpError:{code:'otp_expired'}},{otpUser:{id:'other-account',email:'player@example.com'}}]){
+    const s=await setup('',options);
+    s.nodes.codeEmail.value='player@example.com';s.nodes.resetCode.value='123456';
+    await s.submit('codeForm');await s.submit('passwordForm');
+    assert.equal(s.nodes.passwordForm.hidden,true);
+    assert.equal(s.calls.update.length,0);
+  }
+  const s=await setup();
+  s.nodes.codeEmail.value='player@example.com';s.nodes.resetCode.value='12345';
+  await s.submit('codeForm');
+  assert.equal(s.calls.verify.length,0);
+});
+test('code form fails closed on CAPTCHA error and rate limiting', async()=>{
+  const s=await setup('',{captcha:{token:async()=>{throw Error('captcha')},message:()=> 'Try again'}});
+  s.nodes.codeEmail.value='player@example.com';s.nodes.resetCode.value='123456';
+  await s.submit('codeForm');assert.equal(s.calls.verify.length,0);assert.equal(s.nodes.verifyResetCode.disabled,false);
+  const t=await setup('',{otpError:{code:'over_request_rate_limit'}});
+  t.nodes.codeEmail.value='player@example.com';t.nodes.resetCode.value='123456';
+  await t.submit('codeForm');assert.match(t.nodes.resetMessage.textContent,/For mange forsøk/);
+  assert.equal(t.nodes.passwordForm.hidden,true);
+});
+test('recovery email includes a code and no auto-consuming verification link',()=>{
+ const html=fs.readFileSync('email-templates/password-recovery-no.html','utf8');
+ assert.match(html,/\{\{ \.Token \}\}/);
+ assert.doesNotMatch(html,/\{\{ \.ConfirmationURL \}\}|\/auth\/v1\/verify/);
+ assert.match(html,/DartArena\/password-reset\.html/);
+});
