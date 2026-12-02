@@ -23,7 +23,12 @@ async function resolveTournamentNames(ids){
 function renderParticipantRows(rows){
   return rows.map(x=>{
     const shown=tournamentDisplayName(x.user_id),initial=Array.from(shown)[0]?.toUpperCase()||'?';
-    return `<div class="player-row"><div class="player-main"><div class="avatar tournament-participant-avatar" data-avatar-id="${esc(x.user_id)}" aria-hidden="true">${esc(initial)}</div><div class="tournament-participant-identity"><span class="player-name ${x.role==='owner'?'role-admin':'role-participant'}" data-user-id="${esc(x.user_id)}" data-no-i18n>${esc(shown)}</span><div class="status">${x.role==='owner'?(x.playing?'Turneringsleder • Påmeldt':'Turneringsleder • Ikke påmeldt'):'Deltaker'}</div></div></div></div>`;
+    const canOpen=x.user_id!==AI_RIVAL_ID&&window.DartArenaProfileLink?.valid(x.user_id);
+    const identity=`<div class="avatar tournament-participant-avatar" data-avatar-id="${esc(x.user_id)}" aria-hidden="true">${esc(initial)}</div><div class="tournament-participant-identity"><span class="player-name ${x.role==='owner'?'role-admin':'role-participant'}" data-user-id="${esc(x.user_id)}" data-no-i18n>${esc(shown)}</span><div class="status">${x.role==='owner'?(x.playing?'Turneringsleder • Påmeldt':'Turneringsleder • Ikke påmeldt'):'Deltaker'}</div></div>`;
+    const main=canOpen
+      ? `<a class="player-main da-profile-link tournament-participant-link" href="player.html?id=${encodeURIComponent(x.user_id)}" target="_blank" rel="noopener noreferrer">${identity}</a>`
+      : `<div class="player-main">${identity}</div>`;
+    return `<div class="player-row">${main}</div>`;
   }).join('');
 }
 let drawnGroups=null;
