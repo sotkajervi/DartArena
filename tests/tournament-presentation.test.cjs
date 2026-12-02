@@ -3,7 +3,7 @@ const read=p=>fs.readFileSync(p,'utf8');
 test('Tournament participant rows show selected name, single avatar and adjacent owner badge',async()=>{
  const browser=await chromium.launch({headless:true});try{
  const p=await browser.newPage({viewport:{width:390,height:850}});
- await p.route('https://test.invalid/**',r=>r.fulfill({contentType:'text/html',body:read('tournament.html').replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,'').replace(/<link\b[^>]*>/gi,'')}));
+ await p.context().route('https://test.invalid/**',r=>r.fulfill({contentType:'text/html',body:read('tournament.html').replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,'').replace(/<link\b[^>]*>/gi,'')}));
  await p.goto('https://test.invalid/tournament.html?id=test');
  await p.addStyleTag({content:read('style.css')});
  await p.evaluate(()=>{
