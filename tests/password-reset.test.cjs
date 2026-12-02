@@ -82,17 +82,17 @@ test('password reset HTML uses the same eight-character policy', () => {
   const html = fs.readFileSync('password-reset.html', 'utf8');
   for (const id of ['newPassword', 'confirmPassword']) assert.match(html, new RegExp('id="'+id+'"[^>]*minlength="8"'));
   assert.match(html, /Bruk minst 8 tegn/);
-  assert.match(html, /password-reset\.js\?v=20261202-recovery-code1/);
+  assert.match(html, /password-reset\.js\?v=20261202-recovery-length2/);
 });
 
 test('reset request forwards CAPTCHA token and fails closed on challenge error', async()=>{const s=await setup('',{captcha:{token:async()=> 'test-token',message:()=>undefined}});await s.submit('requestForm');assert.equal(s.calls.request[0].config.captchaToken,'test-token');const t=await setup('',{captcha:{token:async()=>{throw Error('captcha')},message:()=> 'Try again'}});await t.submit('requestForm');assert.equal(t.calls.request.length,0);assert.equal(t.nodes.sendReset.disabled,false);});
 
 test('recovery OTP is verified for the specified email before password editing', async () => {
   const s = await setup('', {captcha:{token:async()=> 'test-captcha',message:()=>undefined}});
-  s.nodes.codeEmail.value='Player@example.com';s.nodes.resetCode.value='012345';
+  s.nodes.codeEmail.value='Player@example.com';s.nodes.resetCode.value='01234567';
   await s.submit('codeForm');
   assert.equal(s.calls.verify[0].email,'Player@example.com');
-  assert.equal(s.calls.verify[0].token,'012345');
+  assert.equal(s.calls.verify[0].token,'01234567');
   assert.equal(s.calls.verify[0].type,'recovery');
   assert.equal(s.calls.verify[0].options.captchaToken,'test-captcha');
   assert.equal(s.nodes.passwordForm.hidden,false);
@@ -131,4 +131,23 @@ test('recovery email includes a code and no auto-consuming verification link',()
  assert.match(html,/\{\{ \.Token \}\}/);
  assert.doesNotMatch(html,/\{\{ \.ConfirmationURL \}\}|\/auth\/v1\/verify/);
  assert.match(html,/DartArena\/password-reset\.html/);
+});
+
+test('recovery accepts the complete eight-digit code and other supported lengths without truncation',async()=>{
+ for(const token of ['123456','01234567','0123456789']){
+  const s=await setup();
+  s.nodes.codeEmail.value='player@example.com';s.nodes.resetCode.value=token;
+  await s.submit('codeForm');
+  assert.equal(s.calls.verify[0].token,token);
+  assert.equal(s.nodes.passwordForm.hidden,false);
+ }
+ for(const token of ['12345','12345678901','1234abcd']){
+  const s=await setup();
+  s.nodes.codeEmail.value='player@example.com';s.nodes.resetCode.value=token;
+  await s.submit('codeForm');
+  assert.equal(s.calls.verify.length,0);
+  assert.equal(s.nodes.passwordForm.hidden,true);
+ }
+ const html=fs.readFileSync('password-reset.html','utf8');
+ assert.match(html,/id="resetCode"[^>]*pattern="\[0-9\]\{6,10\}"[^>]*maxlength="10"/);
 });

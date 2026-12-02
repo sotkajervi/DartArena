@@ -111,7 +111,7 @@ if (!sdk) {
     if (requesting || verifying || recoveryUserId || codeForm.hidden) return;
     const email = element<HTMLInputElement>('codeEmail').value.trim();
     const token = element<HTMLInputElement>('resetCode').value.trim();
-    if (!email || !/^\d{6}$/.test(token)) return say('Skriv inn e-post og seks sifre fra den nyeste e-posten.', true);
+    if (!email || !/^\d{6,10}$/.test(token)) return say('Skriv inn e-post og hele engangskoden fra den nyeste e-posten.', true);
     const button = element<HTMLButtonElement>('verifyResetCode');
     verifying = true;
     button.disabled = true;

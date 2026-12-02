@@ -965,7 +965,7 @@
   "Sender tilbakestillingsmail…": "Sending password reset email…",
   "Hvis e-postadressen er registrert, får du en tilbakestillingsmail. Sjekk også søppelpost.": "If the email address is registered, you will receive a password reset email. Check spam as well.",
   "Lenken er ugyldig eller utløpt. Bruk engangskoden eller be om en ny e-post.": "The link is invalid or expired. Use the one-time code or request a new email.",
-  "Skriv inn e-post og seks sifre fra den nyeste e-posten.": "Enter your email and the six digits from the latest email.",
+  "Skriv inn e-post og hele engangskoden fra den nyeste e-posten.": "Enter your email and the complete one-time code from the latest email.",
   "Kontrollerer engangskoden…": "Verifying the one-time code…",
   "Engangskoden er bekreftet. Velg et nytt passord for kontoen din.": "Code verified. Choose a new password for your account.",
   "Engangskoden er ugyldig eller utløpt. Bruk den nyeste e-posten eller be om en ny.": "The one-time code is invalid or expired. Use the latest email or request a new one.",
