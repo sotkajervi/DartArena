@@ -9,12 +9,12 @@ function userClaims(token){const p=claims(token||'');return p?.role==='authentic
 function createGuard({origin,fetch,auth,onState=()=>{},schedule=fn=>setTimeout(fn,0),now=()=>Date.now(),online=()=>true}){
  const rejected=new Set();
  let pending=false,nextAttempt=0,failures=0,needsLogin=false,incident=false;
- let generation=0;
+ let generation=0,currentToken=null,signedOut=false,lastState=null;
  const stale=token=>{const p=userClaims(token);return !!p&&(p.exp*1000<=now()||rejected.has(token))};
  function reject(token){rejected.add(token);if(rejected.size>8)rejected.delete(rejected.values().next().value)}
- function notify(state){try{onState(state)}catch{}}
+ function notify(state){if(lastState===state)return;lastState=state;try{onState(state)}catch{}}
  function recover({manual=false}={}){
-  if(!incident||pending||(!manual&&needsLogin)||now()<nextAttempt||!online())return false;
+  if(!incident||signedOut||pending||(!manual&&needsLogin)||now()<nextAttempt||!online())return false;
   pending=true;nextAttempt=now()+30000;
   const started=generation;
   notify('recovering');
@@ -34,7 +34,7 @@ function createGuard({origin,fetch,auth,onState=()=>{},schedule=fn=>setTimeout(f
     }
     if(!session?.access_token){needsLogin=true;notify('login');return}
     if(!userClaims(session.access_token)||stale(session.access_token))throw Error('No fresh session');
-    incident=false;needsLogin=false;failures=0;notify('ready');
+    currentToken=session.access_token;incident=false;needsLogin=false;failures=0;notify('ready');
    }catch{
     if(started!==generation)return;
     failures++;nextAttempt=now()+Math.min(120000,30000*2**Math.min(failures-1,2));
@@ -44,7 +44,11 @@ function createGuard({origin,fetch,auth,onState=()=>{},schedule=fn=>setTimeout(f
   return true;
  }
  function flag(token){
-  reject(token);incident=true;
+  reject(token);
+  // Stale in-flight requests from an earlier session must not restart recovery
+  // if the SDK already has a newer valid token or the user signed out.
+  if(signedOut||(currentToken&&currentToken!==token&&!stale(currentToken)))return;
+  incident=true;
   if(!recover()&&!pending&&!needsLogin)notify('offline');
  }
  function local401(){return new Response(JSON.stringify({code:'PGRST301',message:'Session expired. Renew the session before trying again.',details:null,hint:null}),{status:401,headers:{'Content-Type':'application/json'}})}
@@ -69,10 +73,15 @@ function createGuard({origin,fetch,auth,onState=()=>{},schedule=fn=>setTimeout(f
  }
  function authChanged(event,session){
   if(event==='SIGNED_OUT'){
-   generation++;pending=false;incident=false;needsLogin=false;failures=0;nextAttempt=0;notify('signedout');return;
+   const wasRecovering=incident;
+   generation++;currentToken=null;signedOut=true;pending=false;incident=false;needsLogin=false;failures=0;nextAttempt=0;notify(wasRecovering?'login':'signedout');return;
   }
-  if(['SIGNED_IN','TOKEN_REFRESHED'].includes(event)&&session?.access_token&&!stale(session.access_token)&&incident){
-   generation++;pending=false;incident=false;needsLogin=false;failures=0;nextAttempt=0;notify('ready');
+  if(['INITIAL_SESSION','SIGNED_IN','TOKEN_REFRESHED','USER_UPDATED'].includes(event)&&session?.access_token&&!stale(session.access_token)){
+   const changed=currentToken!==session.access_token;currentToken=session.access_token;signedOut=false;
+   if(incident||lastState==='login'){
+    if(!changed&&pending)return;
+    generation++;pending=false;incident=false;needsLogin=false;failures=0;nextAttempt=0;notify('ready');
+   }
   }
  }
  return Object.freeze({fetch:guardedFetch,recover,authChanged});
@@ -95,7 +104,7 @@ function state(value){
   notice.append(noticeText,button);document.body.appendChild(notice);
  }
  const en=english();
- noticeText.textContent=value==='recovering'?(en?'Reconnecting securely…':'Gjenoppretter tilkoblingen…'):value==='login'?(en?'Session ended. Sign in again.':'Økten er avsluttet. Logg inn på nytt.'):(en?'Connection lost. Retrying when available.':'Tilkoblingen er brutt. Prøver igjen når den er tilgjengelig.');
+ noticeText.textContent=value==='recovering'?(en?'Reconnecting securely…':'Gjenoppretter tilkoblingen…'):value==='login'?(en?'Session ended. Sign in again.':'Økten er avsluttet. Logg inn på nytt.'):(en?'Connection lost. Retrying when available (retry delay up to 2 minutes).':'Tilkoblingen er brutt. Prøver igjen når den er tilgjengelig (inntil 2 minutter mellom forsøk).');
  button.textContent=value==='login'?(en?'Sign in':'Logg inn'):(en?'Retry':'Prøv igjen');button.disabled=value==='recovering';
  button.onclick=()=>{if(value==='login'){root.location.assign('index.html');return}guard.recover({manual:true})};
 }
