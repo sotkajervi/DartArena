@@ -11,6 +11,7 @@ type Auth = {
     email: string,
     options: { redirectTo: string; captchaToken?: string },
   ): Promise<{ error: AuthError | null }>;
+  verifyOtp(options: { email: string; token: string; type: 'recovery'; options?: { captchaToken: string } }): Promise<Result>;
   updateUser(attributes: { password: string }): Promise<Result>;
   signOut(options: { scope: 'local' }): Promise<{ error: AuthError | null }>;
 };
@@ -24,6 +25,7 @@ const element = <T extends HTMLElement>(id: string) => document.getElementById(i
 const message = element<HTMLParagraphElement>('resetMessage');
 const requestForm = element<HTMLFormElement>('requestForm');
 const passwordForm = element<HTMLFormElement>('passwordForm');
+const codeForm = element<HTMLFormElement>('codeForm');
 const submit = element<HTMLButtonElement>('savePassword');
 const fragment = new URLSearchParams(location.hash.slice(1));
 const isRecovery =
@@ -32,6 +34,8 @@ const isRecovery =
   !!fragment.get('refresh_token');
 let recoveryUserId: string | null = null;
 let saving = false;
+let verifying = false;
+let requesting = false;
 
 function say(text: string, error = false) {
   message.textContent = text;
@@ -42,12 +46,14 @@ function failRecovery() {
   recoveryUserId = null;
   passwordForm.hidden = true;
   requestForm.hidden = false;
-  say('Lenken er ugyldig eller utløpt. Be om en ny lenke nedenfor.', true);
+  codeForm.hidden = false;
+  say('Lenken er ugyldig eller utløpt. Bruk engangskoden eller be om en ny e-post.', true);
 }
 
 if (!sdk) {
   say('Kunne ikke laste innloggingstjenesten. Last siden på nytt og prøv igjen.', true);
   element<HTMLButtonElement>('sendReset').disabled = true;
+  element<HTMLButtonElement>('verifyResetCode').disabled = true;
 } else {
   // An isolated, memory-only client keeps recovery out of any active match's session.
   const { auth } = sdk.createClient(
@@ -67,21 +73,23 @@ if (!sdk) {
   requestForm.onsubmit = async (event) => {
     event.preventDefault();
     const button = element<HTMLButtonElement>('sendReset');
-    if (button.disabled) return;
+    if (button.disabled || verifying || recoveryUserId) return;
+    requesting = true;
     button.disabled = true;
-    say('Sender lenke…');
+    say('Sender tilbakestillingsmail…');
     try {
       // Fixed production destination; never accept a next/redirect URL from input.
       // The lobby entry forwards recovery fragments before its Supabase client starts.
       const captchaToken = await captcha?.token('requestForm');
+      const email = element<HTMLInputElement>('resetEmail').value.trim();
       const { error } = await auth.resetPasswordForEmail(
-        element<HTMLInputElement>('resetEmail').value.trim(),
+        email,
         { redirectTo: 'https://sotkajervi.github.io/DartArena/', ...(captchaToken ? { captchaToken } : {}) },
       );
       if (error) throw error;
-      say(
-        'Hvis e-postadressen er registrert, får du en lenke for å velge nytt passord. Sjekk også søppelpost.',
-      );
+      element<HTMLInputElement>('codeEmail').value = email;
+      codeForm.hidden = false;
+      say('Hvis e-postadressen er registrert, får du en tilbakestillingsmail. Sjekk også søppelpost.');
     } catch (error) {
       const captchaMessage = captcha?.message(error);
       if (captchaMessage) return say(captchaMessage, true);
@@ -93,6 +101,48 @@ if (!sdk) {
         true,
       );
     } finally {
+      requesting = false;
+      button.disabled = false;
+    }
+  };
+
+  codeForm.onsubmit = async (event) => {
+    event.preventDefault();
+    if (requesting || verifying || recoveryUserId || codeForm.hidden) return;
+    const email = element<HTMLInputElement>('codeEmail').value.trim();
+    const token = element<HTMLInputElement>('resetCode').value.trim();
+    if (!email || !/^\d{6}$/.test(token)) return say('Skriv inn e-post og seks sifre fra den nyeste e-posten.', true);
+    const button = element<HTMLButtonElement>('verifyResetCode');
+    verifying = true;
+    button.disabled = true;
+    say('Kontrollerer engangskoden…');
+    try {
+      const captchaToken = await captcha?.token('codeForm');
+      const { data, error } = await auth.verifyOtp({ email, token, type: 'recovery', ...(captchaToken ? { options: { captchaToken } } : {}) });
+      if (error) throw error;
+      if (!data.user?.id) throw new Error('Missing recovery user');
+      const verified = await auth.getUser();
+      if (verified.error || verified.data.user?.id !== data.user.id || verified.data.user.email?.toLowerCase() !== email.toLowerCase()) {
+        await auth.signOut({ scope: 'local' }).catch(() => undefined);
+        throw new Error('Unexpected account');
+      }
+      recoveryUserId = data.user.id;
+      element<HTMLInputElement>('resetCode').value = '';
+      requestForm.hidden = true;
+      codeForm.hidden = true;
+      passwordForm.hidden = false;
+      submit.disabled = false;
+      say('Engangskoden er bekreftet. Velg et nytt passord for kontoen din.');
+      element<HTMLInputElement>('newPassword').focus();
+    } catch (error) {
+      const captchaMessage = captcha?.message(error);
+      if (captchaMessage) return say(captchaMessage, true);
+      const code = (error as AuthError).code;
+      say(code === 'over_request_rate_limit' || code === 'over_email_send_rate_limit'
+        ? 'For mange forsøk. Vent litt før du prøver igjen.'
+        : 'Engangskoden er ugyldig eller utløpt. Bruk den nyeste e-posten eller be om en ny.', true);
+    } finally {
+      verifying = false;
       button.disabled = false;
     }
   };
@@ -107,6 +157,7 @@ if (!sdk) {
             if (error || data.user?.id !== session.user.id) return failRecovery();
             recoveryUserId = data.user.id;
             requestForm.hidden = true;
+            codeForm.hidden = true;
             passwordForm.hidden = false;
             submit.disabled = false;
             say('Lenken er bekreftet. Velg et nytt passord for kontoen din.');
@@ -139,6 +190,7 @@ if (!sdk) {
       passwordForm.reset();
       passwordForm.hidden = true;
       requestForm.hidden = true;
+      codeForm.hidden = true;
       say(
         'Passordet er oppdatert. Logg inn med det nye passordet. Kontoen og kamphistorikken din er beholdt.',
       );
@@ -162,6 +214,7 @@ if (!sdk) {
 
   if (isRecovery) {
     requestForm.hidden = true;
+    codeForm.hidden = true;
     say('Kontrollerer lenken…');
     // getUser waits for URL initialization and also detects expired/invalid tokens.
     void auth
