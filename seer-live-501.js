@@ -30,6 +30,30 @@
    const $=id=>document.getElementById(id),toggle=$('seer501Toggle'),hint=$('seer501SetupHint');
    const en=window.DartArenaI18n?.getLanguage?.()==='en',tr=(no,yes)=>en?yes:no;
    let account=null,socket=null,epoch=0,enabled=false,online=false,tracker=null,phase='off',bound=null,overrides=[null,null,null],timer=null,pending=null,committing=false,records=[],aliases=new Map(),boardRun=0,last=null,editing=false,notice='',lastPing=0,loading=null;
+   // Match-scoped preference is separate from score/undo snapshots and never contains Board ID.
+   const modeKey='dartarena-seer-local-501-mode-v1';
+   const restoredMatch=current()?.id||null;
+   let selectedMode=null,modeMatch=null;
+   function rememberMode(mode){
+     const s=current();if(!account||!s||s.format!==501)return;
+     selectedMode=mode;modeMatch=s.id;
+     try{localStorage.setItem(modeKey,JSON.stringify({match:s.id,user:account.userId,mode}))}catch{}
+   }
+   function readMode(s){
+     try{
+       const m=JSON.parse(localStorage.getItem(modeKey)||'null');
+       if(m?.match===s.id&&m.user===account?.userId&&['seer','manual','unused'].includes(m.mode))return m.mode;
+     }catch{}
+     return null;
+   }
+   function restoreLast(s){
+     for(let i=s.visits.length-1;i>=0;i--){
+       const v=s.visits[i];
+       if(Array.isArray(v.seerHits)&&v.seerHits.length>=1&&v.seerHits.length<=3&&v.seerHits.every(h=>points(h)!==null)&&Number.isFinite(v.remaining)&&Number.isFinite(v.score)){
+         last={index:i,hits:v.seerHits.slice(),rest:v.remaining+v.score,match:s.id,player:v.player};return;
+       }
+     }
+   }
    panel.innerHTML='<details id="saDetails" class="seer-compact"><summary class="seer-compact-summary"><strong>SEER</strong><span id="saConnection" role="status"></span><span id="saCompactHits" class="seer-compact-hits"></span><strong id="saTotal"></strong><span class="seer-compact-arrow" aria-hidden="true"></span></summary><div class="seer-compact-content"><div id="saDarts" class="seer-compact-darts"></div><div class="seer-compact-actions"><button class="outline" type="button" id="saManual"></button><button class="outline" type="button" id="saEdit" hidden></button><button class="primary" type="button" id="saSaveEdit" hidden></button><button class="outline" type="button" id="saCancelEdit" hidden></button><button class="outline" type="button" id="saLog"></button><button class="outline" type="button" id="saResume" hidden></button></div></div></details><div class="seer-compact-footer"><span id="saStatus" aria-live="polite"></span><button class="outline" type="button" id="saRearm" hidden></button></div>';
    const choices=['MISS','S25','D25',...['S','D','T'].flatMap(r=>Array.from({length:20},(_,i)=>r+(i+1)))];
    for(let i=0;i<3;i++){const label=document.createElement('label');label.className='field';label.textContent=tr('Pil ','Dart ')+(i+1);const s=document.createElement('select');s.id='saDart'+i;s.append(new Option('–',''));for(const h of choices)s.append(new Option(h==='MISS'?tr('BOM','MISS'):h==='D25'?'BULL 50':h,h));label.append(s);$('saDarts').append(label)}
@@ -94,7 +118,12 @@
    }
    function sync(){
      const s=current(),c=context();
-     panel.hidden=!account||!s||s.format!==501||(!enabled&&!toggle.checked&&!records.length);
+     if(s&&modeMatch!==s.id){
+       selectedMode=account?readMode(s):null;modeMatch=s.id;
+       if(last?.match!==s.id)last=null;
+     }
+     const remembered=selectedMode==='seer'||selectedMode==='manual';
+     panel.hidden=!account||!s||s.format!==501||(!enabled&&!toggle.checked&&!records.length&&!remembered&&!(restoredMatch===s.id&&selectedMode===null&&account.board));
      if(panel.hidden){if(enabled&&!s)stop();return}
      if(enabled){
        if(!committing&&phase==='capture'&&c!==bound){waitRemoval(tr('Turen er endret. Venter på tom skive.','Turn changed. Waiting for empty board.'));release()}
@@ -123,6 +152,8 @@
    }
    async function connect(){
      if(enabled||!current()||current().format!==501)return;
+     if(!account?.board||current().status==='finished')return;
+     rememberMode('seer');
      const ticket=++epoch;enabled=true;online=false;notice='';phase='guard';sync();
      try{
        const fresh=await window.DartArenaSeerAccount.load();if(ticket!==epoch)return;
@@ -148,7 +179,7 @@
    }
    for(let i=0;i<3;i++)$('saDart'+i).onchange=()=>{if(editing||phase==='capture'){overrides[i]=$('saDart'+i).value;clearPending();sync()}};
    $('saRearm').onclick=()=>{if(!enabled||!context()||phase!=='guard'||!tracker?.canManualRearm())return;if(!window.confirm(tr('Er skiven helt tom?','Is the board completely empty?')))return;if(tracker.manualRearm()){log('manual_rearm');sync()}};
-   $('saManual').onclick=()=>stop();
+   $('saManual').onclick=()=>{rememberMode('manual');stop()};
    $('saResume').onclick=connect;
    $('saEdit').onclick=()=>{if(!last)return;$('saDetails').open=true;editing=true;clearPending();overrides=[...last.hits,...Array(3-last.hits.length).fill(null)];sync()};
    $('saCancelEdit').onclick=()=>{editing=false;overrides=[null,null,null];sync()};
@@ -157,8 +188,27 @@
    // Collapsing only changes presentation, never socket state or scoring.
    panel.addEventListener('keydown',e=>e.stopPropagation());
    window.addEventListener('pagehide',()=>stop('page_left'));
-   window.DartArenaSeerAccount.load().then(a=>{account=a;refreshSetup();sync();a?.db.auth.onAuthStateChange((event,session)=>{if(event==='SIGNED_OUT'||event==='SIGNED_IN'&&session?.user?.id!==account?.userId||event==='USER_UPDATED'){stop('access_revoked');account=null;records=[];aliases.clear();last=null;refreshSetup();sync()}})}).catch(()=>{});
-   return {sync,active:()=>enabled,startSelected:()=>{if(toggle.checked)connect()},stop};
+   window.DartArenaSeerAccount.load().then(a=>{
+     account=a;refreshSetup();
+     const s=current();
+     if(a&&s?.format===501){
+       selectedMode=readMode(s);modeMatch=s.id;
+       if(s.id===restoredMatch){
+         restoreLast(s);
+         // Older saved matches may have SEER visits but no stored method.
+         // Show a reconnect control rather than guessing whether the user switched to manual.
+         if(selectedMode===null&&last)selectedMode='manual';
+       }
+     }
+     sync();
+     a?.db.auth.onAuthStateChange((event,session)=>{
+       if(event==='SIGNED_OUT'||event==='SIGNED_IN'&&session?.user?.id!==account?.userId||event==='USER_UPDATED'){
+         stop('access_revoked');account=null;records=[];aliases.clear();last=null;selectedMode=null;modeMatch=null;refreshSetup();sync()
+       }
+     });
+     if(a?.board&&s?.id===restoredMatch&&s.format===501&&s.status!=='finished'&&selectedMode==='seer')connect();
+   }).catch(()=>{});
+   return {sync,active:()=>enabled,startSelected:()=>{if(toggle.checked)connect();else{rememberMode('unused');sync()}},stop};
  }
  return Object.freeze({proposal,select,mount});
 });
