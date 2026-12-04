@@ -23,13 +23,28 @@ test('two versus two is unresolved, missing detection can be corrected, correcti
  assert.equal(selected(v)[0],null);assert.ok(v.correct(1,'S5'));assert.ok(v.correct(2,'MISS'));assert.ok(v.correct(3,'S19'));assert.equal(v.total,24);
  v.receive(frame('b',across(1,300,300,20,3)));assert.equal(v.total,24);assert.equal(v.correct(4,'S20'),false);
 });
-test('removal waits for empty four-camera board and keeps duplicate-ID protection',()=>{
- const v=new V2();v.receive(frame('a',across(1,100,100,20)));v.confirm();v.remove();assert.equal(v.awaitEmpty,true);
- v.receive(frame('b',across(1,100,100,20)));assert.equal(v.darts.size,0);
- v.receive(frame('empty',empty()));assert.equal(v.awaitEmpty,false);
- assert.equal(v.receive(frame('a',across(1,100,100,20))),false);
- v.receive(frame('c',across(1,300,300,19)));assert.equal(v.total,19);
- v.receive(frame('empty2',empty()));v.remove();assert.equal(v.awaitEmpty,false);
+test('removal requires two empty frames and quiet interval; ghost S5 resets guard',()=>{
+ const v=new V2();v.receive(frame('a',across(1,100,100,20)),{at:0});v.confirm();
+ v.receive(frame('e1',empty()),{at:100});v.receive(frame('e2',empty()),{at:200});
+ v.remove(300);assert.equal(v.awaitEmpty,true);assert.equal(v.ready(300),false);
+ v.receive(frame('ghost',across(1,500,500,5)),{at:734});assert.equal(v.darts.size,0);
+ v.receive(frame('e3',empty()),{at:843});assert.equal(v.ready(2000),false);
+ v.receive(frame('e4',empty()),{at:1056});assert.equal(v.ready(1733),false);assert.equal(v.ready(1734),true);
+ assert.equal(v.receive(frame('a',across(1,100,100,20)),{at:2000}),false);
+ v.receive(frame('new',across(1,300,300,19)),{at:2001});assert.equal(v.total,19);assert.equal(v.awaitEmpty,false);
+});
+test('empty evidence before removal can rearm without further empty messages',()=>{
+ const v=new V2();v.receive(frame('a',across(1,100,100,20)),{at:0});v.confirm();
+ v.receive(frame('e1',empty()),{at:100});v.receive(frame('e2',empty()),{at:200});v.remove(300);
+ assert.equal(v.ready(1299),false);assert.equal(v.ready(1300),true);
+ v.receive(frame('b',across(1,300,300,19)),{at:1400});assert.equal(v.total,19);
+});
+test('three single camera candidates permit 2:1 majority or unresolved slot',()=>{
+ const v=new V2(),a=across(1,100,100,20);v.receive(frame('a',a));
+ const b=across(2,300,300,5).slice(0,3).map(o=>o.Cam===2?{...o,base_score:1,score:1}:o);
+ v.receive(frame('b',[...a,...b]));assert.deepEqual(selected(v),['S20','S5',null]);
+ const c=across(3,500,500,18).slice(0,3).map(o=>({...o,base_score:18+o.Cam,score:18+o.Cam}));
+ v.receive(frame('c',[...a,...b,...c]));assert.equal(v.darts.size,3);assert.equal(selected(v)[2],null);
 });
 test('calibration changes block automatic suggestions and one camera cannot create a dart',()=>{
  const v=new V2();v.receive(frame('a',[hit(0,1,100,100,20)]));assert.equal(v.darts.size,0);

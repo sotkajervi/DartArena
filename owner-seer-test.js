@@ -19,6 +19,7 @@
   const trackingV2 = document.documentElement.dataset.seerVersion === '2' && typeof SeerTrackingV2 !== 'undefined';
   const makeVisit = () => trackingV2 ? new SeerTrackingV2() : new SeerVisit();
   let visit = makeVisit();
+  let readyTimer = null;
   let demoRun = 0;
   let boardAlias = null;
   let sampleMode = false;
@@ -56,7 +57,7 @@
   scenario.options[3].textContent = tr('Uenige kameraer', 'Camera disagreement');
   $('seerProposalTitle').textContent = trackingV2 ? tr('Kastforslag V2 · fysisk rekkefølge', 'Suggested hits V2 · physical order') : tr('Kastforslag', 'Suggested hits');
   if (trackingV2) {
-    $('seerV2Guide').textContent = tr('Kast tre piler. Korriger i faktisk kasterekkefølge, bekreft runden før du tar ut pilene, og trykk deretter Pilene tatt ut.', 'Throw three darts. Correct in actual throw order, confirm the visit before removing darts, then press Darts removed.');
+    $('seerV2Guide').textContent = tr('Kast tre piler. Korriger i faktisk kasterekkefølge, bekreft runden før du tar ut pilene, og trykk deretter Pilene tatt ut. Vent på Klar for neste kast.', 'Throw three darts. Correct in actual throw order, confirm the visit before removing darts, then press Darts removed. Wait for Ready for next throw.');
     $('seerConfirm').textContent = tr('Bekreft runde', 'Confirm visit');
     $('seerConfirm').addEventListener('click', () => {
       if (!owner) return;
@@ -76,6 +77,11 @@
   }
 
   function renderVisit() {
+    if (readyTimer !== null) { clearTimeout(readyTimer); readyTimer = null; }
+    const waiting = trackingV2 && visit.awaitEmpty && !visit.ready();
+    if (waiting && visit.emptyStreak >= 2) {
+      readyTimer = setTimeout(renderVisit, Math.max(1, visit.rearmAfter - Date.now() + 10));
+    }
     const list = $('seerDarts');
     list.replaceChildren();
     let pending = 0;
@@ -104,7 +110,7 @@
         correction.add(new Option(hitLabel(hit), hit));
       }
       correction.value = dart.corrected ?? '';
-      if (trackingV2 && visit.awaitEmpty) correction.disabled = true;
+      if (waiting) correction.disabled = true;
       correction.addEventListener('change', () => {
         if (!owner || !visit.correct(number, correction.value)) return;
         addEvent('correction', { dart: number, hit: correction.value, throwId: dart.throwId });
@@ -118,8 +124,9 @@
     if (sampleMode) total += tr(' · Testdata', ' · Sample data');
     $('seerVisitTotal').textContent = visit.darts.size ? total : tr('Venter på kast.', 'Waiting for darts.');
     if (trackingV2) {
-      $('seerConfirm').disabled = pending !== 0 || visit.awaitEmpty;
-      if (visit.awaitEmpty) $('seerVisitTotal').textContent = tr('Venter på tom skive.', 'Waiting for empty board.');
+      $('seerConfirm').disabled = pending !== 0 || waiting;
+      if (waiting) $('seerVisitTotal').textContent = tr('Venter på stabil tom skive …', 'Waiting for a stable empty board …');
+      else if (!visit.darts.size) $('seerVisitTotal').textContent = tr('Klar for neste kast.', 'Ready for next throw.');
     }
   }
 
@@ -243,16 +250,16 @@
     if (name === 'score') {
       record.score = exportScore(payload);
       // Limit diagnostic scoring only; keep all raw camera observations in the export.
-      if (visit.receive(record.score, { maxDarts: 3 })) renderVisit();
       if (trackingV2) {
+        visit.receive(record.score, { at: received.getTime() });
         record.proposal = [1,2,3].map(number => visit.darts.has(number) ? SeerVisit.selected(visit.darts.get(number)) : null);
         renderVisit();
-      }
+      } else if (visit.receive(record.score, { maxDarts: 3 })) renderVisit();
     }
     if (name === 'correction') record.correction = raw;
     if (name === 'visit_confirmed') record.confirmation = raw;
     if (name === 'darts_removed') {
-      if (trackingV2) visit.remove();
+      if (trackingV2) visit.remove(received.getTime());
       else visit.darts.clear();
       renderVisit();
     }
@@ -394,7 +401,7 @@
       for (const id of boards.keys()) text = text.replaceAll(id, '[board]');
       return { ...record, note: text };
     });
-    const json = JSON.stringify({ format: 'dartarena-seer-v1', ...(trackingV2 ? {algorithm: 'tracking-v2-experimental'} : {}), events }, null, 2);
+    const json = JSON.stringify({ format: 'dartarena-seer-v1', ...(trackingV2 ? {algorithm: 'tracking-v2.1-experimental'} : {}), events }, null, 2);
     const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
     const link = document.createElement('a');
     link.href = url;

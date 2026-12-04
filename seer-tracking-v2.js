@@ -1,7 +1,7 @@
 // Experimental owner-only tracking. Camera coordinates are comparable only within the same camera.
 const SeerTrackingBase = typeof module !== 'undefined' && module.exports ? require('./seer-visit.js') : SeerVisit;
 class SeerTrackingV2 {
-  constructor() { this.seen = new Set(); this.darts = new Map(); this.calibrationId = null; this.closed = false; this.awaitEmpty = false; this.lastEmpty = false; }
+  constructor() { this.seen = new Set(); this.darts = new Map(); this.calibrationId = null; this.closed = false; this.awaitEmpty = false; this.lastEmpty = false; this.emptyStreak = 0; this.rearmAfter = 0; }
   static distance(a,b) { return Math.hypot(a.dx-b.dx,a.dy-b.dy); }
   static match(anchors, observations) {
     let best = { count:-1, cost:Infinity, pairs:[] };
@@ -20,17 +20,30 @@ class SeerTrackingV2 {
     }
     search(0,new Set(),[],0); return best.pairs;
   }
-  remove() { this.darts.clear(); this.closed=false; this.awaitEmpty=!this.lastEmpty; }
+  // Require two consecutive all-camera empty frames and a quiet interval after removal.
+  ready(at=Date.now()) { return this.emptyStreak>=2 && at>=this.rearmAfter; }
+  remove(at=Date.now()) { this.darts.clear(); this.closed=false; this.awaitEmpty=true; this.rearmAfter=at+1000; }
   confirm() { this.closed=true; }
-  correct(number,hit) {
+  correct(number,hit,at=Date.now()) {
+    if(this.awaitEmpty && !this.ready(at)) return false;
     if(!Number.isInteger(number)||number<1||number>3||!SeerTrackingBase.points.has(hit)) return false;
+    this.awaitEmpty=false;
     if(!this.darts.has(number)) this.darts.set(number,{hits:[],corrected:null,anchors:new Map(),throwId:this.lastId});
     this.darts.get(number).corrected=hit; this.closed=true; return true;
   }
-  receive(score) {
+  receive(score, {at=Date.now()}={}) {
     if(!score?.throwId||!Array.isArray(score.observations)||this.seen.has(score.throwId)) return false;
     this.seen.add(score.throwId); this.lastId=score.throwId;
-    this.lastEmpty = new Set(score.observations.filter(o=>o.dx===0&&o.dy===0&&o.score===0).map(o=>o.Cam)).size===4 && !score.observations.some(o=>o.dx||o.dy);
+    const wasReady=this.ready(at);
+    this.lastEmpty = score.calibrationError!==true && new Set(score.observations.filter(o=>o.dx===0&&o.dy===0&&o.score===0).map(o=>o.Cam)).size===4 && !score.observations.some(o=>o.dx||o.dy);
+    this.emptyStreak=this.lastEmpty?Math.min(2,this.emptyStreak+1):0;
+    if(this.awaitEmpty) {
+      // Nonempty frames during the guard invalidate the empty streak and restart the quiet interval.
+      if(!this.lastEmpty && !wasReady) { this.rearmAfter=Math.max(this.rearmAfter,at+1000); return false; }
+      if(this.lastEmpty) { if(this.ready(at)) this.awaitEmpty=false; return false; }
+      // Empty evidence may precede the button press; the board may stop sending empty frames.
+      this.awaitEmpty=false;
+    }
     const byCam=new Map();
     for(const o of score.observations) {
       if(!Number.isInteger(o.Cam)||o.Cam<0||o.Cam>3||!Number.isFinite(o.dx)||!Number.isFinite(o.dy)||(!o.dx&&!o.dy)) continue;
@@ -38,10 +51,6 @@ class SeerTrackingV2 {
       if(!byCam.has(o.Cam)) byCam.set(o.Cam,[]);
       const list=byCam.get(o.Cam);
       if(list.length<12) list.push({...o,hit});
-    }
-    if(this.awaitEmpty) {
-      if(this.lastEmpty) this.awaitEmpty=false;
-      return false;
     }
     if(this.closed) return false;
     if(score.calibrationError===true || (this.calibrationId!==null && score.calibrationId!=null && score.calibrationId!==this.calibrationId && this.darts.size)) {
@@ -82,8 +91,10 @@ class SeerTrackingV2 {
     const ranked=[...votes].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]));
     const views=[...remaining.values()].filter(l=>l.length).length;
     const lead=ranked[0]?.[1]||0, runner=ranked[1]?.[1]||0;
-    if(lead<2 || (views<3 && runner>=lead)) return true;
-    const resolved=lead>runner && (lead>=3||(views===2&&runner===0));
+    const singleViews=[...remaining.values()].filter(l=>l.length===1).length;
+    // Reserve a physical slot if three independent single candidates disagree.
+    if((lead<2 || (views<3 && runner>=lead)) && singleViews<3) return true;
+    const resolved=lead>runner && (lead>=3||(views===2&&runner===0)||(lead===2&&singleViews===3&&views===3));
     const hits=resolved?[ranked[0][0]]:ranked.filter(([,n])=>n>=Math.max(1,lead-1)).map(([h])=>h);
     if(!hits.length) return true;
     const anchors=new Map();
