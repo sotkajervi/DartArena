@@ -680,7 +680,7 @@ if(!simulation&&$('seer501Setup'))window.addEventListener('DOMContentLoaded',()=
   if(!window.DartArenaSeerLive501||!window.DartArenaSeerAccount)return;
   seerLive=window.DartArenaSeerLive501.mount({
     setup:$('seer501Setup'),panel:$('seer501Panel'),format:ui.format,
-    context:()=>canEnterHumanScore()&&state.format===501&&!state.doubleIn&&!ui.score.value.trim()?state:null,
+    context:()=>canEnterHumanScore()&&window.DartArenaSeerLive501.supportsMatch(state)&&!ui.score.value.trim()?state:null,
     current:()=>state,
     manual:(enabled)=>{if(!state)return;const human=state.status==='playing'&&(!botConfig||state.turn===0);ui.scoreForm.hidden=!human||!enabled;ui.keypad.hidden=!human||!enabled;ui.score.disabled=!human||!enabled;ui.submit.disabled=!human||!enabled;ui.bust.disabled=!human||!enabled;},
     engine:E,

@@ -29,3 +29,13 @@ test('off-board raw frames: distinguish occupied miss-only board from empty boar
  a.equal(S.removedVisit(18,[null,null,null],[true,true,true],false),null);
  a.equal(S.removedVisit(18,['D9',null,null],[true,true,true],true),null);
 });
+
+test('170 uses existing X01 engine, checkout and bust; other formats remain outside scope',()=>{
+ for(const f of [170,'170',501,'501'])a.equal(S.supportsFormat(f),true);
+ for(const f of [301,1001,null])a.equal(S.supportsFormat(f),false);
+ a.equal(S.supportsMatch({format:170,doubleIn:true}),false);
+ const s=E.setup({name1:'A',name2:'B',format:170,mode:'legs',bestOf:1,starter:0});
+ const out=S.removedVisit(170,['T20','T20','D25'],[true,true,true]);a.equal(out.p.kind,'checkout');
+ const next=E.submit(s,out.p.score,out.p.options);a.equal(next.status,'finished');a.equal(next.visits[0].darts,3);
+ const bust=S.removedVisit(170,['T20','T20','T20'],[true,true,true]);a.equal(bust.p.kind,'bust');a.equal(E.submit(s,bust.p.score,bust.p.options).scores[0],170);
+});
