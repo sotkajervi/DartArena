@@ -1,0 +1,33 @@
+const {test}=require('node:test'),a=require('node:assert/strict'),fs=require('node:fs'),{chromium}=require('playwright');
+test('owner 501 connects with stored ID, auto scores once, removes automatically and falls back manually',async()=>{
+ const b=await chromium.launch({headless:true});
+ try{
+  const p=await b.newPage({viewport:{width:1440,height:900}}),errors=[];p.on('pageerror',e=>errors.push(e.message));
+  await p.route('**/*',async r=>{
+   const u=new URL(r.request().url());
+   if(u.hostname==='cdn.jsdelivr.net'&&u.pathname.includes('supabase'))return r.fulfill({contentType:'application/javascript',body:'window.supabase={createClient:()=>({auth:{getUser:async()=>({data:{user:{id:"owner",user_metadata:{seer_board_id:"test-board"}}}}),onAuthStateChange:()=>{}},rpc:async()=>({data:true})})}'});
+   if(u.hostname==='cdn.jsdelivr.net'&&u.pathname.includes('socket.io'))return r.fulfill({contentType:'application/javascript',body:'window.io=()=>{const h={};window.mockScore=(name,payload)=>h[name]?.(payload);return {on:(n,f)=>h[n]=f,emit:(n,v)=>{window.joined=v.board_id},connect:()=>h.connect(),disconnect:()=>{},removeAllListeners:()=>{}}}'});
+   if(u.hostname!=='dartarena.test')return r.abort();
+   const path=u.pathname.slice(1);if(!/^[A-Za-z0-9_./-]+$/.test(path)||path.includes('..')||!fs.existsSync(path)||!fs.statSync(path).isFile())return r.fulfill({status:404,body:''});
+   if(['practice-cloud.js','role-visuals.js'].includes(path))return r.fulfill({contentType:'application/javascript',body:''});
+   const type=path.endsWith('.html')?'text/html':path.endsWith('.js')?'application/javascript':path.endsWith('.css')?'text/css':'application/octet-stream';
+   return r.fulfill({contentType:type,body:path.endsWith('.html')?fs.readFileSync(path,'utf8').replace(/ integrity="[^"]+" crossorigin="anonymous"/g,''):fs.readFileSync(path)});
+  });
+  await p.goto('http://dartarena.test/local-head-to-head.html');
+  await p.locator('#seer501Toggle').waitFor();a.equal(await p.locator('#seer501Toggle').isChecked(),false);
+  await p.locator('#seer501Toggle').check();await p.locator('#localName1').fill('A');await p.locator('#localName2').fill('B');await p.locator('#localStarter').selectOption('0');await p.locator('#localSetupForm button[type="submit"]').click();
+  await p.waitForFunction(()=>window.joined==='test-board');
+  await p.evaluate(()=>{let seq=0;const send=d=>window.mockScore('score',[{id:'e'+(++seq)},{calibration_id:'c',has_calibration_error:false},...d]);window.empty=()=>{const d=[0,1,2,3].map(Cam=>({Cam,darts:1,dx:0,dy:0,score:0,base_score:0,multiplier:1}));send(d);send(d)};window.throwThree=()=>{const all=[];for(let n=1;n<=3;n++){for(let Cam=0;Cam<4;Cam++)all.push({Cam,darts:n,dx:100*n+Cam*10,dy:100*n,score:60,base_score:20,multiplier:3});send(all.slice())}};window.empty()});
+  await p.waitForFunction(()=>!document.querySelector('#saDart0').disabled);
+  await p.evaluate(()=>window.throwThree());
+  await p.waitForFunction(()=>document.querySelector('#localScore0').textContent==='321');
+  a.equal(await p.locator('#localScore1').textContent(),'501');
+  await p.evaluate(()=>window.throwThree());
+  await p.waitForTimeout(600);a.equal(await p.locator('#localScore1').textContent(),'501');
+  await p.evaluate(()=>window.empty());await p.waitForFunction(()=>!document.querySelector('#saDart0').disabled);
+  await p.evaluate(()=>window.throwThree());await p.waitForFunction(()=>document.querySelector('#localScore1').textContent==='321');
+  await p.locator('#saManual').click();await p.locator('#localScoreInput').fill('100');await p.locator('#localSubmit').click();
+  await p.waitForFunction(()=>document.querySelector('#localScore0').textContent==='221');
+  a.deepEqual(errors,[]);
+ }finally{await b.close()}
+});

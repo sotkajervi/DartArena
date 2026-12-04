@@ -20,6 +20,7 @@ const simulation=document.body.dataset.seerSimulation==='true';
 let state=null,pendingCheckout=null,editingIndex=null,betweenTimer=null,botTimer=null,coinBusy=false,
   botConfig=null,botRecorded=false,message='Skriv score og trykk Enter.',isError=false;
 let fx=null,fxMatchId=null;
+let seerLive=null;
 const ui={
   setup:$('localSetup'),setupForm:$('localSetupForm'),setupError:$('localSetupError'),
   name1:$('localName1'),name2:$('localName2'),format:$('localFormat'),bestOf:$('localBestOf'),
@@ -102,11 +103,11 @@ function canEnterHumanScore(){
     editingIndex===null&&ui.checkout.hidden&&ui.correction.hidden;
 }
 function focusScore(){
-  if(isMobileView()||!canEnterHumanScore())return;
+  if(seerLive?.active()||isMobileView()||!canEnterHumanScore())return;
   const id=state.id;
   // A click on Registrer can change focus after submit; restore it after the event.
   setTimeout(()=>{
-    if(!state||state.id!==id||!canEnterHumanScore()||ui.scoreForm.hidden)return;
+    if(seerLive?.active()||!state||state.id!==id||!canEnterHumanScore()||ui.scoreForm.hidden)return;
     ui.score.focus({preventScroll:true});ui.score.select();
   },0);
 }
@@ -224,7 +225,7 @@ function render(){
   ui.setup.hidden=!!state;ui.game.hidden=!state;
   document.body.classList.toggle('local-match-active',!!state);
   document.body.classList.toggle('local-match-finished',state?.status==='finished');
-  if(!state){ensureFx();window.DartArenaLocalResults?.syncX01(null,newMatch);return;}
+  if(!state){seerLive?.sync();ensureFx();window.DartArenaLocalResults?.syncX01(null,newMatch);return;}
   ensureFx();
   ui.opponentLabel.textContent=botConfig?'BOT':'SPILLER 2';
   statValue('localFormatLabel',state.format);
@@ -322,6 +323,7 @@ function render(){
     if(document.body.classList.contains('local-stats-open'))closeStats();
   }
   window.DartArenaLocalResults?.syncX01(state,newMatch);
+  seerLive?.sync();
   if(humanTurn)focusScore();
   else if(playing)scheduleBot();
 }
@@ -502,6 +504,7 @@ ui.setupForm.addEventListener('submit',async event=>{
       created.players[starter]+' starter første leg.';
     isError=false;
     safeSave();render();
+    seerLive?.startSelected();
   }catch(e){ui.setupError.textContent=e.message;ui.setupError.hidden=false}
 });
 ui.scoreForm.addEventListener('submit',event=>{
@@ -585,6 +588,7 @@ async function newMatch(){
     });
     if(!confirmed)return;
   }
+  seerLive?.stop();
   clearTimeout(betweenTimer);betweenTimer=null;
   cancelBot();
   const oldPlayers=state?.players||[],wasBot=!!botConfig;
@@ -672,4 +676,34 @@ if(!simulation&&!state&&/(?:[?&])opponent=bot(?:&|$)/.test(window.location?.sear
 updateBotFields();
 bindSeer();
 render();
+if(!simulation&&$('seer501Setup'))window.addEventListener('DOMContentLoaded',()=>{
+  if(!window.DartArenaSeerLive501||!window.DartArenaSeerAccount)return;
+  seerLive=window.DartArenaSeerLive501.mount({
+    setup:$('seer501Setup'),panel:$('seer501Panel'),format:ui.format,
+    context:()=>canEnterHumanScore()&&state.format===501&&!state.doubleIn&&!ui.score.value.trim()?state:null,
+    current:()=>state,
+    manual:(enabled)=>{if(!state)return;const human=state.status==='playing'&&(!botConfig||state.turn===0);ui.scoreForm.hidden=!human||!enabled;ui.keypad.hidden=!human||!enabled;ui.score.disabled=!human||!enabled;ui.submit.disabled=!human||!enabled;ui.bust.disabled=!human||!enabled;},
+    engine:E,
+    submit(expected,p,hits){
+      if(state!==expected||!canEnterHumanScore())return false;
+      const next=E.submit(state,p.score,p.options);
+      next.visits.at(-1).seerHits=hits.slice(0,p.darts);
+      commit(()=>next,p.kind==='bust'?'SEER: BUST':'SEER: '+p.score+' poeng.','submit');
+      return state===next;
+    },
+    correct(expected,index,p,hits){
+      if(state!==expected||state.status!=='playing')return false;
+      const old=state.visits[index];
+      if(!old?.seerHits||!E.editableIndices(state,old.player).includes(index))return false;
+      // Existing replay protects later visits; do not rewrite completed legs.
+      if(p.kind==='checkout'||p.kind==='bust')throw Error('Bruk Angre / manuell korrigering for endret utsjekk eller bust.');
+      const next=E.correctVisit(state,index,p.score);
+      next.visits[index].seerHits=hits.slice();
+      for(let i=0;i<next.visits.length;i++)if(i!==index&&state.visits[i]?.seerHits)next.visits[i].seerHits=state.visits[i].seerHits.slice();
+      commit(()=>next,'SEER: kast korrigert.');
+      return state===next;
+    }
+  });
+  seerLive.sync();
+},{once:true});
 })();
