@@ -15,6 +15,11 @@ test('owner 501 connects with stored ID, auto scores once, removes automatically
   });
   await p.goto('http://dartarena.test/local-head-to-head.html');
   await p.locator('#seer501Toggle').waitFor();a.equal(await p.locator('#seer501Toggle').isChecked(),false);
+  const knob=p.locator('.seer-switch-track');a.equal(await knob.isVisible(),true);const before=await knob.evaluate(e=>getComputedStyle(e,'::after').transform);
+  await p.locator('.seer-method-auto').click();a.equal(await p.locator('#seer501Toggle').isChecked(),true);
+  await p.waitForFunction(()=>getComputedStyle(document.querySelector('.seer-switch-track'),'::after').transform==='matrix(1, 0, 0, 1, 26, 0)');
+  a.notEqual(await knob.evaluate(e=>getComputedStyle(e,'::after').transform),before);
+  await p.locator('.seer-method-manual').click();a.equal(await p.locator('#seer501Toggle').isChecked(),false);
   await p.locator('#seer501Toggle').check();await p.locator('#localName1').fill('A');await p.locator('#localName2').fill('B');await p.locator('#localStarter').selectOption('0');await p.locator('#localSetupForm button[type="submit"]').click();
   await p.waitForFunction(()=>window.joined==='test-board');
   await p.evaluate(()=>{let seq=0;const send=d=>window.mockScore('score',[{id:'e'+(++seq)},{calibration_id:'c',has_calibration_error:false},...d]);window.empty=()=>{const d=[0,1,2,3].map(Cam=>({Cam,darts:1,dx:0,dy:0,score:0,base_score:0,multiplier:1}));send(d);send(d)};window.throwThree=()=>{const all=[];for(let n=1;n<=3;n++){for(let Cam=0;Cam<4;Cam++)all.push({Cam,darts:n,dx:100*n+Cam*10,dy:100*n,score:60,base_score:20,multiplier:3});send(all.slice())}};window.empty()});
