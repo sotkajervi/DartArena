@@ -15,3 +15,17 @@ test('removal fills only undetected slots, preserves tracked uncertainty and ear
  const out=S.removedVisit(50,['D25',null,null],[true,false,false]);a.equal(out.p.kind,'checkout');a.equal(out.p.darts,1);
  a.equal(S.removedVisit(50,['D25','S20',null],[true,true,false]),null);
 });
+
+test('off-board raw frames: distinguish occupied miss-only board from empty board and scoring conflicts',()=>{
+ const miss=(Cam,dx,dy)=>({Cam,dx,dy,score:-1,base_score:-1,multiplier:1});
+ // Actual coordinates from live log event 34; duplicate candidates are not independent cameras.
+ const frame={observations:[miss(1,556,876),miss(1,335,846),miss(2,198,421),miss(3,692,248),miss(3,700,246)]};
+ a.deepEqual(S.missEvidence(frame),{cameras:3,other:false});
+ a.deepEqual(S.missEvidence({observations:[miss(1,556,876),miss(1,335,846)]}),{cameras:1,other:false});
+ a.deepEqual(S.missEvidence({observations:[0,1,2,3].map(Cam=>({Cam,dx:0,dy:0,score:0}))}),{cameras:0,other:false});
+ a.equal(S.missEvidence({observations:[...frame.observations,{Cam:0,dx:50,dy:60,score:9}]}).other,true);
+ const r=S.removedVisit(18,[null,null,null],[true,true,true],true);
+ a.equal(r.p.score,0);a.deepEqual(r.hits,['MISS','MISS','MISS']);a.deepEqual(r.assumed,[1,2,3]);
+ a.equal(S.removedVisit(18,[null,null,null],[true,true,true],false),null);
+ a.equal(S.removedVisit(18,['D9',null,null],[true,true,true],true),null);
+});
