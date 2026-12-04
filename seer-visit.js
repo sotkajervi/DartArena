@@ -5,12 +5,12 @@ class SeerVisit {
     this.darts = new Map();
   }
 
-  receive(score) {
+  receive(score, { maxDarts = 4 } = {}) {
     if (!score?.throwId || this.seen.has(score.throwId)) return false;
     const candidates = new Map();
     for (const dart of score.observations) {
       const number = dart.darts;
-      if (!Number.isInteger(number) || number < 1 || number > 4) continue;
+      if (!Number.isInteger(number) || number < 1 || number > Math.min(4, maxDarts)) continue;
       if (!candidates.has(number)) candidates.set(number, new Set());
       const hit = SeerVisit.hit(dart);
       if (hit !== null) candidates.get(number).add(hit);

@@ -50,3 +50,36 @@ test('distinguishes missing detections, real misses, invalid hits and a calibrat
   assert.equal(visit.total, 60);
   assert.equal(visit.receive(frame(null, single)), false);
 });
+
+
+test('owner diagnostic visit never includes a fourth dart in its score or corrections', () => {
+  const visit = new SeerVisit();
+  const observations = [1, 2, 3, 4, 5].map(darts => ({ ...treble, darts }));
+  assert.ok(visit.receive(frame('a', ...observations), { maxDarts: 3 }));
+  assert.deepEqual([...visit.darts.keys()], [1, 2, 3]);
+  assert.equal(visit.total, 180);
+  assert.equal(visit.correct(4, 'S20'), false);
+  assert.equal(visit.receive(frame('b', { ...single, darts: 4 }), { maxDarts: 3 }), false);
+  assert.equal(visit.total, 180);
+  assert.equal(observations.length, 5);
+  visit.darts.clear();
+  assert.ok(visit.receive(frame('c', single, { ...treble, darts: 4 }), { maxDarts: 3 }));
+  assert.equal(visit.total, 20);
+});
+test('owner page retains the raw observations but limits the diagnostic visit and summary', () => {
+  const fs = require('node:fs'), vm = require('node:vm');
+  const src = fs.readFileSync('owner-seer-test.js', 'utf8');
+  assert.match(src, /record\.score = exportScore\(payload\);\s*\/\/[^\n]+\n\s*if \(visit\.receive\(record\.score, \{ maxDarts: 3 \}\)\)/);
+  const code = src.slice(src.indexOf('  function scoreSummary('),src.indexOf('  function addEvent('));
+  const ctx = {SeerVisit, tr: no => no, formatHit: d => SeerVisit.hit(d)};
+  vm.runInNewContext(code,ctx);
+  const raw = [{},{},...([1,2,3,4].map(darts=>({...single,darts})))];
+  const summary = ctx.scoreSummary(raw);
+  assert.match(summary,/Pil 3: S20/);
+  assert.doesNotMatch(summary,/Pil 4:/);
+  assert.match(summary,/Ekstra observasjon ignorert/);
+  assert.equal(raw[5].darts,4);
+  const html=fs.readFileSync('owner-seer-test.html','utf8');
+  assert.match(html,/seer-visit\.js\?v=20261204-three-darts1/);
+  assert.match(html,/owner-seer-test\.js\?v=20261204-three-darts1/);
+});
