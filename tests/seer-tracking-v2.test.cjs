@@ -1,0 +1,44 @@
+const test=require('node:test'), assert=require('node:assert/strict'), fs=require('node:fs');
+const V1=require('../seer-visit'), V2=require('../seer-tracking-v2');
+const hit=(Cam,darts,dx,dy,base_score,multiplier=1)=>({Cam,darts,dx,dy,base_score,multiplier,score:base_score*multiplier});
+const across=(n,x,y,base,m=1)=>[0,1,2,3].map(Cam=>hit(Cam,n,x+Cam*80,y+Cam*40,base,m));
+const frame=(throwId,observations)=>({throwId,calibrationId:'c',calibrationError:false,observations});
+const selected=v=>[1,2,3].map(n=>v.darts.has(n)?V1.selected(v.darts.get(n)):null);
+const empty=()=>[0,1,2,3].map(Cam=>hit(Cam,1,0,0,0));
+test('physical ordering survives slot permutations, ghosts and an actual dart in slot four',()=>{
+ const v=new V2(),a=across(1,100,100,5,3),b=across(2,300,300,19),c=across(3,500,500,18);
+ v.receive(frame('a',a));v.receive(frame('b',[...b.map(o=>({...o,darts:1})),...a.map(o=>({...o,darts:2})),hit(0,3,900,900,3)]));
+ v.receive(frame('c',[...c.map(o=>({...o,darts:1})),...b.filter(o=>o.Cam!==1).map(o=>({...o,darts:2})),...a.map(o=>({...o,darts:4})),hit(0,3,900,900,3)]));
+ assert.deepEqual(selected(v),['T5','S19','S18']);assert.equal(v.total,52);
+ v.receive(frame('d',across(4,800,800,20,3)));assert.equal(v.darts.size,3);assert.equal(v.total,52);
+});
+test('two distinct same-sector darts, repeated snapshots and duplicate close observations',()=>{
+ const v=new V2(),a=across(1,100,100,20),b=across(2,140,140,20);
+ v.receive(frame('a',a));v.receive(frame('a2',a));assert.equal(v.darts.size,1);
+ v.receive(frame('b',[...a,...b]));assert.deepEqual(selected(v),['S20','S20',null]);
+ v.receive(frame('b2',[...a,...b,...b.map(o=>({...o,dx:o.dx+1,darts:4}))]));assert.equal(v.darts.size,2);
+});
+test('two versus two is unresolved, missing detection can be corrected, correction freezes visit',()=>{
+ const v=new V2();v.receive(frame('a',across(1,100,100,5).map(o=>o.Cam<2?o:{...o,score:20,base_score:20})));
+ assert.equal(selected(v)[0],null);assert.ok(v.correct(1,'S5'));assert.ok(v.correct(2,'MISS'));assert.ok(v.correct(3,'S19'));assert.equal(v.total,24);
+ v.receive(frame('b',across(1,300,300,20,3)));assert.equal(v.total,24);assert.equal(v.correct(4,'S20'),false);
+});
+test('removal waits for empty four-camera board and keeps duplicate-ID protection',()=>{
+ const v=new V2();v.receive(frame('a',across(1,100,100,20)));v.confirm();v.remove();assert.equal(v.awaitEmpty,true);
+ v.receive(frame('b',across(1,100,100,20)));assert.equal(v.darts.size,0);
+ v.receive(frame('empty',empty()));assert.equal(v.awaitEmpty,false);
+ assert.equal(v.receive(frame('a',across(1,100,100,20))),false);
+ v.receive(frame('c',across(1,300,300,19)));assert.equal(v.total,19);
+ v.receive(frame('empty2',empty()));v.remove();assert.equal(v.awaitEmpty,false);
+});
+test('calibration changes block automatic suggestions and one camera cannot create a dart',()=>{
+ const v=new V2();v.receive(frame('a',[hit(0,1,100,100,20)]));assert.equal(v.darts.size,0);
+ v.receive(frame('b',across(1,100,100,20)));assert.equal(v.total,20);
+ v.receive({...frame('c',across(1,100,100,20)),calibrationId:'new'});assert.equal(v.total,0);assert.equal(v.closed,true);
+});
+test('V2 page is owner-only via existing guarded controller; V1 is unchanged in selection',()=>{
+ const html=fs.readFileSync('owner-seer-v2.html','utf8'), v1=fs.readFileSync('owner-seer-test.html','utf8'), js=fs.readFileSync('owner-seer-test.js','utf8');
+ assert.match(html,/data-seer-version="2"/);assert.match(html,/seer-tracking-v2\.js[^\n]+\n\s*<script src="owner-seer-test\.js/);
+ assert.doesNotMatch(v1,/seer-tracking-v2/);assert.match(js,/db\.rpc\('is_owner'\)/);assert.match(js,/if \(!owner\) return;/);
+ assert.match(js,/record\.proposal =/);assert.match(js,/record\.confirmation = raw/);
+});
