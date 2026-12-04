@@ -6,6 +6,7 @@
   const $=id=>document.getElementById(id);
   const STORE='dartarena-pentathlon-local-2p-v1';
   let state=null,mult=1,feedback='Klar for første kast.';
+  let seerPanel=null;
   const RIVAL_STORE=STORE+':rival',RIVAL_ROWS=RIVAL_STORE+':model',GHOST_STORE=STORE+':ghost';
   const G=window.DartArenaPentathlonGhost;
   let ghostMode=false,ghostProfile=null,archiveWarning='';
@@ -1093,7 +1094,7 @@
     if(state.status==='playing'){
       recent();$('pentaFeedback').textContent=feedback;
     }
-    ghostProgress();rivalControls();queueRival();
+    ghostProgress();rivalControls();queueRival();seerPanel?.sync();
   }
   function report(error){
     feedback=error.message||String(error);
@@ -1220,7 +1221,7 @@
     stopRival();state=null;rivalProfile=null;ghostProfile=null;shanghaiQueue=[];clockQueue=[];halfQueue=[];
     document.body.classList.remove('penta-finished');
     try{localStorage.removeItem(activeStore());if(rivalMode)localStorage.removeItem(RIVAL_ROWS);localStorage.removeItem(SHANGHAI_QUEUE_KEY+modeSuffix());localStorage.removeItem(CLOCK_QUEUE_KEY+modeSuffix());localStorage.removeItem(HALF_QUEUE_KEY+modeSuffix())}catch(_){}
-    $('pentaGame').hidden=true;$('pentaSetup').hidden=false;modeChanged();
+    $('pentaGame').hidden=true;$('pentaSetup').hidden=false;modeChanged();seerPanel?.sync();
     $('pentaSetup').scrollIntoView({block:'start',behavior:'smooth'});
     }finally{resetPending=false}
   }
@@ -1503,6 +1504,40 @@
       $('pentaX01Form').requestSubmit();
     }
   });
+  // Only explicit experimental URL loads the SEER connection and owner check.
+  // Manual Pentathlon remains available even if verification or loading fails.
+  async function initSeerPentathlon(){
+    if(new URLSearchParams(location.search).get('seer')!=='1')return;
+    const mount=$('pentaSeerMount');
+    try{
+      const db=getRivalDb();
+      const user=await db.auth.getUser();
+      if(user.error||!user.data?.user)return;
+      const role=await db.rpc('is_owner');
+      if(role.error||role.data!==true)return;
+      for(const src of ['seer-visit.js?v=20261204-three-darts1','seer-tracking-v2.js?v=20261204-v22a','seer-pentathlon.js?v=20261204-penta1']){
+        await new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='./'+src;script.onload=resolve;script.onerror=reject;document.body.append(script)});
+      }
+      const context=()=>{
+        if(!state||state.status!=='playing'||rivalTurn()||starting||resetPending||pendingCheckout||
+           !$('pentaCheckout').hidden||!$('pentaCorrectionModal').hidden||window.DartArenaDialog.isOpen()||
+           state.current.pending.length||shanghaiQueue.length||clockQueue.length||halfQueue.length||
+           (state.current.kind==='x01'&&$('pentaVisit').value.trim()))return null;
+        return {state,player:state.current.turn,stage:state.stageIndex,name:state.players[state.current.turn],target:E.currentTarget(state)?.label};
+      };
+      seerPanel=window.DartArenaSeerPentathlon.mount({element:mount,db,engine:E,context,
+        commit(expected,hits){
+          if(context()?.state!==expected)return false;
+          const plan=window.DartArenaSeerPentathlon.plan(E,state,hits);
+          state=plan.next;
+          pendingCheckout=null;$('pentaCheckout').hidden=true;$('pentaVisit').value='';$('pentaBust').checked=false;
+          feedback=plan.label; $('pentaFeedback').style.borderColor='';
+          persist();render();
+          return true;
+        }});
+      seerPanel.sync();
+    }catch(error){console.warn('SEER Pentathlon preview unavailable',error);mount.hidden=true;}
+  }
   course();makeNumberGrid();renderMultiplier();
   // Opening or refreshing an unfinished game must resume without revisiting setup.
   const humanSave=stored();rivalMode=true;const aiSave=stored();rivalMode=false;ghostMode=true;const ghostSave=stored();ghostMode=false;
@@ -1522,4 +1557,5 @@
   }else{
     const error=$('pentaSetupError').textContent||archiveWarning;modeChanged();if(error)$('pentaSetupError').textContent=error;
   }
+  initSeerPentathlon();
 })();
