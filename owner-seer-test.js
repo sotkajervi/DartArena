@@ -57,8 +57,16 @@
   scenario.options[3].textContent = tr('Uenige kameraer', 'Camera disagreement');
   $('seerProposalTitle').textContent = trackingV2 ? tr('Kastforslag V2 · fysisk rekkefølge', 'Suggested hits V2 · physical order') : tr('Kastforslag', 'Suggested hits');
   if (trackingV2) {
-    $('seerV2Guide').textContent = tr('Kast tre piler. Korriger i faktisk kasterekkefølge, bekreft runden før du tar ut pilene, og trykk deretter Pilene tatt ut. Vent på Klar for neste kast.', 'Throw three darts. Correct in actual throw order, confirm the visit before removing darts, then press Darts removed. Wait for Ready for next throw.');
+    $('seerV2Guide').textContent = tr('Kast tre piler. Korriger i faktisk kasterekkefølge, bekreft runden før du tar ut pilene, og trykk deretter Pilene tatt ut. Vent på Klar for neste kast. Ved låsing kan du bekrefte tom skive manuelt etter sperretiden.', 'Throw three darts. Correct in actual throw order, confirm the visit before removing darts, then press Darts removed. Wait for Ready for next throw. If stuck, manually confirm the empty board after the guard interval.');
     $('seerConfirm').textContent = tr('Bekreft runde', 'Confirm visit');
+    $('seerManualRearm').textContent = tr('Skiven er tom – fortsett', 'Board is empty – continue');
+    $('seerManualRearm').addEventListener('click', () => {
+      if (!owner || !socket || !visit.canManualRearm()) return;
+      if (!window.confirm(tr('Bekreft at alle pilene er tatt ut, og at ingen står foran skiven.', 'Confirm all darts have been removed and nobody is in front of the board.'))) return;
+      if (!visit.manualRearm()) return;
+      addEvent('manual_rearm', null);
+      renderVisit();
+    });
     $('seerConfirm').addEventListener('click', () => {
       if (!owner) return;
       const hits = [1,2,3].map(number => visit.darts.has(number) ? SeerVisit.selected(visit.darts.get(number)) : null);
@@ -79,8 +87,10 @@
   function renderVisit() {
     if (readyTimer !== null) { clearTimeout(readyTimer); readyTimer = null; }
     const waiting = trackingV2 && visit.awaitEmpty && !visit.ready();
-    if (waiting && visit.emptyStreak >= 2) {
-      readyTimer = setTimeout(renderVisit, Math.max(1, visit.rearmAfter - Date.now() + 10));
+    if (waiting) {
+      const now = Date.now();
+      const deadlines = [visit.manualAfter, ...(visit.emptyStreak >= 2 ? [visit.rearmAfter] : [])].filter(at => at > now);
+      if (deadlines.length) readyTimer = setTimeout(renderVisit, Math.max(1, Math.min(...deadlines) - now + 10));
     }
     const list = $('seerDarts');
     list.replaceChildren();
@@ -125,6 +135,8 @@
     $('seerVisitTotal').textContent = visit.darts.size ? total : tr('Venter på kast.', 'Waiting for darts.');
     if (trackingV2) {
       $('seerConfirm').disabled = pending !== 0 || waiting;
+      $('seerManualRearm').hidden = !waiting;
+      $('seerManualRearm').disabled = !owner || !socket || !visit.canManualRearm();
       if (waiting) $('seerVisitTotal').textContent = tr('Venter på stabil tom skive …', 'Waiting for a stable empty board …');
       else if (!visit.darts.size) $('seerVisitTotal').textContent = tr('Klar for neste kast.', 'Ready for next throw.');
     }
@@ -401,7 +413,7 @@
       for (const id of boards.keys()) text = text.replaceAll(id, '[board]');
       return { ...record, note: text };
     });
-    const json = JSON.stringify({ format: 'dartarena-seer-v1', ...(trackingV2 ? {algorithm: 'tracking-v2.1-experimental'} : {}), events }, null, 2);
+    const json = JSON.stringify({ format: 'dartarena-seer-v1', ...(trackingV2 ? {algorithm: 'tracking-v2.2-experimental'} : {}), events }, null, 2);
     const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
     const link = document.createElement('a');
     link.href = url;

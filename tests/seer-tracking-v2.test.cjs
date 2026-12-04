@@ -57,3 +57,37 @@ test('V2 page is owner-only via existing guarded controller; V1 is unchanged in 
  assert.doesNotMatch(v1,/seer-tracking-v2/);assert.match(js,/db\.rpc\('is_owner'\)/);assert.match(js,/if \(!owner\) return;/);
  assert.match(js,/record\.proposal =/);assert.match(js,/record\.confirmation = raw/);
 });
+
+test('SEER negative miss is a real first dart, not an empty camera slot',()=>{
+ const v=new V2(),miss=across(1,200,326,-1),a=across(2,400,300,17),b=across(3,600,500,5);
+ v.receive(frame('m',miss)); assert.deepEqual(selected(v),['MISS',null,null]);
+ v.receive(frame('a',[...miss,...a]));v.receive(frame('b',[...miss,...a,...b]));
+ assert.deepEqual(selected(v),['MISS','S17','S5']);assert.equal(v.total,22);
+ assert.equal(V2.hit({...miss[0],dx:0,dy:0}),null);
+ assert.equal(V2.hit({...miss[0],score:-2,base_score:-2}),null);
+ assert.equal(V1.hit(miss[0]),null);
+});
+test('normalize 50 x 1 inner bull alongside conventional 25 x 2 and outer bull',()=>{
+ const v=new V2(),a=across(1,100,100,50).map(o=>o.Cam===2?{...o,base_score:25,multiplier:2}:o);
+ v.receive(frame('a',a)); assert.equal(selected(v)[0],'D25');assert.equal(v.total,50);
+ const b=across(2,300,300,25);v.receive(frame('b',[...a,...b]));
+ assert.deepEqual(selected(v),['D25','S25',null]);assert.equal(v.total,75);
+ assert.equal(V2.hit({...a[0],multiplier:2}),null);
+ assert.equal(V2.hit({...a[0],dx:0,dy:0}),null);
+});
+test('manual empty-board override is explicit, waits for quiet and retains duplicate protection',()=>{
+ const v=new V2();v.receive(frame('a',across(1,100,100,20)),{at:0});v.confirm();v.remove(100);
+ assert.equal(v.manualRearm(3099),false);
+ v.receive(frame('ghost',across(1,500,500,5)),{at:534});
+ assert.equal(v.darts.size,0);assert.equal(v.manualRearm(3533),false);
+ assert.equal(v.manualRearm(3534),true);assert.equal(v.awaitEmpty,false);
+ assert.equal(v.manualRearm(4000),false);
+ assert.equal(v.receive(frame('ghost',across(1,500,500,5)),{at:4000}),false);
+ v.receive(frame('next',across(1,300,300,19)),{at:4001});assert.equal(v.total,19);
+});
+test('manual override is only on V2 and logged after owner and socket checks',()=>{
+ const h=fs.readFileSync('owner-seer-v2.html','utf8'),v1=fs.readFileSync('owner-seer-test.html','utf8'),js=fs.readFileSync('owner-seer-test.js','utf8');
+ assert.match(h,/id="seerManualRearm"[^>]*hidden disabled/);assert.doesNotMatch(v1,/seerManualRearm/);
+ assert.match(js,/if \(!owner \|\| !socket \|\| !visit\.canManualRearm\(\)\) return;/);
+ assert.match(js,/if \(!visit\.manualRearm\(\)\) return;\s*addEvent\('manual_rearm', null\)/);
+});
