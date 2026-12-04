@@ -1,0 +1,102 @@
+// Experimental owner-only tracking. Camera coordinates are comparable only within the same camera.
+const SeerTrackingBase = typeof module !== 'undefined' && module.exports ? require('./seer-visit.js') : SeerVisit;
+class SeerTrackingV2 {
+  constructor() { this.seen = new Set(); this.darts = new Map(); this.calibrationId = null; this.closed = false; this.awaitEmpty = false; this.lastEmpty = false; }
+  static distance(a,b) { return Math.hypot(a.dx-b.dx,a.dy-b.dy); }
+  static match(anchors, observations) {
+    let best = { count:-1, cost:Infinity, pairs:[] };
+    function search(i,used,pairs,cost) {
+      if(i===anchors.length) {
+        if(pairs.length>best.count || (pairs.length===best.count && cost<best.cost)) best={count:pairs.length,cost,pairs:[...pairs]};
+        return;
+      }
+      search(i+1,used,pairs,cost);
+      for(let j=0;j<observations.length;j++) {
+        if(used.has(j)) continue;
+        const d=SeerTrackingV2.distance(anchors[i].point,observations[j]);
+        if(d>10) continue;
+        used.add(j); pairs.push([anchors[i].number,j]); search(i+1,used,pairs,cost+d); pairs.pop(); used.delete(j);
+      }
+    }
+    search(0,new Set(),[],0); return best.pairs;
+  }
+  remove() { this.darts.clear(); this.closed=false; this.awaitEmpty=!this.lastEmpty; }
+  confirm() { this.closed=true; }
+  correct(number,hit) {
+    if(!Number.isInteger(number)||number<1||number>3||!SeerTrackingBase.points.has(hit)) return false;
+    if(!this.darts.has(number)) this.darts.set(number,{hits:[],corrected:null,anchors:new Map(),throwId:this.lastId});
+    this.darts.get(number).corrected=hit; this.closed=true; return true;
+  }
+  receive(score) {
+    if(!score?.throwId||!Array.isArray(score.observations)||this.seen.has(score.throwId)) return false;
+    this.seen.add(score.throwId); this.lastId=score.throwId;
+    this.lastEmpty = new Set(score.observations.filter(o=>o.dx===0&&o.dy===0&&o.score===0).map(o=>o.Cam)).size===4 && !score.observations.some(o=>o.dx||o.dy);
+    const byCam=new Map();
+    for(const o of score.observations) {
+      if(!Number.isInteger(o.Cam)||o.Cam<0||o.Cam>3||!Number.isFinite(o.dx)||!Number.isFinite(o.dy)||(!o.dx&&!o.dy)) continue;
+      const hit=SeerTrackingBase.hit(o); if(hit===null) continue;
+      if(!byCam.has(o.Cam)) byCam.set(o.Cam,[]);
+      const list=byCam.get(o.Cam);
+      if(list.length<12) list.push({...o,hit});
+    }
+    if(this.awaitEmpty) {
+      if(this.lastEmpty) this.awaitEmpty=false;
+      return false;
+    }
+    if(this.closed) return false;
+    if(score.calibrationError===true || (this.calibrationId!==null && score.calibrationId!=null && score.calibrationId!==this.calibrationId && this.darts.size)) {
+      for(const d of this.darts.values()) d.calibrationError=true;
+      this.closed=true; return true;
+    }
+    if(score.calibrationId!=null) this.calibrationId=score.calibrationId;
+    if(!byCam.size) return false;
+    const remaining=new Map(), matched=new Map();
+    for(const [cam,list] of byCam) {
+      const anchors=[...this.darts].filter(([,d])=>d.anchors.has(cam)).map(([number,d])=>({number,point:d.anchors.get(cam)}));
+      const pairs=SeerTrackingV2.match(anchors,list); const used=new Set();
+      for(const [number,index] of pairs) {
+        used.add(index); const d=this.darts.get(number); const o=list[index];
+        d.anchors.set(cam,o); if(!matched.has(number)) matched.set(number,[]); matched.get(number).push(o.hit);
+      }
+      remaining.set(cam,list.filter((o,i)=>!used.has(i)&&!pairs.some(([,j])=>SeerTrackingV2.distance(o,list[j])<=5)));
+    }
+    // A later two-versus-two conflict reopens uncertainty; only unanimous >=3 views resolve it.
+    for(const [number,hits] of matched) {
+      const d=this.darts.get(number);
+      const counts=new Map(); for(const h of hits) counts.set(h,(counts.get(h)||0)+1);
+      const strong=[...counts].filter(([,n])=>n>=2).map(([h])=>h);
+      if(strong.length>1) d.hits=[...new Set([...d.hits,...strong])];
+      else if(d.hits.length!==1&&hits.length>=3&&counts.size===1) d.hits=[hits[0]];
+    }
+    if(this.darts.size>=3) return true;
+    const votes=new Map();
+    for(const [cam,list] of remaining) {
+      // A late view of an already tracked dart cannot independently establish a new throw.
+      const missing=[...this.darts.values()].filter(d=>!d.anchors.has(cam));
+      for(const d of missing) {
+        const candidates=list.filter(o=>d.hits.includes(o.hit));
+        if(candidates.length===1) { d.anchors.set(cam,candidates[0]); list.splice(list.indexOf(candidates[0]),1); }
+      }
+      for(const hit of new Set(list.map(o=>o.hit))) votes.set(hit,(votes.get(hit)||0)+1);
+    }
+    const ranked=[...votes].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]));
+    const views=[...remaining.values()].filter(l=>l.length).length;
+    const lead=ranked[0]?.[1]||0, runner=ranked[1]?.[1]||0;
+    if(lead<2 || (views<3 && runner>=lead)) return true;
+    const resolved=lead>runner && (lead>=3||(views===2&&runner===0));
+    const hits=resolved?[ranked[0][0]]:ranked.filter(([,n])=>n>=Math.max(1,lead-1)).map(([h])=>h);
+    if(!hits.length) return true;
+    const anchors=new Map();
+    for(const [cam,list] of remaining) {
+      const matching=list.filter(o=>hits.includes(o.hit));
+      if(list.length===1) anchors.set(cam,list[0]);
+      else if(matching.length===1) anchors.set(cam,matching[0]);
+    }
+    // Do not invent multiple throws from a single frame. Keep ambiguity explicit.
+    const number=[1,2,3].find(n=>!this.darts.has(n));
+    this.darts.set(number,{hits,corrected:null,anchors,throwId:score.throwId,calibrationError:false});
+    return true;
+  }
+  get total() { return [...this.darts.values()].reduce((n,d)=>n+(SeerTrackingBase.points.get(SeerTrackingBase.selected(d))||0),0); }
+}
+if(typeof module !== 'undefined' && module.exports) module.exports=SeerTrackingV2;

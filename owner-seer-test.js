@@ -16,7 +16,9 @@
   const aliases = new Map();
   const boards = new Map();
   const visits = new Map();
-  let visit = new SeerVisit();
+  const trackingV2 = document.documentElement.dataset.seerVersion === '2' && typeof SeerTrackingV2 !== 'undefined';
+  const makeVisit = () => trackingV2 ? new SeerTrackingV2() : new SeerVisit();
+  let visit = makeVisit();
   let demoRun = 0;
   let boardAlias = null;
   let sampleMode = false;
@@ -52,7 +54,19 @@
   scenario.options[1].textContent = tr('T20 · gjentatt melding', 'T20 · repeated event');
   scenario.options[2].textContent = tr('To piler i S20', 'Two darts in S20');
   scenario.options[3].textContent = tr('Uenige kameraer', 'Camera disagreement');
-  $('seerProposalTitle').textContent = tr('Kastforslag', 'Suggested hits');
+  $('seerProposalTitle').textContent = trackingV2 ? tr('Kastforslag V2 · fysisk rekkefølge', 'Suggested hits V2 · physical order') : tr('Kastforslag', 'Suggested hits');
+  if (trackingV2) {
+    $('seerV2Guide').textContent = tr('Kast tre piler. Korriger i faktisk kasterekkefølge, bekreft runden før du tar ut pilene, og trykk deretter Pilene tatt ut.', 'Throw three darts. Correct in actual throw order, confirm the visit before removing darts, then press Darts removed.');
+    $('seerConfirm').textContent = tr('Bekreft runde', 'Confirm visit');
+    $('seerConfirm').addEventListener('click', () => {
+      if (!owner) return;
+      const hits = [1,2,3].map(number => visit.darts.has(number) ? SeerVisit.selected(visit.darts.get(number)) : null);
+      if (hits.some(hit => hit === null)) return;
+      visit.confirm();
+      addEvent('visit_confirmed', { hits, total: visit.total });
+      renderVisit();
+    });
+  }
 
   function hitLabel(hit) {
     if (hit === 'MISS') return tr('Bom', 'Miss');
@@ -65,7 +79,8 @@
     const list = $('seerDarts');
     list.replaceChildren();
     let pending = 0;
-    for (const [number, dart] of [...visit.darts].sort(([a], [b]) => a - b)) {
+    const rows = trackingV2 ? [1,2,3].map(number => [number, visit.darts.get(number) ?? {hits: [], corrected: null, throwId: visit.lastId}]) : [...visit.darts].sort(([a], [b]) => a - b);
+    for (const [number, dart] of rows) {
       const row = document.createElement('li');
       const text = document.createElement('span');
       const selected = SeerVisit.selected(dart);
@@ -89,6 +104,7 @@
         correction.add(new Option(hitLabel(hit), hit));
       }
       correction.value = dart.corrected ?? '';
+      if (trackingV2 && visit.awaitEmpty) correction.disabled = true;
       correction.addEventListener('change', () => {
         if (!owner || !visit.correct(number, correction.value)) return;
         addEvent('correction', { dart: number, hit: correction.value, throwId: dart.throwId });
@@ -101,6 +117,10 @@
     if (pending) total += ' · ' + pending + tr(' uavklart', ' unresolved');
     if (sampleMode) total += tr(' · Testdata', ' · Sample data');
     $('seerVisitTotal').textContent = visit.darts.size ? total : tr('Venter på kast.', 'Waiting for darts.');
+    if (trackingV2) {
+      $('seerConfirm').disabled = pending !== 0 || visit.awaitEmpty;
+      if (visit.awaitEmpty) $('seerVisitTotal').textContent = tr('Venter på tom skive.', 'Waiting for empty board.');
+    }
   }
 
   const clock = new Intl.DateTimeFormat(english ? 'en-GB' : 'nb-NO', {
@@ -141,7 +161,7 @@
 
   function resetLog() {
     visits.clear();
-    visit = new SeerVisit();
+    visit = makeVisit();
     records.length = 0;
     aliases.clear();
     boards.clear();
@@ -224,10 +244,16 @@
       record.score = exportScore(payload);
       // Limit diagnostic scoring only; keep all raw camera observations in the export.
       if (visit.receive(record.score, { maxDarts: 3 })) renderVisit();
+      if (trackingV2) {
+        record.proposal = [1,2,3].map(number => visit.darts.has(number) ? SeerVisit.selected(visit.darts.get(number)) : null);
+        renderVisit();
+      }
     }
     if (name === 'correction') record.correction = raw;
+    if (name === 'visit_confirmed') record.confirmation = raw;
     if (name === 'darts_removed') {
-      visit.darts.clear();
+      if (trackingV2) visit.remove();
+      else visit.darts.clear();
       renderVisit();
     }
     if (name === 'note') record.note = raw;
@@ -239,7 +265,7 @@
     if (name === 'score' && Array.isArray(payload)) $('seerScore').textContent = time + source;
     const displayName = name === 'darts_removed' ? $('seerRemoved').textContent : name;
     const summary = document.createElement('summary');
-    const hits = name === 'score' ? scoreSummary(payload) : '';
+    const hits = name === 'score' ? (trackingV2 ? tr('Rådata · kameranummerering', 'Raw data · camera numbering') : scoreSummary(payload)) : '';
     summary.textContent = [`${time} · ${displayName}${source}`, hits, name === 'note' ? raw : '',
       invalidJson ? tr('Ugyldig JSON', 'Invalid JSON') : ''].filter(Boolean).join(' · ');
     const data = document.createElement('pre');
@@ -271,7 +297,7 @@
     sampleMode = false;
     resetSignals();
     boardAlias = alias(boards, boardId, 'board-');
-    if (!visits.has(boardAlias)) visits.set(boardAlias, new SeerVisit());
+    if (!visits.has(boardAlias)) visits.set(boardAlias, makeVisit());
     visit = visits.get(boardAlias);
     renderVisit();
     addEvent('connect_attempt', null);
@@ -315,13 +341,28 @@
     sampleMode = true;
     resetSignals();
     addEvent('ping', {}, true);
-    visit = new SeerVisit();
+    visit = makeVisit();
     demoRun++;
     const first = { Cam: 0, darts: 1, dx: 842, dy: 513, score: 60, multiplier: 3, base_score: 20 };
     const single = { ...first, score: 20, multiplier: 1 };
     const frame = (index, ...observations) => JSON.stringify([
       { id: `demo-${demoRun}-${index}` }, { calibration_id: 'demo-calibration' }, ...observations,
     ]);
+    if (trackingV2) {
+      const across = (d, offset = 0) => [0,1,2,3].map(Cam => ({...d, Cam, dx: d.dx + Cam * 30 + offset, dy: d.dy + Cam * 10}));
+      if (scenario.value === 'two') {
+        const a = across(single), b = across({...single,darts:2},40);
+        addEvent('score', frame(1,...a));
+        addEvent('score', frame(2,...b.map(o=>({...o,darts:1})),...a.map(o=>({...o,darts:2}))));
+      } else if (scenario.value === 'conflict') {
+        addEvent('score', frame(1,...across(first).map(o=>o.Cam<2?o:{...o,score:20,multiplier:1})));
+      } else {
+        const message=frame(1,...across(first));
+        addEvent('score',message);
+        if (scenario.value === 'repeat') addEvent('score',message);
+      }
+      return;
+    }
     if (scenario.value === 'two') {
       addEvent('score', frame(1, single));
       addEvent('score', frame(2, single, { ...single, darts: 2 }));
@@ -353,7 +394,7 @@
       for (const id of boards.keys()) text = text.replaceAll(id, '[board]');
       return { ...record, note: text };
     });
-    const json = JSON.stringify({ format: 'dartarena-seer-v1', events }, null, 2);
+    const json = JSON.stringify({ format: 'dartarena-seer-v1', ...(trackingV2 ? {algorithm: 'tracking-v2-experimental'} : {}), events }, null, 2);
     const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
     const link = document.createElement('a');
     link.href = url;
