@@ -188,14 +188,20 @@
   function scoreSummary(payload) {
     if (!Array.isArray(payload)) return '';
     const observations = new Map();
+    let extra = false;
     for (const dart of payload.slice(2)) {
       if (!Number.isInteger(dart?.darts) || !Number.isInteger(dart?.score)) continue;
+      if (dart.darts < 1 || dart.darts > 3) {
+        if (dart.darts > 3 && SeerVisit.hit(dart) !== null) extra = true;
+        continue;
+      }
       if (!observations.has(dart.darts)) observations.set(dart.darts, new Set());
       observations.get(dart.darts).add(formatHit(dart));
     }
-    return [...observations.entries()].sort(([a], [b]) => a - b)
-      .map(([number, hits]) => `${tr('Pil', 'Dart')} ${number}: ${[...hits].join(' / ')}`)
-      .join(' | ');
+    const summary = [...observations.entries()].sort(([a], [b]) => a - b)
+      .map(([number, hits]) => `${tr('Pil', 'Dart')} ${number}: ${[...hits].join(' / ')}`);
+    if (extra) summary.push(tr('Ekstra observasjon ignorert', 'Extra observation ignored'));
+    return summary.join(' | ');
   }
 
   function addEvent(name, raw, sample = sampleMode) {
@@ -216,7 +222,8 @@
     };
     if (name === 'score') {
       record.score = exportScore(payload);
-      if (visit.receive(record.score)) renderVisit();
+      // Limit diagnostic scoring only; keep all raw camera observations in the export.
+      if (visit.receive(record.score, { maxDarts: 3 })) renderVisit();
     }
     if (name === 'correction') record.correction = raw;
     if (name === 'darts_removed') {
