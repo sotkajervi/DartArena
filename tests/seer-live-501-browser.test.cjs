@@ -74,6 +74,34 @@ test('owner 501 connects with stored ID, auto scores once, removes automatically
   await p.reload();await p.locator('#saConnection').waitFor();
   await p.locator('#saDetails summary').click();await p.locator('#saResume').waitFor();
   a.equal(await p.evaluate(()=>typeof window.joined),'undefined');
+  // Reconnect legacy match. Replay off-board detections from the live three-miss log.
+  await p.locator('#saResume').click();await p.waitForFunction(()=>window.joined==='test-board');
+  const count=()=>p.evaluate(()=>JSON.parse(localStorage.getItem('dartarena-local-h2h-state-v1')).visits.length);
+  const beforeMiss=await count();
+  await p.evaluate(()=>{
+    let seq=0;const send=obs=>window.mockScore('score',[{id:'miss-'+(++seq)},{calibration_id:'c',has_calibration_error:false},...obs]);
+    window.empty=()=>{const d=[0,1,2,3].map(Cam=>({Cam,darts:1,dx:0,dy:0,score:0,base_score:0,multiplier:1}));send(d);send(d)};
+    window.missRound=()=>{
+      for(const frame of [
+       [[1,1,556,876],[1,2,335,846],[2,1,198,421],[3,1,692,248],[3,2,700,246]],
+       [[0,1,970,347],[0,2,1054,450],[1,1,556,874],[1,2,802,832],[2,1,161,529],[2,2,197,421],[3,1,570,258],[3,2,692,248]],
+       [[0,1,963,346],[0,2,966,349],[1,1,556,875],[1,2,802,838],[2,1,198,421],[2,2,161,528],[2,3,175,525],[3,1,571,260],[3,2,692,248],[3,3,700,245]]
+      ])send(frame.map(([Cam,darts,dx,dy])=>({Cam,darts,dx,dy,score:-1,base_score:-1,multiplier:1})));
+    };window.empty()
+  });
+  await p.waitForFunction(()=>!document.querySelector('#saDart0').disabled);
+  await p.evaluate(()=>window.missRound());await p.waitForTimeout(800);a.equal(await count(),beforeMiss);
+  await p.evaluate(()=>window.empty());await p.waitForFunction(n=>JSON.parse(localStorage.getItem('dartarena-local-h2h-state-v1')).visits.length===n+1,beforeMiss);
+  a.equal(await p.locator('#saCompactHits').textContent(),'BOM · BOM · BOM');
+  a.equal(await p.locator('#saTotal').textContent(),'0 P');
+  a.equal(await p.locator('#localScore0').textContent(),'141');
+  a.equal(await p.locator('#localScore1').textContent(),'341');
+  await p.locator('#saDetails summary').click();
+  await p.waitForFunction(()=>!document.querySelector('#saDart0').disabled);
+  a.equal(await p.locator('#saZero').isVisible(),true);
+  await p.locator('#saZero').click();await p.waitForFunction(n=>JSON.parse(localStorage.getItem('dartarena-local-h2h-state-v1')).visits.length===n+2,beforeMiss);
+  a.equal(await p.locator('#localScore0').textContent(),'141');
+  a.equal(await p.locator('#localScore1').textContent(),'341');
   a.deepEqual(errors,[]);
  }finally{await b.close()}
 });
