@@ -7,3 +7,11 @@ test('early double checkout, bull, single out, overshoot and rest one',()=>{for(
 test('existing engine receives actual early checkout darts',()=>{const s=E.setup({name1:'A',name2:'B',format:501,mode:'legs',bestOf:1,starter:0});s.scores[0]=50;const p=S.proposal(50,['D25',null,null]);const next=E.submit(s,p.score,p.options);a.equal(next.status,'finished');a.equal(next.visits[0].darts,1)});
 test('low-evidence singleton is not auto-scored, explicit correction stays separate',()=>{const d={hits:['S20'],corrected:null,anchors:new Map([[0,{hit:'S20'}],[1,{hit:'S5'}]])};a.equal(S.select(d,V),null);d.anchors.set(2,{hit:'S20'});a.equal(S.select(d,V),'S20');d.calibrationError=true;a.equal(S.select(d,V),null)});
 test('profile owner gate and opt-in; no board ID in public player data or match state',()=>{const a1=fs.readFileSync('seer-account.js','utf8'),h=fs.readFileSync('local-head-to-head.html','utf8'),j=fs.readFileSync('local-h2h.js','utf8');a.match(a1,/db\.rpc\('is_owner'\)/);a.match(a1,/auth\.updateUser\(\{data:/);a.match(a1,/get\('id'\)!==a.userId/);a.match(h,/id="seer501Setup"[^>]*hidden/);a.match(j,/if\(!simulation&&\$\('seer501Setup'\)\)/);a.doesNotMatch(j,/seer_board_id/)});
+
+test('removal fills only undetected slots, preserves tracked uncertainty and early checkout',()=>{
+ const r=S.removedVisit(501,['T19',null,null],[true,false,false]);a.equal(r.p.score,57);a.deepEqual(r.hits,['T19','MISS','MISS']);a.deepEqual(r.assumed,[2,3]);
+ a.equal(S.removedVisit(501,['T19',null,null],[true,true,false]),null);
+ const zero=S.removedVisit(501,[null,null,null],[false,false,false]);a.equal(zero.p.score,0);a.deepEqual(zero.assumed,[1,2,3]);
+ const out=S.removedVisit(50,['D25',null,null],[true,false,false]);a.equal(out.p.kind,'checkout');a.equal(out.p.darts,1);
+ a.equal(S.removedVisit(50,['D25','S20',null],[true,true,false]),null);
+});
