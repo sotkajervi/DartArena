@@ -1,4 +1,7 @@
-const {test}=require('node:test'),a=require('node:assert/strict'),fs=require('node:fs'),E=require('../local-h2h-engine'),V=require('../seer-visit'),S=require('../seer-live-501');
+const {test}=require('node:test'),a=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),V=require('../seer-visit'),S=require('../seer-live-501');
+const ctx={window:{}};
+vm.runInNewContext(fs.readFileSync(require.resolve('../local-h2h-engine.js'),'utf8'),ctx);
+const E=ctx.window.DartArenaLocalH2HEngine;
 test('three darts auto score; missing does not become zero',()=>{a.equal(S.proposal(501,['T20','T20','S20']).score,140);a.equal(S.proposal(501,['T20',null,'S20']),null);a.equal(S.proposal(501,['MISS','MISS','MISS']).score,0)});
 test('early double checkout, bull, single out, overshoot and rest one',()=>{for(const [rest,hit,kind] of [[50,'D25','checkout'],[20,'S20','bust'],[20,'S19','bust'],[20,'T20','bust']]){const p=S.proposal(rest,[hit,null,null]);a.equal(p.kind,kind);a.equal(p.darts,1)}a.equal(S.proposal(50,['D25','S20',null]),null)});
 test('existing engine receives actual early checkout darts',()=>{const s=E.setup({name1:'A',name2:'B',format:501,mode:'legs',bestOf:1,starter:0});s.scores[0]=50;const p=S.proposal(50,['D25',null,null]);const next=E.submit(s,p.score,p.options);a.equal(next.status,'finished');a.equal(next.visits[0].darts,1)});
