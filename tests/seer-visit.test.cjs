@@ -69,7 +69,8 @@ test('owner diagnostic visit never includes a fourth dart in its score or correc
 test('owner page retains the raw observations but limits the diagnostic visit and summary', () => {
   const fs = require('node:fs'), vm = require('node:vm');
   const src = fs.readFileSync('owner-seer-test.js', 'utf8');
-  assert.match(src, /record\.score = exportScore\(payload\);\s*\/\/[^\n]+\n\s*if \(visit\.receive\(record\.score, \{ maxDarts: 3 \}\)\)/);
+  assert.match(src, /record\.score = exportScore\(payload\)/);
+  assert.match(src, /else if \(visit\.receive\(record\.score, \{ maxDarts: 3 \}\)\)/);
   const code = src.slice(src.indexOf('  function scoreSummary('),src.indexOf('  function addEvent('));
   const ctx = {SeerVisit, tr: no => no, formatHit: d => SeerVisit.hit(d)};
   vm.runInNewContext(code,ctx);
