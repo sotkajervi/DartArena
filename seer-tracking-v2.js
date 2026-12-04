@@ -1,7 +1,15 @@
 // Experimental owner-only tracking. Camera coordinates are comparable only within the same camera.
 const SeerTrackingBase = typeof module !== 'undefined' && module.exports ? require('./seer-visit.js') : SeerVisit;
 class SeerTrackingV2 {
-  constructor() { this.seen = new Set(); this.darts = new Map(); this.calibrationId = null; this.closed = false; this.awaitEmpty = false; this.lastEmpty = false; this.emptyStreak = 0; this.rearmAfter = 0; }
+  constructor() { this.seen = new Set(); this.darts = new Map(); this.calibrationId = null; this.closed = false; this.awaitEmpty = false; this.lastEmpty = false; this.emptyStreak = 0; this.rearmAfter = 0; this.manualAfter = 0; }
+  // SEER uses -1 for a detected off-board dart, and 50 x 1 for inner bull.
+  // Preserve V1 and all existing match engines: normalize only inside this tracker.
+  static hit(o) {
+    if(!Number.isFinite(o?.dx)||!Number.isFinite(o?.dy)||(!o.dx&&!o.dy)) return null;
+    if(o.score===-1 && o.base_score===-1 && o.multiplier===1) return 'MISS';
+    if(o.score===50 && o.base_score===50 && o.multiplier===1) return 'D25';
+    return SeerTrackingBase.hit(o);
+  }
   static distance(a,b) { return Math.hypot(a.dx-b.dx,a.dy-b.dy); }
   static match(anchors, observations) {
     let best = { count:-1, cost:Infinity, pairs:[] };
@@ -22,7 +30,15 @@ class SeerTrackingV2 {
   }
   // Require two consecutive all-camera empty frames and a quiet interval after removal.
   ready(at=Date.now()) { return this.emptyStreak>=2 && at>=this.rearmAfter; }
-  remove(at=Date.now()) { this.darts.clear(); this.closed=false; this.awaitEmpty=true; this.rearmAfter=at+1000; }
+  remove(at=Date.now()) { this.darts.clear(); this.closed=false; this.awaitEmpty=true; this.rearmAfter=at+1000; this.manualAfter=at+3000; }
+  canManualRearm(at=Date.now()) { return this.awaitEmpty && !this.ready(at) && at>=this.manualAfter && !this.darts.size; }
+  manualRearm(at=Date.now()) {
+    if(!this.canManualRearm(at)) return false;
+    this.awaitEmpty=false;
+    // Keep the deduplication set; never replay observations from the previous round.
+    this.emptyStreak=0; this.lastEmpty=false; this.rearmAfter=0; this.manualAfter=0;
+    return true;
+  }
   confirm() { this.closed=true; }
   correct(number,hit,at=Date.now()) {
     if(this.awaitEmpty && !this.ready(at)) return false;
@@ -39,7 +55,7 @@ class SeerTrackingV2 {
     this.emptyStreak=this.lastEmpty?Math.min(2,this.emptyStreak+1):0;
     if(this.awaitEmpty) {
       // Nonempty frames during the guard invalidate the empty streak and restart the quiet interval.
-      if(!this.lastEmpty && !wasReady) { this.rearmAfter=Math.max(this.rearmAfter,at+1000); return false; }
+      if(!this.lastEmpty && !wasReady) { this.rearmAfter=Math.max(this.rearmAfter,at+1000); this.manualAfter=Math.max(this.manualAfter,at+3000); return false; }
       if(this.lastEmpty) { if(this.ready(at)) this.awaitEmpty=false; return false; }
       // Empty evidence may precede the button press; the board may stop sending empty frames.
       this.awaitEmpty=false;
@@ -47,7 +63,7 @@ class SeerTrackingV2 {
     const byCam=new Map();
     for(const o of score.observations) {
       if(!Number.isInteger(o.Cam)||o.Cam<0||o.Cam>3||!Number.isFinite(o.dx)||!Number.isFinite(o.dy)||(!o.dx&&!o.dy)) continue;
-      const hit=SeerTrackingBase.hit(o); if(hit===null) continue;
+      const hit=SeerTrackingV2.hit(o); if(hit===null) continue;
       if(!byCam.has(o.Cam)) byCam.set(o.Cam,[]);
       const list=byCam.get(o.Cam);
       if(list.length<12) list.push({...o,hit});
