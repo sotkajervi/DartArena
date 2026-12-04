@@ -1,9 +1,11 @@
-// Experimental automatic 501 bridge. Reuses the current tracker and X01 engine.
+// Experimental automatic 501/170 bridge. Reuses the current tracker and X01 engine.
 (function(root,factory){
  const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;else root.DartArenaSeerLive501=api;
 })(typeof window==='object'?window:null,function(){
  'use strict';
  const points=hit=>hit==='MISS'?0:/^[SDT](?:[1-9]|1[0-9]|20|25)$/.test(hit||'')&&hit!=='T25'?Number(hit.slice(1))*({S:1,D:2,T:3}[hit[0]]):null;
+ const supportsFormat=format=>[501,170].includes(Number(format));
+ const supportsMatch=s=>!!s&&supportsFormat(s.format)&&!s.doubleIn;
  function proposal(rest,hits){
    if(!Number.isInteger(rest)||rest<2||!Array.isArray(hits)||hits.length!==3)return null;
    let score=0;
@@ -64,7 +66,7 @@
    const restoredMatch=current()?.id||null;
    let selectedMode=null,modeMatch=null;
    function rememberMode(mode){
-     const s=current();if(!account||!s||s.format!==501)return;
+     const s=current();if(!account||!supportsMatch(s))return;
      selectedMode=mode;modeMatch=s.id;
      try{localStorage.setItem(modeKey,JSON.stringify({match:s.id,user:account.userId,mode}))}catch{}
    }
@@ -117,8 +119,8 @@
      log('darts_removed');guard('',true);
    }
    function refreshSetup(){
-     setup.hidden=!account||format.value!=='501';
-     toggle.disabled=!account?.board||format.value!=='501';
+     setup.hidden=!account||!supportsFormat(format.value);
+     toggle.disabled=!account?.board||!supportsFormat(format.value);
      if(toggle.disabled)toggle.checked=false;
      hint.textContent=account?.board?tr('Lagret Board ID brukes automatisk.','Saved board ID is used automatically.'):tr('Lagre Board ID i Min profil først.','Save Board ID in My profile first.');
    }
@@ -170,7 +172,7 @@
        if(last?.match!==s.id)last=null;
      }
      const remembered=selectedMode==='seer'||selectedMode==='manual';
-     panel.hidden=!account||!s||s.format!==501||(!enabled&&!toggle.checked&&!records.length&&!remembered&&!(restoredMatch===s.id&&selectedMode===null&&account.board));
+     panel.hidden=!account||!supportsMatch(s)||(!enabled&&!toggle.checked&&!records.length&&!remembered&&!(restoredMatch===s.id&&selectedMode===null&&account.board));
      if(panel.hidden){if(enabled&&!s)stop();return}
      if(enabled){
        if(!committing&&['capture','resolve'].includes(phase)&&c!==bound){waitRemoval(tr('Turen er endret. Venter på tom skive.','Turn changed. Waiting for empty board.'));release()}
@@ -200,7 +202,7 @@
      if(!editing){watchRemoval();schedule()}
    }
    async function connect(){
-     if(enabled||!current()||current().format!==501)return;
+     if(enabled||!supportsMatch(current()))return;
      if(!account?.board||current().status==='finished')return;
      rememberMode('seer');
      const ticket=++epoch;enabled=true;online=false;notice='';phase='guard';sync();
@@ -252,14 +254,14 @@
    $('saEdit').onclick=()=>{if(!last)return;$('saDetails').open=true;editing=true;clearPending();overrides=[...last.hits,...Array(3-last.hits.length).fill(null)];sync()};
    $('saCancelEdit').onclick=()=>{editing=false;overrides=[null,null,null];sync()};
    $('saSaveEdit').onclick=()=>{if(!editing||!last)return;const s=current(),h=overrides.slice(0,last.hits.length),p=proposal(last.rest,[...h,...Array(3-h.length).fill(null)]);if(!p)return;try{if(correct(s,last.index,p,h)){log('visit_corrected',{index:last.index,confirmation:{hits:h,total:p.score}});last.hits=h;editing=false;overrides=[null,null,null];sync()}}catch(e){notice=e.message;sync()}};
-   $('saLog').onclick=()=>{const blob=new Blob([JSON.stringify({format:'dartarena-seer-v1',algorithm:'tracking-v2.2-auto-501-misses',events:records},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='dartarena-seer-501-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
+   $('saLog').onclick=()=>{const blob=new Blob([JSON.stringify({format:'dartarena-seer-v1',algorithm:'tracking-v2.2-auto-501-misses',gameFormat:current()?.format,events:records},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='dartarena-seer-'+(current()?.format||501)+'-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
    // Collapsing only changes presentation, never socket state or scoring.
    panel.addEventListener('keydown',e=>e.stopPropagation());
    window.addEventListener('pagehide',()=>stop('page_left'));
    window.DartArenaSeerAccount.load().then(a=>{
      account=a;refreshSetup();
      const s=current();
-     if(a&&s?.format===501){
+     if(a&&supportsMatch(s)){
        selectedMode=readMode(s);modeMatch=s.id;
        if(s.id===restoredMatch){
          restoreLast(s);
@@ -274,9 +276,9 @@
          stop('access_revoked');account=null;records=[];aliases.clear();last=null;selectedMode=null;modeMatch=null;refreshSetup();sync()
        }
      });
-     if(a?.board&&s?.id===restoredMatch&&s.format===501&&s.status!=='finished'&&selectedMode==='seer')connect();
+     if(a?.board&&s?.id===restoredMatch&&supportsMatch(s)&&s.status!=='finished'&&selectedMode==='seer')connect();
    }).catch(()=>{});
    return {sync,active:()=>enabled,startSelected:()=>{if(toggle.checked)connect();else{rememberMode('unused');sync()}},stop};
  }
- return Object.freeze({proposal,removedVisit,missEvidence,select,mount});
+ return Object.freeze({supportsFormat,supportsMatch,proposal,removedVisit,missEvidence,select,mount});
 });
