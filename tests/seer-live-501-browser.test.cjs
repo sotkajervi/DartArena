@@ -26,9 +26,11 @@ test('owner 501 connects with stored ID, auto scores once, removes automatically
   a.equal(await p.locator('#saDart0').isVisible(),false);
   a.equal(await p.locator('#saCompactHits').isVisible(),true);
   a.equal(await p.locator('#saStatus').isVisible(),true);
-  await p.evaluate(()=>{let seq=0;const send=d=>window.mockScore('score',[{id:'e'+(++seq)},{calibration_id:'c',has_calibration_error:false},...d]);window.empty=()=>{const d=[0,1,2,3].map(Cam=>({Cam,darts:1,dx:0,dy:0,score:0,base_score:0,multiplier:1}));send(d);send(d)};window.throwThree=()=>{const all=[];for(let n=1;n<=3;n++){for(let Cam=0;Cam<4;Cam++)all.push({Cam,darts:n,dx:100*n+Cam*10,dy:100*n,score:60,base_score:20,multiplier:3});send(all.slice())}};window.empty()});
+  await p.evaluate(()=>{let seq=0;const send=d=>window.mockScore('score',[{id:'e'+(++seq)},{calibration_id:'c',has_calibration_error:false},...d]);window.empty=()=>{const d=[0,1,2,3].map(Cam=>({Cam,darts:1,dx:0,dy:0,score:0,base_score:0,multiplier:1}));send(d);send(d)};window.throwThree=(count=3)=>{const all=[];for(let n=1;n<=count;n++){for(let Cam=0;Cam<4;Cam++)all.push({Cam,darts:n,dx:100*n+Cam*10,dy:100*n,score:60,base_score:20,multiplier:3});send(all.slice())}};window.empty()});
   await p.waitForFunction(()=>!document.querySelector('#saDart0').disabled);
   await p.evaluate(()=>window.throwThree());
+  await p.waitForTimeout(600);a.equal(await p.locator('#localScore0').textContent(),'501');
+  await p.evaluate(()=>window.empty());
   await p.waitForFunction(()=>document.querySelector('#localScore0').textContent==='321');
   a.equal(await p.locator('#localScore1').textContent(),'501');
   a.equal(await p.locator('#saDetails').evaluate(e=>e.open),false);
@@ -36,15 +38,18 @@ test('owner 501 connects with stored ID, auto scores once, removes automatically
   a.equal(await p.locator('#saTotal').textContent(),'180 P');
   await p.locator('#saDetails summary').click();a.equal(await p.locator('#saDart0').isVisible(),true);
   await p.locator('#saDetails summary').click();a.equal(await p.locator('#saDart0').isVisible(),false);
-  await p.evaluate(()=>window.throwThree());
+  await p.waitForFunction(()=>!document.querySelector('#saDart0').disabled);
+  // One detected dart and two unobserved misses. No scoring until removal.
+  await p.evaluate(()=>window.throwThree(1));
   await p.waitForTimeout(600);a.equal(await p.locator('#localScore1').textContent(),'501');
-  await p.evaluate(()=>window.empty());await p.waitForFunction(()=>!document.querySelector('#saDart0').disabled);
-  await p.evaluate(()=>window.throwThree());await p.waitForFunction(()=>document.querySelector('#localScore1').textContent==='321');
+  await p.evaluate(()=>window.empty());
+  await p.waitForFunction(()=>document.querySelector('#localScore1').textContent==='441');
+  a.equal(await p.locator('#saCompactHits').textContent(),'T20 · BOM · BOM');
   // Refresh an ongoing match: same score, same saved method, new socket.
   a.equal(await p.evaluate(()=>JSON.parse(localStorage.getItem('dartarena-seer-local-501-mode-v1')).mode),'seer');
   await p.reload();await p.waitForFunction(()=>window.joined==='test-board');
   a.equal(await p.locator('#localScore0').textContent(),'321');
-  a.equal(await p.locator('#localScore1').textContent(),'321');
+  a.equal(await p.locator('#localScore1').textContent(),'441');
   a.equal(await p.locator('#saDetails').evaluate(e=>e.open),false);
   // An old nonempty replay immediately after join must never become a new visit.
   await p.evaluate(()=>{let seq=0;const send=d=>window.mockScore('score',[{id:'reload-'+(++seq)},{calibration_id:'c',has_calibration_error:false},...d]);window.empty=()=>{const d=[0,1,2,3].map(Cam=>({Cam,darts:1,dx:0,dy:0,score:0,base_score:0,multiplier:1}));send(d);send(d)};window.throwThree=()=>{const all=[];for(let n=1;n<=3;n++){for(let Cam=0;Cam<4;Cam++)all.push({Cam,darts:n,dx:100*n+Cam*10,dy:100*n,score:60,base_score:20,multiplier:3});send(all.slice())}};window.throwThree()});
@@ -52,6 +57,8 @@ test('owner 501 connects with stored ID, auto scores once, removes automatically
   a.equal(await p.locator('#localScore0').textContent(),'321');
   await p.evaluate(()=>window.empty());await p.waitForFunction(()=>!document.querySelector('#saDart0').disabled);
   await p.evaluate(()=>window.throwThree());
+  await p.waitForTimeout(600);a.equal(await p.locator('#localScore0').textContent(),'321');
+  await p.evaluate(()=>window.empty());
   await p.waitForFunction(()=>document.querySelector('#localScore0').textContent==='141');
   await p.locator('#saDetails summary').click();
   await p.locator('#saManual').click();
@@ -61,7 +68,7 @@ test('owner 501 connects with stored ID, auto scores once, removes automatically
   a.equal(await p.evaluate(()=>typeof window.joined),'undefined');
   a.equal(await p.locator('#localScore0').textContent(),'141');
   await p.locator('#localScoreInput').fill('100');await p.locator('#localSubmit').click();
-  await p.waitForFunction(()=>document.querySelector('#localScore1').textContent==='221');
+  await p.waitForFunction(()=>document.querySelector('#localScore1').textContent==='341');
   // Legacy saved match (before this patch): preserve access to SEER without auto-enabling.
   await p.evaluate(()=>localStorage.removeItem('dartarena-seer-local-501-mode-v1'));
   await p.reload();await p.locator('#saConnection').waitFor();
