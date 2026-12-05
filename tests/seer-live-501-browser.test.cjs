@@ -130,6 +130,21 @@ test('owner 501 connects with stored ID, auto scores once, removes automatically
   await p.locator('#localName1').fill('A');await p.locator('#localName2').fill('B');await p.locator('#localStarter').selectOption('0');
   await p.locator('#localBestOf').selectOption('1');await p.locator('#localSetupForm button[type="submit"]').click();
   await p.waitForFunction(()=>window.joined==='test-board');a.equal(await p.locator('#localScore0').textContent(),'170');
+  // No camera snapshots: the original guarded manual fallback is a single
+  // explicit, centered Start! action for the first visit only.
+  await p.locator('#saRearm').waitFor({timeout:8000});
+  a.equal(await p.locator('#saRearm').textContent(),'Start!');
+  a.equal(await p.locator('#saFooter').evaluate(e=>e.classList.contains('seer-initial-start')),true);
+  const startBox=await p.locator('#saRearm').boundingBox(),footerBox=await p.locator('#saFooter').boundingBox();
+  a.ok(startBox.height>=54);
+  a.ok(Math.abs(startBox.x+startBox.width/2-footerBox.x-footerBox.width/2)<3);
+  a.equal(await p.locator('#saDart0').isDisabled(),true);
+  await p.evaluate(()=>{window.confirm=()=>{throw Error('Unexpected extra start dialog')}});
+  await p.locator('#saRearm').click();
+  await p.waitForFunction(()=>!document.querySelector('#saDart0').disabled);
+  a.equal(await p.locator('#saRearm').isVisible(),false);
+  a.equal(await p.locator('#saFooter').evaluate(e=>e.classList.contains('seer-initial-start')),false);
+  a.equal(await p.evaluate(()=>JSON.parse(localStorage.getItem('dartarena-local-h2h-state-v1')).visits.length),0);
   await p.evaluate(()=>{
     let seq=0;const send=obs=>window.mockScore('score',[{id:'170-'+(++seq)},{calibration_id:'c',has_calibration_error:false},...obs]);
     window.empty=()=>{const d=[0,1,2,3].map(Cam=>({Cam,darts:1,dx:0,dy:0,score:0,base_score:0,multiplier:1}));send(d);send(d)};
