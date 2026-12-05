@@ -190,7 +190,11 @@ test('owner 501 connects with stored ID, auto scores once, removes automatically
   a.equal(finished170.format,170);a.equal(finished170.visits.at(-1).checkout,true);a.equal(finished170.visits.at(-1).darts,3);
   // Entry card is hidden after the match, but the independent header
   // button exports the same diagnostic data, including the final visit.
+  // The result overlay intentionally hides the underlying match page.
+  // Return to the completed match screen, just as a player would.
+  await p.locator('#daLocalResultReview').click();
   a.equal(await p.locator('#localEntryCard').isVisible(),false);
+  await p.locator('#saMatchLog').waitFor({state:'visible'});
   a.equal(await p.locator('#saMatchLog').isVisible(),true);
   const [download]=await Promise.all([p.waitForEvent('download'),p.locator('#saMatchLog').click()]);
   a.match(download.suggestedFilename(),/^dartarena-seer-170-.*\.json$/);
