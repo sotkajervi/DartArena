@@ -1,7 +1,7 @@
 // Experimental owner-only tracking. Camera coordinates are comparable only within the same camera.
 const SeerTrackingBase = typeof module !== 'undefined' && module.exports ? require('./seer-visit.js') : SeerVisit;
 class SeerTrackingV2 {
-  constructor() { this.seen = new Set(); this.darts = new Map(); this.calibrationId = null; this.closed = false; this.awaitEmpty = false; this.lastEmpty = false; this.emptyStreak = 0; this.rearmAfter = 0; this.manualAfter = 0; this.startupEmptyAt = null; }
+  constructor({lockConsensus=false}={}) { this.lockConsensus=lockConsensus; this.seen = new Set(); this.darts = new Map(); this.calibrationId = null; this.closed = false; this.awaitEmpty = false; this.lastEmpty = false; this.emptyStreak = 0; this.rearmAfter = 0; this.manualAfter = 0; this.startupEmptyAt = null; }
   // SEER uses -1 for a detected off-board dart, and 50 x 1 for inner bull.
   // Preserve V1 and all existing match engines: normalize only inside this tracker.
   static hit(o) {
@@ -27,6 +27,15 @@ class SeerTrackingV2 {
       }
     }
     search(0,new Set(),[],0); return best.pairs;
+  }
+  // Only independent cameras assigned to this same physical dart in the
+  // current snapshot can establish a lock. Never combine historical votes.
+  lockFromViews(d,hits) {
+    if(!this.lockConsensus||d.lockedHit||d.calibrationError||d.corrected!==null)return;
+    const counts=new Map();
+    for(const h of hits)counts.set(h,(counts.get(h)||0)+1);
+    const winner=[...counts].find(([,n])=>n>=3);
+    if(winner){d.lockedHit=winner[0];d.hits=[winner[0]];}
   }
   // Require two consecutive all-camera empty frames and a quiet interval after removal.
   ready(at=Date.now()) { return this.emptyStreak>=2 && at>=this.rearmAfter; }
@@ -95,9 +104,11 @@ class SeerTrackingV2 {
       }
       remaining.set(cam,list.filter((o,i)=>!used.has(i)&&!pairs.some(([,j])=>SeerTrackingV2.distance(o,list[j])<=5)));
     }
-    // A later two-versus-two conflict reopens uncertainty; only unanimous >=3 views resolve it.
+    // Unlocked tracks may reopen uncertainty. Locked values remain fixed until removal.
     for(const [number,hits] of matched) {
       const d=this.darts.get(number);
+      this.lockFromViews(d,hits);
+      if(d.lockedHit)continue;
       const counts=new Map(); for(const h of hits) counts.set(h,(counts.get(h)||0)+1);
       const strong=[...counts].filter(([,n])=>n>=2).map(([h])=>h);
       if(strong.length>1) d.hits=[...new Set([...d.hits,...strong])];
@@ -131,7 +142,9 @@ class SeerTrackingV2 {
     }
     // Do not invent multiple throws from a single frame. Keep ambiguity explicit.
     const number=[1,2,3].find(n=>!this.darts.has(n));
-    this.darts.set(number,{hits,corrected:null,anchors,throwId:score.throwId,calibrationError:false});
+    const dart={hits,corrected:null,anchors,throwId:score.throwId,calibrationError:false};
+    this.lockFromViews(dart,[...anchors.values()].map(o=>o.hit));
+    this.darts.set(number,dart);
     return true;
   }
   get total() { return [...this.darts.values()].reduce((n,d)=>n+(SeerTrackingBase.points.get(SeerTrackingBase.selected(d))||0),0); }
