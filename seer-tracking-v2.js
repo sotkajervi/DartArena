@@ -94,15 +94,41 @@ class SeerTrackingV2 {
     }
     if(score.calibrationId!=null) this.calibrationId=score.calibrationId;
     if(!byCam.size) return false;
-    const remaining=new Map(), matched=new Map();
+    const remaining=new Map(), matched=new Map(), assignedByCam=new Map();
     for(const [cam,list] of byCam) {
       const anchors=[...this.darts].filter(([,d])=>d.anchors.has(cam)).map(([number,d])=>({number,point:d.anchors.get(cam)}));
       const pairs=SeerTrackingV2.match(anchors,list); const used=new Set();
+      assignedByCam.set(cam,new Set(pairs.map(([number])=>number)));
       for(const [number,index] of pairs) {
         used.add(index); const d=this.darts.get(number); const o=list[index];
         d.anchors.set(cam,o); if(!matched.has(number)) matched.set(number,[]); matched.get(number).push(o.hit);
       }
       remaining.set(cam,list.filter((o,i)=>!used.has(i)&&!pairs.some(([,j])=>SeerTrackingV2.distance(o,list[j])<=5)));
+    }
+    // A full visit still needs to resolve missing camera angles. Only recover
+    // an unambiguous late view of an existing unresolved track when BOTH other
+    // darts are already matched on that camera in this same snapshot.
+    // Require two matching anchored votes before accepting the third view.
+    // Never create a fourth track or change a previously locked/corrected hit.
+    if(this.lockConsensus && this.darts.size===3) {
+      for(const [number,d] of this.darts) {
+        if(d.lockedHit || d.calibrationError || d.corrected!==null || d.hits.length<2)continue;
+        const current=matched.get(number)||[];
+        const counts=new Map();
+        for(const hit of current)counts.set(hit,(counts.get(hit)||0)+1);
+        for(const [cam,list] of remaining) {
+          if(d.anchors.has(cam))continue;
+          const assigned=assignedByCam.get(cam);
+          if(!assigned || assigned.size!==2 || assigned.has(number))continue;
+          const candidates=list.filter(o=>d.hits.includes(o.hit));
+          if(candidates.length!==1 || (counts.get(candidates[0].hit)||0)<2)continue;
+          const o=candidates[0];
+          d.anchors.set(cam,o);
+          current.push(o.hit);matched.set(number,current);
+          list.splice(list.indexOf(o),1);
+          break;
+        }
+      }
     }
     // Unlocked tracks may reopen uncertainty. Locked values remain fixed until removal.
     for(const [number,hits] of matched) {
