@@ -13,6 +13,8 @@ on:
       - 'seer-tracking-v2.js'
       - 'seer-account.js'
       - 'seer-live-501.js'
+      - 'seer-core.js'
+      - 'seer-core.css'
       - 'local-head-to-head.html'
       - 'player.html'
       - 'seer-pentathlon.js'

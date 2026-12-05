@@ -30,6 +30,10 @@ test('owner 501 connects with stored ID, auto scores once, removes automatically
   await p.waitForFunction(()=>!document.querySelector('#saDart0').disabled);
   await p.evaluate(()=>window.throwThree());
   await p.waitForTimeout(600);a.equal(await p.locator('#localScore0').textContent(),'501');
+  // A short false empty period must not commit the visit.
+  await p.evaluate(()=>window.empty());await p.waitForTimeout(200);
+  await p.evaluate(()=>window.throwThree());await p.waitForTimeout(650);
+  a.equal(await p.locator('#localScore0').textContent(),'501');
   await p.evaluate(()=>window.empty());
   await p.waitForFunction(()=>document.querySelector('#localScore0').textContent==='321');
   a.equal(await p.locator('#localScore1').textContent(),'501');

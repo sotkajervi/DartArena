@@ -39,3 +39,13 @@ test('170 uses existing X01 engine, checkout and bust; other formats remain outs
  const next=E.submit(s,out.p.score,out.p.options);a.equal(next.status,'finished');a.equal(next.visits[0].darts,3);
  const bust=S.removedVisit(170,['T20','T20','T20'],[true,true,true]);a.equal(bust.p.kind,'bust');a.equal(E.submit(s,bust.p.score,bust.p.options).scores[0],170);
 });
+
+const Core=require('../seer-core');
+test('shared core delegates game rules, normalizes raw frames and retains timing guards',()=>{
+ a.equal(Core.timing.removalQuietMs+Core.timing.commitQuietMs,600);a.equal(Core.timing.emptyFrames,2);
+ const ids=Core.aliaser();const input=[{id:'private-throw'},{calibration_id:'private-calibration'},{Cam:1,dx:123,dy:456,score:-1,base_score:-1,multiplier:1,secret:'ignored'}];
+ const frame=Core.cleanScore(JSON.stringify(input),ids.alias);a.equal(frame.throwId,'id-1');a.equal(frame.calibrationId,'id-2');a.equal(frame.observations[0].secret,undefined);a.equal(Core.cleanScore(input,ids.alias).throwId,frame.throwId);
+ a.deepEqual(Core.missEvidence(frame),{cameras:1,other:false});a.equal(Core.hasEmptyEvidence({emptyStreak:1}),false);a.equal(Core.hasEmptyEvidence({emptyStreak:2}),true);
+ const result=Core.resolveVisit(['S20',null,null],[true,false,false],false,h=>h.every(Boolean)?{darts:3,score:20}:null);
+ a.deepEqual(result.hits,['S20','MISS','MISS']);a.deepEqual(result.assumed,[2,3]);
+});
