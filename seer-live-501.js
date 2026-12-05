@@ -28,7 +28,7 @@
    // Match-scoped preference is separate from score/undo snapshots and never contains Board ID.
    const modeKey='dartarena-seer-local-501-mode-v1';
    const restoredMatch=current()?.id||null;
-   let selectedMode=null,modeMatch=null;
+   let selectedMode=null,modeMatch=null,startupMatch=null,startupAllowed=false;
    function rememberMode(mode){
      const s=current();if(!account||!supportsMatch(s))return;
      selectedMode=mode;modeMatch=s.id;
@@ -72,7 +72,7 @@
      identity:()=>bound,finish:()=>finishRemoval('empty_board')
    });
    function watchRemoval(){removalWatch.sync()}
-   function guard(reason,reset=true){clearPending();clearEmpty();boardOccupied=false;sawMiss=false;sawOther=false;removedBy=null;bound=null;overrides=[null,null,null];phase='guard';notice=reason||'';if(reset&&tracker)tracker.remove()}
+   function guard(reason,reset=true){startupAllowed=false;clearPending();clearEmpty();boardOccupied=false;sawMiss=false;sawOther=false;removedBy=null;bound=null;overrides=[null,null,null];phase='guard';notice=reason||'';if(reset&&tracker)tracker.remove()}
    function waitRemoval(reason){clearPending();clearEmpty();bound=null;phase='removal';notice=reason||'';tracker?.confirm()}
    function release(){
      if(!tracker||phase!=='removal'||!Core.hasEmptyEvidence(tracker))return;
@@ -86,7 +86,7 @@
    }
    format.addEventListener('change',refreshSetup);
    function stop(reason='manual_disconnect'){
-     epoch++;clearPending();clearEmpty();boardOccupied=false;sawMiss=false;sawOther=false;removedBy=null;if(timer!==null){clearInterval(timer);timer=null}
+     epoch++;startupAllowed=false;clearPending();clearEmpty();boardOccupied=false;sawMiss=false;sawOther=false;removedBy=null;if(timer!==null){clearInterval(timer);timer=null}
      if(socket){log(reason);const s=socket;socket=null;Core.closeSocket(s)}
      enabled=false;online=false;phase='off';bound=null;tracker=null;editing=false;overrides=[null,null,null];notice='';manual(true);sync();
    }
@@ -121,7 +121,10 @@
      if(panel.hidden){if(enabled&&!s)stop();return}
      if(enabled){
        if(!committing&&['capture','resolve'].includes(phase)&&c!==bound){waitRemoval(tr('Turen er endret. Venter på tom skive.','Turn changed. Waiting for empty board.'));release()}
-       if(phase==='guard'&&online&&c&&tracker&&(!tracker.awaitEmpty||tracker.ready())){phase='capture';bound=c;boardOccupied=false;sawMiss=false;sawOther=false;notice=''}
+       if(phase==='guard'&&online&&c&&tracker){
+         if(Core.tryStartupRearm(tracker,startupAllowed))log('startup_auto_rearm',{reason:'single_complete_empty_frame'});
+         if(!tracker.awaitEmpty||tracker.ready()){startupAllowed=false;phase='capture';bound=c;boardOccupied=false;sawMiss=false;sawOther=false;notice=''}
+       }
        if(phase==='removal')release();
      }
      manual(!enabled);
@@ -149,6 +152,8 @@
    async function connect(){
      if(enabled||!supportsMatch(current()))return;
      if(!account?.board||current().status==='finished')return;
+     const match=current(),freshMatch=match.id!==restoredMatch&&match.id!==startupMatch&&match.visits.length===0;
+     startupMatch=match.id;
      rememberMode('seer');
      const ticket=++epoch;enabled=true;online=false;notice='';phase='guard';sync();
      try{
@@ -157,7 +162,7 @@
        await Core.loadDependencies();if(ticket!==epoch)return;
        tracker=new SeerTrackingV2();boardRun++;log('connect_attempt');
        const s=Core.createSocket();socket=s;
-       s.on('connect',()=>{if(s!==socket)return;online=true;lastPing=Date.now();guard('',true);log('connected');Core.join(s,fresh.board);sync()});
+       s.on('connect',()=>{if(s!==socket)return;online=true;lastPing=Date.now();guard('',true);startupAllowed=freshMatch&&current()?.id===match.id&&!!context();log('connected',{startupGuard:startupAllowed});Core.join(s,fresh.board);sync()});
        s.on('disconnect',()=>{if(s===socket){stop('disconnected');notice=tr('Forbindelsen brøt. Manuell scoring aktiv.','Disconnected. Manual scoring active.');sync()}});
        s.on('connect_error',()=>{if(s===socket){stop('connect_error');notice=tr('SEER utilgjengelig. Manuell scoring aktiv.','SEER unavailable. Manual scoring active.');sync()}});
        s.on('ping',()=>{if(s===socket){lastPing=Date.now();log('ping')}});

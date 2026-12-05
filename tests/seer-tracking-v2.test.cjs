@@ -91,3 +91,17 @@ test('manual override is only on V2 and logged after owner and socket checks',()
  assert.match(js,/if \(!owner \|\| !socket \|\| !visit\.canManualRearm\(\)\) return;/);
  assert.match(js,/if \(!visit\.manualRearm\(\)\) return;\s*addEvent\('manual_rearm', null\)/);
 });
+
+test('fresh startup accepts one complete empty frame after quiet, never silence, stale or partial observations',()=>{
+ const v=new V2();v.remove(100);
+ assert.equal(v.startupRearm(5000),false);
+ v.receive(frame('first',empty()),{at:200});
+ assert.equal(v.ready(5000),false);assert.equal(v.startupRearm(1199),false);
+ assert.equal(v.startupRearm(1200),true);assert.equal(v.awaitEmpty,false);
+ v.receive(frame('dart',across(1,100,100,20)),{at:1300});assert.equal(v.total,20);
+ const stale=new V2();stale.remove(0);stale.receive(frame('old',across(1,100,100,20)),{at:100});stale.receive(frame('empty',empty()),{at:200});
+ assert.equal(stale.startupRearm(5000),false);assert.equal(stale.ready(5000),false);
+ stale.receive(frame('empty2',empty()),{at:600});assert.equal(stale.ready(5000),true);
+ const partial=new V2();partial.remove(0);partial.receive(frame('partial',empty().slice(0,3)),{at:200});assert.equal(partial.startupRearm(5000),false);
+ const interrupted=new V2();interrupted.remove(0);interrupted.receive(frame('e',empty()),{at:100});interrupted.receive(frame('ghost',across(1,100,100,20)),{at:500});assert.equal(interrupted.startupRearm(5000),false);
+});
