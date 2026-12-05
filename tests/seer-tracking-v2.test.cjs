@@ -129,3 +129,29 @@ test('dedicated startup deadline requires verified evidence and cancels on nonem
  await pause(650);assert.equal(armed,1);assert.equal(v.awaitEmpty,false);
  w.cancel();
 });
+
+test('local X01: real 501 log seq 79,81,82 resolves stable T12 plurality, preserves 2:2 on third dart',()=>{
+ const Core=require('../seer-core'),v=Core.createTracker(V2,{stablePlurality:true}),legacy=Core.createTracker(V2);
+ const frames=[
+ [[0,866,451,12,1],[0,834,487,5,3],[1,494,613,5,3],[2,419,394,5,3],[3,747,330,5,3]],
+ [[0,834,488,5,3],[0,864,452,12,1],[1,495,612,5,3],[1,534,615,12,3],[2,419,394,5,3],[2,409,408,12,3],[3,746,330,5,3],[3,720,326,5,3]],
+ [[0,644,429,5,1],[0,834,487,5,3],[0,864,452,12,1],[1,593,476,12,1],[1,495,612,5,3],[1,534,615,12,3],[2,570,436,12,1],[2,419,394,5,3],[2,410,410,12,3],[3,746,330,5,3],[3,685,414,5,1]]
+ ];
+ for(const [i,obs] of frames.entries()){
+  const f=frame('real-'+i,obs.map(([cam,x,y,b,m],n)=>hit(cam,n+1,x,y,b,m)));
+  v.receive(f);legacy.receive(f);
+  if(i===1)assert.equal(Core.select(v.darts.get(2),V1),null);
+ }
+ assert.deepEqual([1,2,3].map(n=>Core.select(v.darts.get(n),V1)),['T5','T12',null]);
+ assert.equal(v.darts.get(2).lockedHit,undefined);
+ assert.equal(Core.select(legacy.darts.get(2),V1),null);
+});
+test('stable plurality never resolves a repeated 2:2 tie or a single-camera detection',()=>{
+ const Core=require('../seer-core'),v=Core.createTracker(V2,{stablePlurality:true});
+ const tie=across(1,100,100,20).map(o=>o.Cam<2?o:{...o,score:60,multiplier:3});
+ v.receive(frame('tie1',tie));v.receive(frame('tie2',tie));v.receive(frame('tie3',tie));
+ assert.equal(Core.select(v.darts.get(1),V1),null);
+ const one=Core.createTracker(V2,{stablePlurality:true});
+ one.receive(frame('one1',[hit(0,1,100,100,20)]));one.receive(frame('one2',[hit(0,1,100,100,20)]));
+ assert.equal(one.darts.size,0);
+});

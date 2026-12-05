@@ -186,6 +186,8 @@ test('owner 501 connects with stored ID, auto scores once, removes automatically
   await p.evaluate(()=>window.visit170([[60,20,3],[60,20,3],[50,50,1]]));
   await p.waitForTimeout(600);a.equal(await p.locator('#localScore1').textContent(),'170');
   await p.evaluate(()=>window.empty());await p.waitForFunction(()=>JSON.parse(localStorage.getItem('dartarena-local-h2h-state-v1')).status==='finished');
+  await p.waitForFunction(()=>document.querySelector('#saConnection').textContent.includes('Manuell')||document.querySelector('#saConnection').textContent.includes('Manual'));
+  await p.evaluate(()=>{window.mockScore('ping');window.empty()});
   const finished170=await p.evaluate(()=>JSON.parse(localStorage.getItem('dartarena-local-h2h-state-v1')));
   a.equal(finished170.format,170);a.equal(finished170.visits.at(-1).checkout,true);a.equal(finished170.visits.at(-1).darts,3);
   // Entry card is hidden after the match, but the independent header
@@ -202,6 +204,7 @@ test('owner 501 connects with stored ID, auto scores once, removes automatically
   a.equal(exported.gameFormat,170);
   a.equal(exported.format,'dartarena-seer-v1');
   a.equal(exported.events.filter(e=>e.event==='visit_confirmed').at(-1).confirmation.kind,'checkout');
+  a.equal(exported.events.at(-1).event,'match_finished');
   a.equal(JSON.stringify(exported).includes('test-board'),false);
   // New formats: account default preconnect, first dart previews, modal
   // correction and physical removal through the same game adapter.

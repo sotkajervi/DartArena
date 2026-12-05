@@ -174,7 +174,9 @@
          last={index:current().visits.length-1,hits:used,rest:c.scores[c.turn],match:c.id,player:c.turn};
          for(let i=0;i<used.length;i++)if(before[i]!==used[i]&&!assumed.includes(i+1))log('correction',{correction:{dart:i+1,hit:used[i],throwId:tracker.lastId}});
          log('visit_confirmed',{confirmation:{hits:used,total:p.score,credited:p.kind==='bust'?0:p.score,kind:p.kind,proposal:before,assumedMisses:assumed,missOnlyEvidence:onlyMiss,endReason:source},player:c.turn});
-         if(source==='manual_end'||source==='manual_zero'){log('darts_removed',{reason:source});guard('',true)}else release();
+         if(current()?.status==='finished'){
+            log('darts_removed',{reason:source});stop('match_finished');
+          }else if(source==='manual_end'||source==='manual_zero'){log('darts_removed',{reason:source});guard('',true)}else release();
        }catch{stop('commit_error');notice=tr('Automatisk registrering stoppet. Bruk manuell scoring.','Automatic scoring stopped. Use manual scoring.')}
        finally{committing=false;sync()}
      },Core.timing.commitQuietMs)};
@@ -191,6 +193,7 @@
    function sync(){
      const s=current(),c=context();
      if(matchLog)matchLog.hidden=!account||!supportsMatch(s)||!records.length;
+      if(s?.status==='finished'&&enabled&&!committing){stop('match_finished');return}
      if(preparing&&!s){closePicker();renderLive(null);panel.hidden=true;setupHint();if(online&&lastPing&&Date.now()-lastPing>Core.timing.heartbeatTimeoutMs){stop('heartbeat_timeout');notice=tr('SEER svarer ikke.','SEER not responding.');setupHint()}return}
      if(preparing&&s&&(!toggle.checked||!supportsMatch(s))){stop('setup_cancelled');return}
      if(s&&modeMatch!==s.id){
@@ -209,7 +212,7 @@
          if(!preparing&&Core.tryStartupRearm(tracker,startupAllowed))startupReady('verified_empty_poll');
          if(!preparing&&(!tracker.awaitEmpty||tracker.ready())){startupWatch.cancel();startupAllowed=false;phase='capture';firstStartPending=false;bound=c;boardOccupied=false;sawMiss=false;sawOther=false;notice=''}
        }
-       if(phase==='removal')release();
+       if(!committing&&phase==='removal')release();
      }
      manual(!enabled);
      $('saConnection').textContent=online?'● '+tr('Tilkoblet','Connected'):enabled?tr('Kobler til …','Connecting …'):tr('Manuell','Manual');
@@ -253,7 +256,7 @@
        const fresh=await window.DartArenaSeerAccount.load();if(ticket!==epoch)return;
        if(!fresh?.board||fresh.userId!==account?.userId)throw Error('Owner/board');
        await Core.loadDependencies();if(ticket!==epoch)return;
-       tracker=Core.createTracker(SeerTrackingV2);boardRun++;log('connect_attempt',{setup:preflight});
+       tracker=Core.createTracker(SeerTrackingV2,{stablePlurality:true});boardRun++;log('connect_attempt',{setup:preflight});
        const s=Core.createSocket();socket=s;
        s.on('connect',()=>{if(s!==socket)return;online=true;lastPing=Date.now();guard('',true);if(preparing)tracker.closed=true;startupAllowed=!preparing&&freshMatch&&current()?.id===match?.id&&!!context();log('connected',{startupGuard:startupAllowed,setup:preparing});Core.join(s,fresh.board);sync()});
        s.on('disconnect',()=>{if(s===socket){stop('disconnected');notice=tr('Forbindelsen brøt. Manuell scoring aktiv.','Disconnected. Manual scoring active.');sync()}});
@@ -322,7 +325,7 @@
    $('saEdit').onclick=()=>{if(!last||picker)return;$('saDetails').open=true;editing=true;clearPending();overrides=[...last.hits,...Array(3-last.hits.length).fill(null)];sync()};
    $('saCancelEdit').onclick=()=>{editing=false;overrides=[null,null,null];sync()};
    $('saSaveEdit').onclick=()=>{if(!editing||!last)return;const s=current(),h=overrides.slice(0,last.hits.length),p=proposal(last.rest,[...h,...Array(3-h.length).fill(null)]);if(!p)return;try{if(correct(s,last.index,p,h)){log('visit_corrected',{index:last.index,confirmation:{hits:h,total:p.score}});last.hits=h;editing=false;overrides=[null,null,null];sync()}}catch(e){notice=e.message;sync()}};
-   function exportLog(){if(!account||!records.length)return;const blob=new Blob([JSON.stringify({format:'dartarena-seer-v1',algorithm:'tracking-v2.4-late-camera-consensus',gameFormat:current()?.format,events:records},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='dartarena-seer-'+(current()?.format||501)+'-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+   function exportLog(){if(!account||!records.length)return;const blob=new Blob([JSON.stringify({format:'dartarena-seer-v1',algorithm:'tracking-v2.5-stable-plurality',gameFormat:current()?.format,events:records},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='dartarena-seer-'+(current()?.format||501)+'-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
    $('saLog').onclick=exportLog;
    // Collapsing only changes presentation, never socket state or scoring.
    panel.addEventListener('keydown',e=>e.stopPropagation());

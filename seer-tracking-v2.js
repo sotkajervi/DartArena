@@ -1,7 +1,7 @@
 // Experimental owner-only tracking. Camera coordinates are comparable only within the same camera.
 const SeerTrackingBase = typeof module !== 'undefined' && module.exports ? require('./seer-visit.js') : SeerVisit;
 class SeerTrackingV2 {
-  constructor({lockConsensus=false}={}) { this.lockConsensus=lockConsensus; this.seen = new Set(); this.darts = new Map(); this.calibrationId = null; this.closed = false; this.awaitEmpty = false; this.lastEmpty = false; this.emptyStreak = 0; this.rearmAfter = 0; this.manualAfter = 0; this.startupEmptyAt = null; }
+  constructor({lockConsensus=false,stablePlurality=false}={}) { this.lockConsensus=lockConsensus; this.stablePlurality=stablePlurality; this.seen = new Set(); this.darts = new Map(); this.calibrationId = null; this.closed = false; this.awaitEmpty = false; this.lastEmpty = false; this.emptyStreak = 0; this.rearmAfter = 0; this.manualAfter = 0; this.startupEmptyAt = null; }
   // SEER uses -1 for a detected off-board dart, and 50 x 1 for inner bull.
   // Preserve V1 and all existing match engines: normalize only inside this tracker.
   static hit(o) {
@@ -36,6 +36,19 @@ class SeerTrackingV2 {
     for(const h of hits)counts.set(h,(counts.get(h)||0)+1);
     const winner=[...counts].find(([,n])=>n>=3);
     if(winner){d.lockedHit=winner[0];d.hits=[winner[0]];}
+  }
+  // Resolve an ambiguous physical track only when the same independent pair
+  // repeats a unique plurality in two consecutive anchored snapshots.
+  // This is provisional, never a three-camera lock; a 2:2 tie stays unresolved.
+  refineStablePlurality(d,views) {
+    if(!this.stablePlurality||d.lockedHit||d.calibrationError||d.corrected!==null||d.hits.length===1)return;
+    const groups=new Map();
+    for(const [cam,hit] of views){if(!groups.has(hit))groups.set(hit,[]);groups.get(hit).push(cam)}
+    const ranked=[...groups].sort((a,b)=>b[1].length-a[1].length);
+    const winner=ranked[0],frame=this.seen.size,previous=d.plurality;
+    if(views.length<3||!winner||winner[1].length<2||winner[1].length<=(ranked[1]?.[1].length||0)){d.plurality=null;return}
+    d.plurality={hit:winner[0],cams:winner[1],frame};
+    if(previous?.hit===winner[0]&&previous.frame===frame-1&&winner[1].filter(cam=>previous.cams.includes(cam)).length>=2)d.hits=[winner[0]];
   }
   // Require two consecutive all-camera empty frames and a quiet interval after removal.
   ready(at=Date.now()) { return this.emptyStreak>=2 && at>=this.rearmAfter; }
@@ -124,7 +137,7 @@ class SeerTrackingV2 {
           if(candidates.length!==1 || (counts.get(candidates[0].hit)||0)<2)continue;
           const o=candidates[0];
           d.anchors.set(cam,o);
-          current.push(o.hit);matched.set(number,current);
+          current.push(o.hit);matched.set(number,current);assigned.add(number);
           list.splice(list.indexOf(o),1);
           break;
         }
@@ -139,6 +152,7 @@ class SeerTrackingV2 {
       const strong=[...counts].filter(([,n])=>n>=2).map(([h])=>h);
       if(strong.length>1) d.hits=[...new Set([...d.hits,...strong])];
       else if(d.hits.length!==1&&hits.length>=3&&counts.size===1) d.hits=[hits[0]];
+      this.refineStablePlurality(d,[...assignedByCam].filter(([,ids])=>ids.has(number)).map(([cam])=>[cam,d.anchors.get(cam).hit]));
     }
     if(this.darts.size>=3) return true;
     const votes=new Map();
@@ -170,6 +184,7 @@ class SeerTrackingV2 {
     const number=[1,2,3].find(n=>!this.darts.has(n));
     const dart={hits,corrected:null,anchors,throwId:score.throwId,calibrationError:false};
     this.lockFromViews(dart,[...anchors.values()].map(o=>o.hit));
+    this.refineStablePlurality(dart,[...anchors].map(([cam,o])=>[cam,o.hit]));
     this.darts.set(number,dart);
     return true;
   }
