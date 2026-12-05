@@ -30,10 +30,11 @@ test('off-board raw frames: distinguish occupied miss-only board from empty boar
  a.equal(S.removedVisit(18,['D9',null,null],[true,true,true],true),null);
 });
 
-test('170 uses existing X01 engine, checkout and bust; other formats remain outside scope',()=>{
- for(const f of [170,'170',501,'501'])a.equal(S.supportsFormat(f),true);
- for(const f of [301,1001,null])a.equal(S.supportsFormat(f),false);
+test('all local X01 formats use existing engine; double in remains gated',()=>{
+ for(const f of [170,'170',301,'301',501,'501',1001,'1001'])a.equal(S.supportsFormat(f),true);
+ for(const f of [201,701,null,undefined])a.equal(S.supportsFormat(f),false);
  a.equal(S.supportsMatch({format:170,doubleIn:true}),false);
+ a.equal(S.supportsMatch({format:301,doubleIn:true}),false);
  const s=E.setup({name1:'A',name2:'B',format:170,mode:'legs',bestOf:1,starter:0});
  const out=S.removedVisit(170,['T20','T20','D25'],[true,true,true]);a.equal(out.p.kind,'checkout');
  const next=E.submit(s,out.p.score,out.p.options);a.equal(next.status,'finished');a.equal(next.visits[0].darts,3);
@@ -128,3 +129,31 @@ test('two-camera proposal is not locked; three fresh matched views can lock, eve
  a.deepEqual(S.previewVisit(50,['D25',null,null],[true,false,false]),{total:50,rest:0,kind:'checkout'});
  a.deepEqual(S.previewVisit(20,['S20',null,null],[true,false,false]),{total:20,rest:20,kind:'bust'});
  });
+
+test('301 and 1001 reuse X01 state, credited scoring, bust and exact checkout dart count',()=>{
+ for(const format of [301,1001]){
+   const start=E.setup({name1:'A',name2:'B',format,mode:'legs',bestOf:3,starter:0});
+   a.equal(S.supportsMatch(start),true);
+   const visit=S.removedVisit(format,['T20','S20','D10'],[true,true,true]);
+   a.equal(visit.p.score,100);
+   const next=E.submit(start,visit.p.score,visit.p.options);
+   a.equal(next.scores[0],format-100);a.equal(next.turn,1);a.equal(next.visits[0].darts,3);
+   a.equal(S.previewVisit(format,['T20','S20',null],[true,true,false]).rest,format-80);
+   const near={...next,scores:[format-100,40]};
+   const out=S.removedVisit(40,['D20',null,null],[true,false,false]);
+   const after=E.submit(near,out.p.score,out.p.options);
+   a.equal(after.status,'between');a.equal(after.visits.at(-1).darts,1);a.equal(after.visits.at(-1).checkout,true);
+   const newLeg=E.nextLeg(after);a.deepEqual(Array.from(newLeg.scores),[format,format]);
+   const bust=S.removedVisit(40,['T20',null,null],[true,false,false]);
+   a.equal(E.submit(near,bust.p.score,bust.p.options).scores[1],40);
+ }
+});
+test('301 Double In: verify the existing engine and keep unsupported SEER match gated',()=>{
+ const start=E.setup({name1:'A',name2:'B',format:301,mode:'legs',bestOf:3,starter:0,doubleIn:true});
+ a.equal(S.supportsMatch(start),false);
+ a.equal(start.entered[0],false);
+ a.throws(()=>E.submit(start,60));
+ const blank=E.submit(start,0);a.equal(blank.scores[0],301);a.equal(blank.entered[0],false);
+ const entered=E.submit(start,60,{doubleInConfirmed:true});a.equal(entered.scores[0],241);a.equal(entered.entered[0],true);
+ a.equal(entered.entered[1],false);
+});

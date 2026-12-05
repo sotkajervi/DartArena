@@ -148,7 +148,8 @@ test('owner 501 connects with stored ID, auto scores once, removes automatically
   await p.reload();await p.locator('#seer501Toggle').waitFor();
   a.equal(await p.locator('#seer501Toggle').isChecked(),true);
   await p.waitForFunction(()=>window.joined==='test-board');
-  await p.locator('#localFormat').selectOption('301');a.equal(await p.locator('#seer501Setup').isVisible(),false);
+  await p.locator('#localFormat').selectOption('301');a.equal(await p.locator('#seer501Setup').isVisible(),true);a.equal(await p.locator('#seer501Toggle').isChecked(),true);
+  await p.locator('#localFormat').selectOption('1001');a.equal(await p.locator('#seer501Setup').isVisible(),true);a.equal(await p.locator('#seer501Toggle').isChecked(),true);
   await p.locator('#localFormat').selectOption('170');a.equal(await p.locator('#seer501Toggle').isChecked(),true);
   await p.locator('#seer501Toggle').uncheck();
   await p.locator('#localFormat').selectOption('501');a.equal(await p.locator('#seer501Toggle').isChecked(),false);
@@ -187,6 +188,34 @@ test('owner 501 connects with stored ID, auto scores once, removes automatically
   await p.evaluate(()=>window.empty());await p.waitForFunction(()=>JSON.parse(localStorage.getItem('dartarena-local-h2h-state-v1')).status==='finished');
   const finished170=await p.evaluate(()=>JSON.parse(localStorage.getItem('dartarena-local-h2h-state-v1')));
   a.equal(finished170.format,170);a.equal(finished170.visits.at(-1).checkout,true);a.equal(finished170.visits.at(-1).darts,3);
+  // New formats: account default preconnect, first dart previews, modal
+  // correction and physical removal through the same game adapter.
+  for(const format of [301,1001]){
+    await p.evaluate(()=>{localStorage.removeItem('dartarena-local-h2h-state-v1');localStorage.removeItem('dartarena-seer-local-501-mode-v1')});
+    await p.reload();await p.locator('#seer501Toggle').waitFor();
+    await p.locator('#localFormat').selectOption(String(format));
+    a.equal(await p.locator('#seer501Toggle').isChecked(),true);
+    await p.waitForFunction(()=>window.joined==='test-board');
+    await p.evaluate(()=>{
+      let seq=0;const send=obs=>window.mockScore('score',[{id:'x01-'+(++seq)},{calibration_id:'c',has_calibration_error:false},...obs]);
+      window.empty=()=>{const d=[0,1,2,3].map(Cam=>({Cam,darts:1,dx:0,dy:0,score:0,base_score:0,multiplier:1}));send(d);send(d)};
+      window.visitX01=(scores)=>{const all=[];for(let i=0;i<scores.length;i++){const [score,base_score,multiplier]=scores[i];for(let Cam=0;Cam<4;Cam++)all.push({Cam,darts:i+1,dx:100*(i+1)+Cam*10,dy:100*(i+1),score,base_score,multiplier});send(all.slice())}};
+      window.empty();
+    });
+    await p.waitForFunction(()=>/SEER klar|SEER ready/.test(document.querySelector('#seer501SetupHint').textContent));
+    await p.locator('#localName1').fill('A');await p.locator('#localName2').fill('B');await p.locator('#localStarter').selectOption('0');
+    await p.locator('#localSetupForm button[type="submit"]').click();
+    await p.waitForFunction(()=>!document.querySelector('#saDart0').disabled);
+    await p.evaluate(()=>window.visitX01([[60,20,3],[20,20,1],[20,10,2]]));
+    a.equal(await p.locator('#saRest0').textContent(),'Rest: '+(format-100));
+    a.equal(await p.locator('#localScore0').textContent(),String(format));
+    await p.locator('#saTile2').click();await p.locator('#saPicker [data-hit="S10"]').click();
+    a.equal(await p.locator('#saRest0').textContent(),'Rest: '+(format-90));
+    await p.evaluate(()=>window.empty());
+    await p.waitForFunction(()=>JSON.parse(localStorage.getItem('dartarena-local-h2h-state-v1')).visits.length===1);
+    const stored=await p.evaluate(()=>JSON.parse(localStorage.getItem('dartarena-local-h2h-state-v1')));
+    a.equal(stored.format,format);a.equal(stored.scores[0],format-90);a.equal(stored.scores[1],format);a.deepEqual(stored.visits[0].seerHits,['T20','S20','S10']);
+  }
   a.deepEqual(errors,[]);
  }finally{await b.close()}
 });
