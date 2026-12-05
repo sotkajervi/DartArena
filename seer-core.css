@@ -23,3 +23,17 @@
 .seer-panel .seer-initial-start #saRearm:hover{background:linear-gradient(135deg,#15565c,#10353a);box-shadow:0 0 24px #00eaf465}
 .seer-panel .seer-initial-start #saRearm:focus-visible{outline:2px solid #c5ffff;outline-offset:3px}
 @media(prefers-reduced-motion:reduce){.seer-panel .seer-initial-start #saRearm{transition:none}}
+
+/* Account default switch: same turquoise on/off language as match setup. */
+#seerAccountSettings[hidden]{display:none!important}
+#seerAccountSettings .seer-profile-default{display:flex;align-items:center;gap:12px;min-height:44px;width:max-content;max-width:100%;cursor:pointer;margin:8px 0 0}
+#seerAccountSettings .seer-profile-switch{position:relative;display:inline-flex;width:54px;height:28px;flex:0 0 54px}
+#seerAccountDefault{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;margin:0!important;padding:0!important;opacity:0!important;z-index:2;cursor:pointer}
+#seerAccountSettings .seer-profile-track{position:absolute;inset:0;border:1px solid #587378;border-radius:99px;background:#20353a;pointer-events:none;transition:background .15s,border-color .15s}
+#seerAccountSettings .seer-profile-track::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#d6e5e7;transition:transform .15s,background .15s}
+#seerAccountDefault:checked+.seer-profile-track{background:#00eaf4;border-color:#00eaf4}
+#seerAccountDefault:checked+.seer-profile-track::after{transform:translateX(26px);background:#071012}
+#seerAccountDefault:focus-visible+.seer-profile-track{outline:2px solid #b1fbff;outline-offset:4px}
+#seerAccountDefault:disabled+.seer-profile-track{opacity:.45}
+#seerAccountSettings .seer-profile-default:has(#seerAccountDefault:checked) strong{color:#00eaf4}
+@media(prefers-reduced-motion:reduce){#seerAccountSettings .seer-profile-track,#seerAccountSettings .seer-profile-track::after{transition:none}}

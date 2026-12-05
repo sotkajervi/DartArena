@@ -2,10 +2,11 @@ const {test}=require('node:test'),a=require('node:assert/strict'),fs=require('no
 test('owner 501 connects with stored ID, auto scores once, removes automatically and falls back manually',async()=>{
  const b=await chromium.launch({headless:true});
  try{
+  let defaultOn=false;
   const p=await b.newPage({viewport:{width:1440,height:900}}),errors=[];p.on('pageerror',e=>errors.push(e.message));
   await p.route('**/*',async r=>{
    const u=new URL(r.request().url());
-   if(u.hostname==='cdn.jsdelivr.net'&&u.pathname.includes('supabase'))return r.fulfill({contentType:'application/javascript',body:'window.supabase={createClient:()=>({auth:{getUser:async()=>({data:{user:{id:"owner",user_metadata:{seer_board_id:"test-board"}}}}),onAuthStateChange:()=>{}},rpc:async()=>({data:true})})}'});
+   if(u.hostname==='cdn.jsdelivr.net'&&u.pathname.includes('supabase'))return r.fulfill({contentType:'application/javascript',body:'window.supabase={createClient:()=>({auth:{getUser:async()=>({data:{user:{id:"owner",user_metadata:{seer_board_id:"test-board",seer_default_enabled:'+JSON.stringify(defaultOn)+'}}}}),onAuthStateChange:()=>{}},rpc:async()=>({data:true})})}'});
    if(u.hostname==='cdn.jsdelivr.net'&&u.pathname.includes('socket.io'))return r.fulfill({contentType:'application/javascript',body:'window.io=()=>{window.socketCount=(window.socketCount||0)+1;const h={};window.mockScore=(name,payload)=>h[name]?.(payload);return {on:(n,f)=>h[n]=f,emit:(n,v)=>{window.joined=v.board_id},connect:()=>h.connect(),disconnect:()=>{},removeAllListeners:()=>{}}}'});
    if(u.hostname!=='dartarena.test')return r.abort();
    const path=u.pathname.slice(1);if(!/^[A-Za-z0-9_./-]+$/.test(path)||path.includes('..')||!fs.existsSync(path)||!fs.statSync(path).isFile())return r.fulfill({status:404,body:''});
@@ -122,10 +123,16 @@ test('owner 501 connects with stored ID, auto scores once, removes automatically
   await p.locator('#saZero').click();await p.waitForFunction(n=>JSON.parse(localStorage.getItem('dartarena-local-h2h-state-v1')).visits.length===n+2,beforeMiss);
   a.equal(await p.locator('#localScore0').textContent(),'141');
   a.equal(await p.locator('#localScore1').textContent(),'341');
-  // Start an independent 170 game using exactly the same owner account and panel.
+  // Start an independent 170 game using the account default, not the previous match mode.
+  defaultOn=true;
   await p.evaluate(()=>{localStorage.removeItem('dartarena-local-h2h-state-v1');localStorage.removeItem('dartarena-seer-local-501-mode-v1')});
   await p.reload();await p.locator('#seer501Toggle').waitFor();
+  a.equal(await p.locator('#seer501Toggle').isChecked(),true);
+  await p.waitForFunction(()=>window.joined==='test-board');
   await p.locator('#localFormat').selectOption('301');a.equal(await p.locator('#seer501Setup').isVisible(),false);
+  await p.locator('#localFormat').selectOption('170');a.equal(await p.locator('#seer501Toggle').isChecked(),true);
+  await p.locator('#seer501Toggle').uncheck();
+  await p.locator('#localFormat').selectOption('501');a.equal(await p.locator('#seer501Toggle').isChecked(),false);
   await p.locator('#localFormat').selectOption('170');await p.locator('#seer501Toggle').check();
   await p.locator('#localName1').fill('A');await p.locator('#localName2').fill('B');await p.locator('#localStarter').selectOption('0');
   await p.locator('#localBestOf').selectOption('1');await p.locator('#localSetupForm button[type="submit"]').click();

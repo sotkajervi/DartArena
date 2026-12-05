@@ -597,7 +597,7 @@ async function newMatch(){
   ui.checkout.hidden=true;ui.correction.hidden=true;
   ui.name1.value=oldPlayers[0]||'';ui.name2.value=wasBot?'':oldPlayers[1]||'';
   ui.opponentType.value=wasBot?'bot':'human';updateBotFields();
-  safeSave();render();seerLive?.prepareSelected();ui.name1.focus();
+  safeSave();render();seerLive?.resetSetup();ui.name1.focus();
 }
 $('localNewMatch').addEventListener('click',newMatch);
 $('localPlayAgain').addEventListener('click',newMatch);

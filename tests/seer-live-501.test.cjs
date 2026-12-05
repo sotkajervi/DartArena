@@ -105,3 +105,17 @@ test('two-camera proposal is not locked; three fresh matched views can lock, eve
  a.equal(hits(legacy)[1],null);
  t.remove(100);a.equal(t.darts.size,0);
  });
+
+ test('account default is explicit, owner-only and cleared with Board ID',async()=>{
+ let meta={seer_board_id:'test-board'},allowed=true,updates=[];
+ const db={auth:{getUser:async()=>({data:{user:{id:'owner',user_metadata:meta}}}),updateUser:async({data})=>{updates.push(data);meta={...meta,...data};return {data:{user:{id:'owner'}}}}},rpc:async()=>({data:allowed})};
+ const c={window:{DartArenaSupabaseClient:db},document:{readyState:'loading',addEventListener(){}}};
+ vm.runInNewContext(fs.readFileSync('seer-account.js','utf8'),c);
+ const api=c.window.DartArenaSeerAccount;
+ let user=await api.load();a.equal(user.defaultEnabled,false);
+ await api.save(user,'test-board',true);user=await api.load();a.equal(user.defaultEnabled,true);a.equal(updates.at(-1).seer_default_enabled,true);
+ await api.save(user,'test-board',false);a.equal((await api.load()).defaultEnabled,false);
+ await api.save(user,'',true);a.equal((await api.load()).defaultEnabled,false);a.equal(updates.at(-1).seer_default_enabled,false);a.equal(updates.at(-1).seer_board_id,null);
+ meta={seer_board_id:'test-board',seer_default_enabled:'true'};a.equal((await api.load()).defaultEnabled,false);
+ allowed=false;a.equal(await api.load(),null);await a.rejects(api.save(user,'test-board',true));
+ });
