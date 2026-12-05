@@ -106,11 +106,13 @@
      if(!removedVisit(c.scores[c.turn],hits(),tracked(),missOnly()))$('saDetails').open=true;
      sync();
    }
+   // Local X01 only: require two empty frames, then a quiet removal interval.
+   const REMOVAL_QUIET_MS=500, COMMIT_QUIET_MS=100;
    function watchRemoval(){
      if(!enabled||!online||phase!=='capture'||editing||!boardOccupied||tracker.emptyStreak<2){clearEmpty();return}
      if(emptyTimer!==null)return;
      const expected=bound;
-     emptyTimer=setTimeout(()=>{emptyTimer=null;if(context()===expected&&bound===expected&&tracker?.emptyStreak>=2)finishRemoval('empty_board')},650);
+     emptyTimer=setTimeout(()=>{emptyTimer=null;if(context()===expected&&bound===expected&&tracker?.emptyStreak>=2)finishRemoval('empty_board')},REMOVAL_QUIET_MS);
    }
    function guard(reason,reset=true){clearPending();clearEmpty();boardOccupied=false;sawMiss=false;sawOther=false;removedBy=null;bound=null;overrides=[null,null,null];phase='guard';notice=reason||'';if(reset&&tracker)tracker.remove()}
    function waitRemoval(reason){clearPending();clearEmpty();bound=null;phase='removal';notice=reason||'';tracker?.confirm()}
@@ -152,7 +154,7 @@
      const {p,hits:used,assumed}=result,key=h.join('|')+'|'+p.kind+'|'+p.score;
      if(pending?.key===key&&pending.state===c)return;
      clearPending();pending={key,state:c,timer:setTimeout(()=>{
-       pending=null;if(!enabled||!online||editing||phase!=='resolve'||context()!==c||bound!==c||hits().join('|')!==h.join('|'))return;
+       pending=null;if(!enabled||!online||editing||phase!=='resolve'||context()!==c||bound!==c||hits().join('|')!==h.join('|')||(removedBy==='empty_board'&&tracker.emptyStreak<2))return;
        const before=raw(),source=removedBy,onlyMiss=missOnly();
        committing=true;waitRemoval('');
        try{
@@ -163,7 +165,7 @@
          if(source==='manual_end'||source==='manual_zero'){log('darts_removed',{reason:source});guard('',true)}else release();
        }catch{stop('commit_error');notice=tr('Automatisk registrering stoppet. Bruk manuell scoring.','Automatic scoring stopped. Use manual scoring.')}
        finally{committing=false;sync()}
-     },450)};
+     },COMMIT_QUIET_MS)};
    }
    function sync(){
      const s=current(),c=context();
@@ -222,6 +224,12 @@
          if(score.calibrationError||(tracker.calibrationId&&score.calibrationId&&tracker.calibrationId!==score.calibrationId)){log('score',{score,proposal:raw()});stop('calibration_error');notice=tr('Kalibrering endret. Manuell scoring aktiv.','Calibration changed. Manual scoring active.');return sync()}
          sync();if(s!==socket)return;
          const freshFrame=!tracker.seen.has(score.throwId);
+         // Before committing an automatically ended round, reopen the tracker
+         // so a fresh nonempty frame can cancel a false removal boundary.
+         if(phase==='resolve'&&removedBy==='empty_board'&&freshFrame&&score.observations.some(o=>o.dx||o.dy)){
+           clearPending();clearEmpty();phase='capture';removedBy=null;tracker.closed=false;
+           log('removal_cancelled',{reason:'nonempty_before_commit'});
+         }
          if(phase==='guard'&&!context()&&!tracker.awaitEmpty){tracker.confirm();tracker.receive(score);tracker.remove()}
          else if(['capture','resolve','removal','guard'].includes(phase))tracker.receive(score);
          if(phase==='capture'&&freshFrame&&!tracker.awaitEmpty){
