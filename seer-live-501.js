@@ -66,7 +66,8 @@
      }
    }
    Core.buildCompactPanel(panel,tr);
-   const pickerDialog=$('saPicker');
+   const pickerDialog=$('saPicker'),matchLog=$('saMatchLog');
+   if(matchLog){matchLog.textContent=tr('Kastelogg','Throw log');matchLog.onclick=exportLog;}
    function closePicker(){picker=null;if(pickerDialog.open)pickerDialog.close()}
    const liveEditable=()=>enabled&&online&&!editing&&!committing&&['capture','resolve'].includes(phase)&&!!bound&&context()===bound;
    function openPicker(i){
@@ -189,6 +190,7 @@
    });
    function sync(){
      const s=current(),c=context();
+     if(matchLog)matchLog.hidden=!account||!supportsMatch(s)||!records.length;
      if(preparing&&!s){closePicker();renderLive(null);panel.hidden=true;setupHint();if(online&&lastPing&&Date.now()-lastPing>Core.timing.heartbeatTimeoutMs){stop('heartbeat_timeout');notice=tr('SEER svarer ikke.','SEER not responding.');setupHint()}return}
      if(preparing&&s&&(!toggle.checked||!supportsMatch(s))){stop('setup_cancelled');return}
      if(s&&modeMatch!==s.id){
@@ -320,7 +322,8 @@
    $('saEdit').onclick=()=>{if(!last||picker)return;$('saDetails').open=true;editing=true;clearPending();overrides=[...last.hits,...Array(3-last.hits.length).fill(null)];sync()};
    $('saCancelEdit').onclick=()=>{editing=false;overrides=[null,null,null];sync()};
    $('saSaveEdit').onclick=()=>{if(!editing||!last)return;const s=current(),h=overrides.slice(0,last.hits.length),p=proposal(last.rest,[...h,...Array(3-h.length).fill(null)]);if(!p)return;try{if(correct(s,last.index,p,h)){log('visit_corrected',{index:last.index,confirmation:{hits:h,total:p.score}});last.hits=h;editing=false;overrides=[null,null,null];sync()}}catch(e){notice=e.message;sync()}};
-   $('saLog').onclick=()=>{const blob=new Blob([JSON.stringify({format:'dartarena-seer-v1',algorithm:'tracking-v2.4-late-camera-consensus',gameFormat:current()?.format,events:records},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='dartarena-seer-'+(current()?.format||501)+'-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
+   function exportLog(){if(!account||!records.length)return;const blob=new Blob([JSON.stringify({format:'dartarena-seer-v1',algorithm:'tracking-v2.4-late-camera-consensus',gameFormat:current()?.format,events:records},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='dartarena-seer-'+(current()?.format||501)+'-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+   $('saLog').onclick=exportLog;
    // Collapsing only changes presentation, never socket state or scoring.
    panel.addEventListener('keydown',e=>e.stopPropagation());
    window.addEventListener('pagehide',()=>stop('page_left'));
