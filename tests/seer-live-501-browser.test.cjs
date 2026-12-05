@@ -26,7 +26,9 @@ test('owner 501 connects with stored ID, auto scores once, removes automatically
   a.equal(await p.locator('#saDart0').isVisible(),false);
   a.equal(await p.locator('#saCompactHits').isVisible(),true);
   a.equal(await p.locator('#saStatus').isVisible(),true);
-  await p.evaluate(()=>{let seq=0;const send=d=>window.mockScore('score',[{id:'e'+(++seq)},{calibration_id:'c',has_calibration_error:false},...d]);window.empty=(count=2)=>{const d=[0,1,2,3].map(Cam=>({Cam,darts:1,dx:0,dy:0,score:0,base_score:0,multiplier:1}));for(let i=0;i<count;i++)send(d)};window.throwThree=(count=3)=>{const all=[];for(let n=1;n<=count;n++){for(let Cam=0;Cam<4;Cam++)all.push({Cam,darts:n,dx:100*n+Cam*10,dy:100*n,score:60,base_score:20,multiplier:3});send(all.slice())}};window.empty(1)});
+  // Simulate a late first empty-board snapshot rather than assuming silence means empty.
+  await p.waitForTimeout(1200);a.equal(await p.locator('#saDart0').isDisabled(),true);
+  await p.evaluate(()=>{let seq=0;const send=d=>window.mockScore('score',[{id:'e'+(++seq)},{calibration_id:'c',has_calibration_error:false},...d]);window.empty=(count=2)=>{const d=[0,1,2,3].flatMap(Cam=>[1,2,3].map(darts=>({Cam,darts,dx:0,dy:0,score:0,base_score:0,multiplier:1})));for(let i=0;i<count;i++)send(d)};window.throwThree=(count=3)=>{const all=[];for(let n=1;n<=count;n++){for(let Cam=0;Cam<4;Cam++)all.push({Cam,darts:n,dx:100*n+Cam*10,dy:100*n,score:60,base_score:20,multiplier:3});send(all.slice())}};window.empty(1)});
   a.equal(await p.locator('#saDart0').isDisabled(),true);
   await p.waitForFunction(()=>!document.querySelector('#saDart0').disabled);
   a.equal(await p.locator('#saRearm').isVisible(),false);

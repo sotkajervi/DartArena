@@ -72,7 +72,7 @@
      identity:()=>bound,finish:()=>finishRemoval('empty_board')
    });
    function watchRemoval(){removalWatch.sync()}
-   function guard(reason,reset=true){startupAllowed=false;clearPending();clearEmpty();boardOccupied=false;sawMiss=false;sawOther=false;removedBy=null;bound=null;overrides=[null,null,null];phase='guard';notice=reason||'';if(reset&&tracker)tracker.remove()}
+   function guard(reason,reset=true){startupWatch.cancel();startupAllowed=false;clearPending();clearEmpty();boardOccupied=false;sawMiss=false;sawOther=false;removedBy=null;bound=null;overrides=[null,null,null];phase='guard';notice=reason||'';if(reset&&tracker)tracker.remove()}
    function waitRemoval(reason){clearPending();clearEmpty();bound=null;phase='removal';notice=reason||'';tracker?.confirm()}
    function release(){
      if(!tracker||phase!=='removal'||!Core.hasEmptyEvidence(tracker))return;
@@ -86,7 +86,7 @@
    }
    format.addEventListener('change',refreshSetup);
    function stop(reason='manual_disconnect'){
-     epoch++;startupAllowed=false;clearPending();clearEmpty();boardOccupied=false;sawMiss=false;sawOther=false;removedBy=null;if(timer!==null){clearInterval(timer);timer=null}
+     epoch++;startupWatch.cancel();startupAllowed=false;clearPending();clearEmpty();boardOccupied=false;sawMiss=false;sawOther=false;removedBy=null;if(timer!==null){clearInterval(timer);timer=null}
      if(socket){log(reason);const s=socket;socket=null;Core.closeSocket(s)}
      enabled=false;online=false;phase='off';bound=null;tracker=null;editing=false;overrides=[null,null,null];notice='';manual(true);sync();
    }
@@ -110,6 +110,15 @@
        finally{committing=false;sync()}
      },Core.timing.commitQuietMs)};
    }
+   function startupReady(reason){
+     startupAllowed=false;startupWatch.cancel();log('startup_auto_rearm',{reason});
+   }
+   const startupWatch=Core.createStartupWatch({
+     tracker:()=>tracker,
+     eligible:()=>enabled&&online&&startupAllowed&&phase==='guard'&&!!context(),
+     finish:()=>{startupReady('verified_empty_deadline');sync()},
+     report:state=>log('startup_deadline_blocked',state)
+   });
    function sync(){
      const s=current(),c=context();
      if(s&&modeMatch!==s.id){
@@ -122,8 +131,8 @@
      if(enabled){
        if(!committing&&['capture','resolve'].includes(phase)&&c!==bound){waitRemoval(tr('Turen er endret. Venter på tom skive.','Turn changed. Waiting for empty board.'));release()}
        if(phase==='guard'&&online&&c&&tracker){
-         if(Core.tryStartupRearm(tracker,startupAllowed))log('startup_auto_rearm',{reason:'single_complete_empty_frame'});
-         if(!tracker.awaitEmpty||tracker.ready()){startupAllowed=false;phase='capture';bound=c;boardOccupied=false;sawMiss=false;sawOther=false;notice=''}
+         if(Core.tryStartupRearm(tracker,startupAllowed))startupReady('verified_empty_poll');
+         if(!tracker.awaitEmpty||tracker.ready()){startupWatch.cancel();startupAllowed=false;phase='capture';bound=c;boardOccupied=false;sawMiss=false;sawOther=false;notice=''}
        }
        if(phase==='removal')release();
      }
@@ -165,7 +174,7 @@
        s.on('connect',()=>{if(s!==socket)return;online=true;lastPing=Date.now();guard('',true);startupAllowed=freshMatch&&current()?.id===match.id&&!!context();log('connected',{startupGuard:startupAllowed});Core.join(s,fresh.board);sync()});
        s.on('disconnect',()=>{if(s===socket){stop('disconnected');notice=tr('Forbindelsen brøt. Manuell scoring aktiv.','Disconnected. Manual scoring active.');sync()}});
        s.on('connect_error',()=>{if(s===socket){stop('connect_error');notice=tr('SEER utilgjengelig. Manuell scoring aktiv.','SEER unavailable. Manual scoring active.');sync()}});
-       s.on('ping',()=>{if(s===socket){lastPing=Date.now();log('ping')}});
+       s.on('ping',()=>{if(s===socket){lastPing=Date.now();log('ping');if(phase==='guard'&&startupAllowed)sync()}});
        for(const name of ['calibration-failed','board-calibration-error'])s.on(name,()=>{if(s===socket){log(name);stop('calibration_error');notice=tr('Kalibreringsfeil. Manuell scoring aktiv.','Calibration error. Manual scoring active.');sync()}});
        s.on('score',input=>{
          if(s!==socket||!online||!enabled)return;lastPing=Date.now();const score=cleanScore(input);if(!score?.throwId)return;
@@ -186,13 +195,18 @@
            if(evidence.cameras>=2)sawMiss=true;
            if(hasBoardDart()||evidence.cameras>=2)boardOccupied=true;
          }
-         log('score',{score,proposal:raw(),phase});release();sync();
+         log('score',{score,proposal:raw(),phase});
+         if(phase==='guard'&&startupAllowed&&freshFrame){
+           log('startup_evidence',{seen:tracker.seen.size,completeEmpty:tracker.startupEmptyAt!==null,emptyStreak:tracker.emptyStreak,awaitEmpty:tracker.awaitEmpty,hasHumanTurn:!!context(),quietMs:Core.timing.startupQuietMs});
+           startupWatch.sync();
+         }
+         release();sync();
        });
        timer=setInterval(sync,Core.timing.pollMs);s.connect();
      }catch{if(ticket===epoch){stop('connect_error');notice=tr('SEER kunne ikke startes. Manuell scoring aktiv.','SEER could not start. Manual scoring active.');sync()}}
    }
    for(let i=0;i<3;i++)$('saDart'+i).onchange=()=>{if(editing||['capture','resolve'].includes(phase)){overrides[i]=$('saDart'+i).value;clearPending();sync()}};
-   $('saRearm').onclick=()=>{if(!enabled||!context()||phase!=='guard'||!tracker?.canManualRearm())return;if(!window.confirm(tr('Er skiven helt tom?','Is the board completely empty?')))return;if(tracker.manualRearm()){log('manual_rearm');sync()}};
+   $('saRearm').onclick=()=>{if(!enabled||!context()||phase!=='guard'||!tracker?.canManualRearm())return;if(!window.confirm(tr('Er skiven helt tom?','Is the board completely empty?')))return;if(tracker.manualRearm()){startupWatch.cancel();startupAllowed=false;log('manual_rearm');sync()}};
    $('saEnd').onclick=()=>{
      if(!enabled||!online||phase!=='capture'||!context()||context()!==bound||editing)return;
      if(!window.confirm(tr('Er runden ferdig og alle pilene tatt ut? Manglende piler registreres som bom.','Is the visit finished and all darts removed? Missing darts count as misses.')))return;
