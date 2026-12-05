@@ -84,3 +84,12 @@ test('two-camera proposal is not locked; three fresh matched views can lock, eve
  v.receive({...f('d',[[0,19],[1,19],[2,19]]),calibrationError:true});a.equal(Core.select(v.darts.get(1),V),null);
  const two=Core.createTracker(LockTracker);two.receive(f('a',[[0,19],[1,19]]));a.equal(two.darts.get(1).lockedHit,undefined);a.equal(Core.select(two.darts.get(1),V),'S19');
 });
+
+ test('setup empty evidence requires four distinct valid cameras, no missing coordinates or occupied observations',()=>{
+ const C=require('../seer-core'),obs=[0,1,2,3].map(Cam=>({Cam,dx:0,dy:0,score:0}));
+ a.equal(C.completeEmptySnapshot({observations:obs}),true);
+ a.equal(C.completeEmptySnapshot({observations:obs.slice(0,3)}),false);
+ a.equal(C.completeEmptySnapshot({observations:[...obs,{Cam:0,dx:1,dy:0,score:19}]}),false);
+ a.equal(C.completeEmptySnapshot({observations:obs.map(o=>({...o,Cam:o.Cam+1}))}),false);
+ a.equal(C.completeEmptySnapshot({observations:obs,calibrationError:true}),false);
+ });

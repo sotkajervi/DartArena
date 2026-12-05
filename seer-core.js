@@ -57,6 +57,11 @@
 
  function aliaser(){const ids=new Map();const alias=v=>{if(!ids.has(v))ids.set(v,'id-'+(ids.size+1));return ids.get(v)};return {alias,clear:()=>ids.clear()}}
  function hasBoardDart(tracker){return !!tracker&&[...tracker.darts.values()].some(d=>[...d.anchors.values()].some(o=>points(o.hit)!==null))}
+ // A setup snapshot must explicitly show all four valid cameras empty.
+ function completeEmptySnapshot(score){
+   const obs=score?.observations;
+   return score?.calibrationError!==true&&Array.isArray(obs)&&new Set(obs.map(o=>o.Cam)).size===4&&obs.every(o=>Number.isInteger(o.Cam)&&o.Cam>=0&&o.Cam<=3&&o.dx===0&&o.dy===0&&o.score===0);
+ }
  function hasEmptyEvidence(tracker){return !!tracker&&tracker.emptyStreak>=timing.emptyFrames}
  // Only a newly created match may use the single-empty-frame startup path.
  function tryStartupRearm(tracker,allowed,at=Date.now()){return !!allowed&&!!tracker&&tracker.startupRearm(at,timing.startupQuietMs)}
@@ -115,5 +120,5 @@
 
    return $;
  }
- return Object.freeze({timing,points,missEvidence,createTracker,select,resolveVisit,cleanScore,aliaser,hasBoardDart,hasEmptyEvidence,tryStartupRearm,createStartupWatch,createRemovalWatch,loadDependencies,createSocket,closeSocket,join,buildCompactPanel});
+ return Object.freeze({timing,points,missEvidence,createTracker,select,resolveVisit,cleanScore,aliaser,hasBoardDart,completeEmptySnapshot,hasEmptyEvidence,tryStartupRearm,createStartupWatch,createRemovalWatch,loadDependencies,createSocket,closeSocket,join,buildCompactPanel});
 });

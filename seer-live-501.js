@@ -28,7 +28,7 @@
    // Match-scoped preference is separate from score/undo snapshots and never contains Board ID.
    const modeKey='dartarena-seer-local-501-mode-v1';
    const restoredMatch=current()?.id||null;
-   let selectedMode=null,modeMatch=null,startupMatch=null,startupAllowed=false;
+   let selectedMode=null,modeMatch=null,startupMatch=null,startupAllowed=false,preparing=false,preflightEmptyAt=null;
    function rememberMode(mode){
      const s=current();if(!account||!supportsMatch(s))return;
      selectedMode=mode;modeMatch=s.id;
@@ -84,9 +84,23 @@
      if(toggle.disabled)toggle.checked=false;
      hint.textContent=account?.board?tr('Lagret Board ID brukes automatisk.','Saved board ID is used automatically.'):tr('Lagre Board ID i Min profil først.','Save Board ID in My profile first.');
    }
-   format.addEventListener('change',refreshSetup);
+   function preflightReady(){
+     return preparing&&online&&tracker&&preflightEmptyAt!==null&&Date.now()>=Math.max(preflightEmptyAt+Core.timing.startupQuietMs,tracker.rearmAfter);
+   }
+   function setupHint(){
+     if(!account?.board||!supportsFormat(format.value))return;
+     hint.textContent=preparing?(!online?tr('Kobler til SEER …','Connecting to SEER …'):preflightReady()?tr('SEER klar – skiven er tom.','SEER ready – board empty.'):tr('SEER tilkoblet – venter på tom skive.','SEER connected – waiting for empty board.')):notice||tr('Lagret Board ID brukes automatisk.','Saved board ID is used automatically.');
+   }
+   function prepareSelected(){
+     if(current())return;
+     if(toggle.checked&&!toggle.disabled){if(!enabled)connect(true)}
+     else if(preparing)stop('setup_disabled');
+     setupHint();
+   }
+   format.addEventListener('change',()=>{refreshSetup();prepareSelected()});
+   toggle.addEventListener('change',prepareSelected);
    function stop(reason='manual_disconnect'){
-     epoch++;startupWatch.cancel();startupAllowed=false;clearPending();clearEmpty();boardOccupied=false;sawMiss=false;sawOther=false;removedBy=null;if(timer!==null){clearInterval(timer);timer=null}
+     epoch++;startupWatch.cancel();startupAllowed=false;preparing=false;preflightEmptyAt=null;clearPending();clearEmpty();boardOccupied=false;sawMiss=false;sawOther=false;removedBy=null;if(timer!==null){clearInterval(timer);timer=null}
      if(socket){log(reason);const s=socket;socket=null;Core.closeSocket(s)}
      enabled=false;online=false;phase='off';bound=null;tracker=null;editing=false;overrides=[null,null,null];notice='';manual(true);sync();
    }
@@ -121,6 +135,8 @@
    });
    function sync(){
      const s=current(),c=context();
+     if(preparing&&!s){panel.hidden=true;setupHint();if(online&&lastPing&&Date.now()-lastPing>Core.timing.heartbeatTimeoutMs){stop('heartbeat_timeout');notice=tr('SEER svarer ikke.','SEER not responding.');setupHint()}return}
+     if(preparing&&s&&(!toggle.checked||!supportsMatch(s))){stop('setup_cancelled');return}
      if(s&&modeMatch!==s.id){
        selectedMode=account?readMode(s):null;modeMatch=s.id;
        if(last?.match!==s.id)last=null;
@@ -131,8 +147,11 @@
      if(enabled){
        if(!committing&&['capture','resolve'].includes(phase)&&c!==bound){waitRemoval(tr('Turen er endret. Venter på tom skive.','Turn changed. Waiting for empty board.'));release()}
        if(phase==='guard'&&online&&c&&tracker){
-         if(Core.tryStartupRearm(tracker,startupAllowed))startupReady('verified_empty_poll');
-         if(!tracker.awaitEmpty||tracker.ready()){startupWatch.cancel();startupAllowed=false;phase='capture';bound=c;boardOccupied=false;sawMiss=false;sawOther=false;notice=''}
+         if(preparing&&preflightReady()){
+           preparing=false;preflightEmptyAt=null;tracker.closed=false;tracker.awaitEmpty=false;startupMatch=s.id;rememberMode('seer');log('setup_ready_adopted');
+         }
+         if(!preparing&&Core.tryStartupRearm(tracker,startupAllowed))startupReady('verified_empty_poll');
+         if(!preparing&&(!tracker.awaitEmpty||tracker.ready())){startupWatch.cancel();startupAllowed=false;phase='capture';bound=c;boardOccupied=false;sawMiss=false;sawOther=false;notice=''}
        }
        if(phase==='removal')release();
      }
@@ -158,27 +177,41 @@
      if(enabled&&online&&lastPing&&Date.now()-lastPing>Core.timing.heartbeatTimeoutMs){stop('heartbeat_timeout');notice=tr('SEER svarer ikke. Manuell scoring aktiv.','SEER not responding. Manual scoring active.');return sync()}
      if(!editing){watchRemoval();schedule()}
    }
-   async function connect(){
-     if(enabled||!supportsMatch(current()))return;
-     if(!account?.board||current().status==='finished')return;
-     const match=current(),freshMatch=match.id!==restoredMatch&&match.id!==startupMatch&&match.visits.length===0;
-     startupMatch=match.id;
-     rememberMode('seer');
+   async function connect(preflight=false){
+     const match=current();
+     if(enabled||!account?.board||(preflight?!!match||!toggle.checked||!supportsFormat(format.value):!supportsMatch(match)||match.status==='finished'))return;
+     preparing=preflight;preflightEmptyAt=null;
+     const freshMatch=!!match&&match.id!==restoredMatch&&match.id!==startupMatch&&match.visits.length===0;
+     if(match){startupMatch=match.id;rememberMode('seer')}
      const ticket=++epoch;enabled=true;online=false;notice='';phase='guard';sync();
      try{
        const fresh=await window.DartArenaSeerAccount.load();if(ticket!==epoch)return;
        if(!fresh?.board||fresh.userId!==account?.userId)throw Error('Owner/board');
        await Core.loadDependencies();if(ticket!==epoch)return;
-       tracker=Core.createTracker(SeerTrackingV2);boardRun++;log('connect_attempt');
+       tracker=Core.createTracker(SeerTrackingV2);boardRun++;log('connect_attempt',{setup:preflight});
        const s=Core.createSocket();socket=s;
-       s.on('connect',()=>{if(s!==socket)return;online=true;lastPing=Date.now();guard('',true);startupAllowed=freshMatch&&current()?.id===match.id&&!!context();log('connected',{startupGuard:startupAllowed});Core.join(s,fresh.board);sync()});
+       s.on('connect',()=>{if(s!==socket)return;online=true;lastPing=Date.now();guard('',true);if(preparing)tracker.closed=true;startupAllowed=!preparing&&freshMatch&&current()?.id===match?.id&&!!context();log('connected',{startupGuard:startupAllowed,setup:preparing});Core.join(s,fresh.board);sync()});
        s.on('disconnect',()=>{if(s===socket){stop('disconnected');notice=tr('Forbindelsen brøt. Manuell scoring aktiv.','Disconnected. Manual scoring active.');sync()}});
        s.on('connect_error',()=>{if(s===socket){stop('connect_error');notice=tr('SEER utilgjengelig. Manuell scoring aktiv.','SEER unavailable. Manual scoring active.');sync()}});
-       s.on('ping',()=>{if(s===socket){lastPing=Date.now();log('ping');if(phase==='guard'&&startupAllowed)sync()}});
+       s.on('ping',()=>{if(s===socket){lastPing=Date.now();log('ping');if(preparing||phase==='guard'&&startupAllowed)sync()}});
        for(const name of ['calibration-failed','board-calibration-error'])s.on(name,()=>{if(s===socket){log(name);stop('calibration_error');notice=tr('Kalibreringsfeil. Manuell scoring aktiv.','Calibration error. Manual scoring active.');sync()}});
        s.on('score',input=>{
          if(s!==socket||!online||!enabled)return;lastPing=Date.now();const score=cleanScore(input);if(!score?.throwId)return;
          if(score.calibrationError||(tracker.calibrationId&&score.calibrationId&&tracker.calibrationId!==score.calibrationId)){log('score',{score,proposal:raw()});stop('calibration_error');notice=tr('Kalibrering endret. Manuell scoring aktiv.','Calibration changed. Manual scoring active.');return sync()}
+         // While preparing, never send an observation to the scoring path.
+         // If the match has started, sync can adopt verified setup evidence
+         // only after this frame has been evaluated, so a nonempty frame
+         // cannot slip through as the first dart during the handoff.
+         if(preparing){
+           if(!tracker.seen.has(score.throwId)){
+             tracker.closed=true;tracker.receive(score);tracker.awaitEmpty=true;
+             if(score.calibrationId!=null)tracker.calibrationId=score.calibrationId;
+             if(Core.completeEmptySnapshot(score))preflightEmptyAt??=Date.now();
+             else preflightEmptyAt=null;
+             log('setup_score',{score,completeEmpty:preflightEmptyAt!==null});
+           }
+           sync();return;
+         }
          sync();if(s!==socket)return;
          const freshFrame=!tracker.seen.has(score.throwId);
          // Before committing an automatically ended round, reopen the tracker
@@ -206,7 +239,7 @@
      }catch{if(ticket===epoch){stop('connect_error');notice=tr('SEER kunne ikke startes. Manuell scoring aktiv.','SEER could not start. Manual scoring active.');sync()}}
    }
    for(let i=0;i<3;i++)$('saDart'+i).onchange=()=>{if(editing||['capture','resolve'].includes(phase)){overrides[i]=$('saDart'+i).value;clearPending();sync()}};
-   $('saRearm').onclick=()=>{if(!enabled||!context()||phase!=='guard'||!tracker?.canManualRearm())return;if(!window.confirm(tr('Er skiven helt tom?','Is the board completely empty?')))return;if(tracker.manualRearm()){startupWatch.cancel();startupAllowed=false;log('manual_rearm');sync()}};
+   $('saRearm').onclick=()=>{if(!enabled||!context()||phase!=='guard'||!tracker?.canManualRearm())return;if(!window.confirm(tr('Er skiven helt tom?','Is the board completely empty?')))return;if(tracker.manualRearm()){preparing=false;preflightEmptyAt=null;tracker.closed=false;startupWatch.cancel();startupAllowed=false;log('manual_rearm');sync()}};
    $('saEnd').onclick=()=>{
      if(!enabled||!online||phase!=='capture'||!context()||context()!==bound||editing)return;
      if(!window.confirm(tr('Er runden ferdig og alle pilene tatt ut? Manglende piler registreres som bom.','Is the visit finished and all darts removed? Missing darts count as misses.')))return;
@@ -220,7 +253,7 @@
      finishRemoval('manual_zero');
    };
    $('saManual').onclick=()=>{rememberMode('manual');stop()};
-   $('saResume').onclick=connect;
+   $('saResume').onclick=()=>connect();
    $('saEdit').onclick=()=>{if(!last)return;$('saDetails').open=true;editing=true;clearPending();overrides=[...last.hits,...Array(3-last.hits.length).fill(null)];sync()};
    $('saCancelEdit').onclick=()=>{editing=false;overrides=[null,null,null];sync()};
    $('saSaveEdit').onclick=()=>{if(!editing||!last)return;const s=current(),h=overrides.slice(0,last.hits.length),p=proposal(last.rest,[...h,...Array(3-h.length).fill(null)]);if(!p)return;try{if(correct(s,last.index,p,h)){log('visit_corrected',{index:last.index,confirmation:{hits:h,total:p.score}});last.hits=h;editing=false;overrides=[null,null,null];sync()}}catch(e){notice=e.message;sync()}};
@@ -248,7 +281,7 @@
      });
      if(a?.board&&s?.id===restoredMatch&&supportsMatch(s)&&s.status!=='finished'&&selectedMode==='seer')connect();
    }).catch(()=>{});
-   return {sync,active:()=>enabled,startSelected:()=>{if(toggle.checked)connect();else{rememberMode('unused');sync()}},stop};
+   return {sync,prepareSelected,active:()=>enabled,startSelected:()=>{if(toggle.checked){rememberMode('seer');if(!enabled)connect();else sync()}else{if(preparing)stop('setup_cancelled');rememberMode('unused');sync()}},stop};
  }
  return Object.freeze({supportsFormat,supportsMatch,proposal,removedVisit,missEvidence,select,mount});
 });
