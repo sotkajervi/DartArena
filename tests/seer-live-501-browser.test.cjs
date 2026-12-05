@@ -6,7 +6,7 @@ test('owner 501 connects with stored ID, auto scores once, removes automatically
   await p.route('**/*',async r=>{
    const u=new URL(r.request().url());
    if(u.hostname==='cdn.jsdelivr.net'&&u.pathname.includes('supabase'))return r.fulfill({contentType:'application/javascript',body:'window.supabase={createClient:()=>({auth:{getUser:async()=>({data:{user:{id:"owner",user_metadata:{seer_board_id:"test-board"}}}}),onAuthStateChange:()=>{}},rpc:async()=>({data:true})})}'});
-   if(u.hostname==='cdn.jsdelivr.net'&&u.pathname.includes('socket.io'))return r.fulfill({contentType:'application/javascript',body:'window.io=()=>{const h={};window.mockScore=(name,payload)=>h[name]?.(payload);return {on:(n,f)=>h[n]=f,emit:(n,v)=>{window.joined=v.board_id},connect:()=>h.connect(),disconnect:()=>{},removeAllListeners:()=>{}}}'});
+   if(u.hostname==='cdn.jsdelivr.net'&&u.pathname.includes('socket.io'))return r.fulfill({contentType:'application/javascript',body:'window.io=()=>{window.socketCount=(window.socketCount||0)+1;const h={};window.mockScore=(name,payload)=>h[name]?.(payload);return {on:(n,f)=>h[n]=f,emit:(n,v)=>{window.joined=v.board_id},connect:()=>h.connect(),disconnect:()=>{},removeAllListeners:()=>{}}}'});
    if(u.hostname!=='dartarena.test')return r.abort();
    const path=u.pathname.slice(1);if(!/^[A-Za-z0-9_./-]+$/.test(path)||path.includes('..')||!fs.existsSync(path)||!fs.statSync(path).isFile())return r.fulfill({status:404,body:''});
    if(['practice-cloud.js','role-visuals.js'].includes(path))return r.fulfill({contentType:'application/javascript',body:''});
@@ -20,16 +20,28 @@ test('owner 501 connects with stored ID, auto scores once, removes automatically
   await p.waitForFunction(()=>getComputedStyle(document.querySelector('.seer-switch-track'),'::after').transform==='matrix(1, 0, 0, 1, 26, 0)');
   a.notEqual(await knob.evaluate(e=>getComputedStyle(e,'::after').transform),before);
   await p.locator('.seer-method-manual').click();a.equal(await p.locator('#seer501Toggle').isChecked(),false);
-  await p.locator('#seer501Toggle').check();await p.locator('#localName1').fill('A');await p.locator('#localName2').fill('B');await p.locator('#localStarter').selectOption('0');await p.locator('#localSetupForm button[type="submit"]').click();
-  await p.waitForFunction(()=>window.joined==='test-board');
+  await p.locator('#seer501Toggle').check();await p.waitForFunction(()=>window.joined==='test-board');
+  // The setup connection exists before a game does. Physical observations
+  // during setup must never become visits, and occupied evidence revokes readiness.
+  await p.evaluate(()=>{const send=(id,empty)=>window.mockScore('score',[{id},{calibration_id:'c',has_calibration_error:false},...[0,1,2,3].map(Cam=>({Cam,darts:1,dx:empty?0:100+Cam*10,dy:empty?0:200,score:empty?0:19,base_score:empty?0:19,multiplier:1}))]);window.preflight=send;send('setup-empty',true)});
+  await p.waitForFunction(()=>/SEER klar|SEER ready/.test(document.querySelector('#seer501SetupHint').textContent));
+  await p.evaluate(()=>window.preflight('setup-occupied',false));
+  await p.waitForFunction(()=>/venter på tom skive|waiting for empty board/.test(document.querySelector('#seer501SetupHint').textContent));
+  await p.evaluate(()=>window.preflight('setup-empty2',true));
+  await p.waitForFunction(()=>/SEER klar|SEER ready/.test(document.querySelector('#seer501SetupHint').textContent));
+  const socketsBeforeStart=await p.evaluate(()=>window.socketCount);
+  await p.locator('#localName1').fill('A');await p.locator('#localName2').fill('B');await p.locator('#localStarter').selectOption('0');await p.locator('#localSetupForm button[type="submit"]').click();
+  await p.waitForFunction(()=>!document.querySelector('#saDart0').disabled);
+  a.equal(await p.evaluate(()=>window.socketCount),socketsBeforeStart);
+  a.equal(await p.locator('#localScore0').textContent(),'501');
+  a.equal(await p.locator('#saCompactHits').textContent(),'– · – · –');
+  a.equal(await p.evaluate(()=>JSON.parse(localStorage.getItem('dartarena-local-h2h-state-v1')).visits.length),0);
   a.equal(await p.locator('#saDetails').evaluate(e=>e.open),false);
   a.equal(await p.locator('#saDart0').isVisible(),false);
   a.equal(await p.locator('#saCompactHits').isVisible(),true);
   a.equal(await p.locator('#saStatus').isVisible(),true);
-  // Simulate a late first empty-board snapshot rather than assuming silence means empty.
-  await p.waitForTimeout(1200);a.equal(await p.locator('#saDart0').isDisabled(),true);
+  // A ready setup must transfer without a second connection or new empty snapshot.
   await p.evaluate(()=>{let seq=0;const send=d=>window.mockScore('score',[{id:'e'+(++seq)},{calibration_id:'c',has_calibration_error:false},...d]);window.empty=(count=2)=>{const d=[0,1,2,3].flatMap(Cam=>[1,2,3].map(darts=>({Cam,darts,dx:0,dy:0,score:0,base_score:0,multiplier:1})));for(let i=0;i<count;i++)send(d)};window.throwThree=(count=3)=>{const all=[];for(let n=1;n<=count;n++){for(let Cam=0;Cam<4;Cam++)all.push({Cam,darts:n,dx:100*n+Cam*10,dy:100*n,score:60,base_score:20,multiplier:3});send(all.slice())}};window.empty(1)});
-  a.equal(await p.locator('#saDart0').isDisabled(),true);
   await p.waitForFunction(()=>!document.querySelector('#saDart0').disabled);
   a.equal(await p.locator('#saRearm').isVisible(),false);
   await p.evaluate(()=>window.throwThree());
