@@ -28,7 +28,7 @@
    // Match-scoped preference is separate from score/undo snapshots and never contains Board ID.
    const modeKey='dartarena-seer-local-501-mode-v1';
    const restoredMatch=current()?.id||null;
-   let selectedMode=null,modeMatch=null,startupMatch=null,startupAllowed=false,preparing=false,preflightEmptyAt=null,firstStartPending=false;
+   let selectedMode=null,modeMatch=null,startupMatch=null,startupAllowed=false,preparing=false,preflightEmptyAt=null,firstStartPending=false,setupChoice=false;
    function rememberMode(mode){
      const s=current();if(!account||!supportsMatch(s))return;
      selectedMode=mode;modeMatch=s.id;
@@ -81,7 +81,7 @@
    function refreshSetup(){
      setup.hidden=!account||!supportsFormat(format.value);
      toggle.disabled=!account?.board||!supportsFormat(format.value);
-     if(toggle.disabled)toggle.checked=false;
+     toggle.checked=!toggle.disabled&&setupChoice;
      hint.textContent=account?.board?tr('Lagret Board ID brukes automatisk.','Saved board ID is used automatically.'):tr('Lagre Board ID i Min profil først.','Save Board ID in My profile first.');
    }
    function preflightReady(){
@@ -98,7 +98,8 @@
      setupHint();
    }
    format.addEventListener('change',()=>{refreshSetup();prepareSelected()});
-   toggle.addEventListener('change',prepareSelected);
+   toggle.addEventListener('change',()=>{if(!current()&&!toggle.disabled)setupChoice=toggle.checked;prepareSelected()});
+   function resetSetup(){if(current())return;setupChoice=account?.defaultEnabled===true;refreshSetup();prepareSelected()}
    function stop(reason='manual_disconnect'){
      epoch++;startupWatch.cancel();startupAllowed=false;preparing=false;preflightEmptyAt=null;firstStartPending=false;clearPending();clearEmpty();boardOccupied=false;sawMiss=false;sawOther=false;removedBy=null;if(timer!==null){clearInterval(timer);timer=null}
      if(socket){log(reason);const s=socket;socket=null;Core.closeSocket(s)}
@@ -268,7 +269,7 @@
    panel.addEventListener('keydown',e=>e.stopPropagation());
    window.addEventListener('pagehide',()=>stop('page_left'));
    window.DartArenaSeerAccount.load().then(a=>{
-     account=a;refreshSetup();
+     account=a;setupChoice=a?.defaultEnabled===true;refreshSetup();
      const s=current();
      if(a&&supportsMatch(s)){
        selectedMode=readMode(s);modeMatch=s.id;
@@ -286,8 +287,9 @@
        }
      });
      if(a?.board&&s?.id===restoredMatch&&supportsMatch(s)&&s.status!=='finished'&&selectedMode==='seer')connect();
+     else if(!s)prepareSelected();
    }).catch(()=>{});
-   return {sync,prepareSelected,active:()=>enabled,startSelected:()=>{if(toggle.checked){rememberMode('seer');if(!enabled)connect();else sync()}else{if(preparing)stop('setup_cancelled');rememberMode('unused');sync()}},stop};
+   return {sync,prepareSelected,resetSetup,active:()=>enabled,startSelected:()=>{if(toggle.checked){rememberMode('seer');if(!enabled)connect();else sync()}else{if(preparing)stop('setup_cancelled');rememberMode('unused');sync()}},stop};
  }
  return Object.freeze({supportsFormat,supportsMatch,proposal,removedVisit,missEvidence,select,mount});
 });
