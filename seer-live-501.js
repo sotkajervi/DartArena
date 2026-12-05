@@ -160,7 +160,7 @@
        const fresh=await window.DartArenaSeerAccount.load();if(ticket!==epoch)return;
        if(!fresh?.board||fresh.userId!==account?.userId)throw Error('Owner/board');
        await Core.loadDependencies();if(ticket!==epoch)return;
-       tracker=new SeerTrackingV2();boardRun++;log('connect_attempt');
+       tracker=Core.createTracker(SeerTrackingV2);boardRun++;log('connect_attempt');
        const s=Core.createSocket();socket=s;
        s.on('connect',()=>{if(s!==socket)return;online=true;lastPing=Date.now();guard('',true);startupAllowed=freshMatch&&current()?.id===match.id&&!!context();log('connected',{startupGuard:startupAllowed});Core.join(s,fresh.board);sync()});
        s.on('disconnect',()=>{if(s===socket){stop('disconnected');notice=tr('Forbindelsen brøt. Manuell scoring aktiv.','Disconnected. Manual scoring active.');sync()}});
@@ -210,7 +210,7 @@
    $('saEdit').onclick=()=>{if(!last)return;$('saDetails').open=true;editing=true;clearPending();overrides=[...last.hits,...Array(3-last.hits.length).fill(null)];sync()};
    $('saCancelEdit').onclick=()=>{editing=false;overrides=[null,null,null];sync()};
    $('saSaveEdit').onclick=()=>{if(!editing||!last)return;const s=current(),h=overrides.slice(0,last.hits.length),p=proposal(last.rest,[...h,...Array(3-h.length).fill(null)]);if(!p)return;try{if(correct(s,last.index,p,h)){log('visit_corrected',{index:last.index,confirmation:{hits:h,total:p.score}});last.hits=h;editing=false;overrides=[null,null,null];sync()}}catch(e){notice=e.message;sync()}};
-   $('saLog').onclick=()=>{const blob=new Blob([JSON.stringify({format:'dartarena-seer-v1',algorithm:'tracking-v2.2-auto-501-misses',gameFormat:current()?.format,events:records},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='dartarena-seer-'+(current()?.format||501)+'-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
+   $('saLog').onclick=()=>{const blob=new Blob([JSON.stringify({format:'dartarena-seer-v1',algorithm:'tracking-v2.3-consensus-lock',gameFormat:current()?.format,events:records},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='dartarena-seer-'+(current()?.format||501)+'-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
    // Collapsing only changes presentation, never socket state or scoring.
    panel.addEventListener('keydown',e=>e.stopPropagation());
    window.addEventListener('pagehide',()=>stop('page_left'));

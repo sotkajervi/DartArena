@@ -49,3 +49,38 @@ test('shared core delegates game rules, normalizes raw frames and retains timing
  const result=Core.resolveVisit(['S20',null,null],[true,false,false],false,h=>h.every(Boolean)?{darts:3,score:20}:null);
  a.deepEqual(result.hits,['S20','MISS','MISS']);a.deepEqual(result.assumed,[2,3]);
 });
+
+const LockTracker=require('../seer-tracking-v2');
+test('live 170 log seq 196–208: three-camera S19 remains locked during removal',()=>{
+ const v=Core.createTracker(LockTracker),legacy=new LockTracker();
+ const f=(id,tuples)=>({throwId:String(id),calibrationId:'c',calibrationError:false,observations:tuples.map(([Cam,darts,dx,dy,score])=>({Cam,darts,dx,dy,score,base_score:score,multiplier:1}))});
+ // Exact nonempty camera coordinates and scores from the reported visit.
+ const frames=[
+ [196,[[0,1,538,364,19],[1,1,692,405,19],[2,1,678,502,19],[3,1,585,477,3]]],
+ [198,[[0,1,538,364,19],[0,2,728,524,20],[0,3,714,548,1],[1,1,692,405,19],[1,2,406,506,1],[2,1,542,349,1],[2,2,678,501,19],[3,1,840,388,1],[3,2,585,478,3]]],
+ [199,[[0,1,538,364,19],[0,2,443,290,3],[0,3,730,524,20],[0,4,712,552,1],[1,1,692,406,19],[1,2,808,341,3],[1,3,406,506,1],[2,1,678,501,19],[2,2,542,349,1],[2,3,814,604,3],[3,1,840,388,1],[3,2,426,560,3],[3,3,585,478,3]]],
+ [200,[[0,1,442,291,3],[0,2,538,364,19],[0,3,728,524,20],[0,4,713,550,1],[1,1,692,406,19],[1,2,808,341,3],[1,3,406,506,1],[2,1,678,501,19],[2,2,542,349,1],[2,3,814,604,3],[3,1,840,388,1],[3,2,426,560,3],[3,3,585,478,3]]],
+ [201,[[0,1,443,291,3],[0,2,538,364,19],[0,3,708,559,1],[0,4,729,524,20],[1,1,692,405,19],[1,2,406,505,1],[2,1,542,349,1],[2,2,678,501,19],[3,1,840,388,1],[3,2,584,478,3],[3,3,426,560,3]]],
+ [202,[[0,1,538,363,3],[0,2,728,524,20],[0,3,712,554,1],[1,1,692,405,19],[1,2,406,505,1],[2,1,542,349,1],[2,2,678,502,19],[3,1,840,388,1],[3,2,584,478,3]]],
+ [203,[[0,1,754,391,9],[0,2,729,524,20],[0,3,708,558,1],[1,1,692,404,19],[1,2,406,506,1],[3,1,840,388,1],[3,2,586,473,3]]],
+ [204,[[0,1,795,452,12],[1,1,408,508,1],[2,1,470,346,20],[2,2,540,347,1]]]
+ ];
+ const hits=t=>[1,2,3].map(n=>Core.select(t.darts.get(n),V));
+ for(const [id,data] of frames){v.receive(f(id,data));legacy.receive(f(id,data));a.equal(hits(v)[0],'S19')}
+ for(const id of [205,207]){const e=f(id,[0,1,2,3].map(Cam=>[Cam,1,0,0,0]));v.receive(e);legacy.receive(e)}
+ a.deepEqual(hits(legacy),[null,'S1','S3']);
+ a.deepEqual(hits(v),['S19','S1','S3']);a.equal(v.darts.get(1).lockedHit,'S19');
+ a.equal(Core.hasEmptyEvidence(v),true);
+ a.equal(S.removedVisit(170,hits(v),[true,true,true]).p.score,23);
+ a.equal(v.correct(1,'S3'),true);a.equal(hits(v)[0],'S3');
+ v.remove(100);a.equal(v.darts.size,0);
+});
+test('two-camera proposal is not locked; three fresh matched views can lock, even after disagreement',()=>{
+ const v=Core.createTracker(LockTracker);
+ const f=(id,values)=>({throwId:id,calibrationId:'c',calibrationError:false,observations:values.map(([Cam,score])=>({Cam,darts:1,dx:100+Cam*20,dy:200,score,base_score:score,multiplier:1}))});
+ v.receive(f('a',[[0,19],[1,19],[2,3],[3,3]]));a.equal(Core.select(v.darts.get(1),V),null);
+ v.receive(f('b',[[0,19],[1,19],[2,19],[3,3]]));a.equal(Core.select(v.darts.get(1),V),'S19');
+ v.receive(f('c',[[0,3],[1,3],[2,3],[3,3]]));a.equal(Core.select(v.darts.get(1),V),'S19');
+ v.receive({...f('d',[[0,19],[1,19],[2,19]]),calibrationError:true});a.equal(Core.select(v.darts.get(1),V),null);
+ const two=Core.createTracker(LockTracker);two.receive(f('a',[[0,19],[1,19]]));a.equal(two.darts.get(1).lockedHit,undefined);a.equal(Core.select(two.darts.get(1),V),'S19');
+});
