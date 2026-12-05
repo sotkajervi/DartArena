@@ -20,6 +20,22 @@
    }
    return {score,kind:'score',darts:3,options:{}};
  }
+ // Pure, provisional display; never commit from this calculation.
+ function previewVisit(rest,hits,tracked){
+   const total=hits.reduce((n,h)=>n+(points(h)??0),0);
+   const last=hits.findLastIndex(h=>points(h)!==null);
+   if(tracked.some((v,i)=>v&&points(hits[i])===null)||hits.some((h,i)=>i<last&&points(h)===null))return {total,rest:null,kind:'unknown'};
+   let remaining=rest;
+   for(let i=0;i<hits.length;i++){
+     const h=hits[i],v=points(h);if(v===null)break;
+     remaining-=v;
+     if(remaining<=1){
+       if(hits.slice(i+1).some(Boolean))return {total,rest:null,kind:'unknown'};
+       return remaining===0&&h[0]==='D'?{total,rest:0,kind:'checkout'}:{total,rest,kind:'bust'};
+     }
+   }
+   return {total,rest:remaining,kind:'score'};
+ }
  function removedVisit(rest,hits,tracked,missOnly=false){return Core.resolveVisit(hits,tracked,missOnly,h=>proposal(rest,h))}
  function mount({setup,panel,format,context,current,manual,engine,submit,correct}){
    const $=id=>document.getElementById(id),toggle=$('seer501Toggle'),hint=$('seer501SetupHint');
@@ -28,7 +44,7 @@
    // Match-scoped preference is separate from score/undo snapshots and never contains Board ID.
    const modeKey='dartarena-seer-local-501-mode-v1';
    const restoredMatch=current()?.id||null;
-   let selectedMode=null,modeMatch=null,startupMatch=null,startupAllowed=false,preparing=false,preflightEmptyAt=null,firstStartPending=false,setupChoice=false;
+   let selectedMode=null,modeMatch=null,startupMatch=null,startupAllowed=false,preparing=false,preflightEmptyAt=null,firstStartPending=false,setupChoice=false,picker=null;
    function rememberMode(mode){
      const s=current();if(!account||!supportsMatch(s))return;
      selectedMode=mode;modeMatch=s.id;
@@ -50,6 +66,43 @@
      }
    }
    Core.buildCompactPanel(panel,tr);
+   const pickerDialog=$('saPicker');
+   function closePicker(){picker=null;if(pickerDialog.open)pickerDialog.close()}
+   const liveEditable=()=>enabled&&online&&!editing&&!committing&&['capture','resolve'].includes(phase)&&!!bound&&context()===bound;
+   function openPicker(i){
+     if(!liveEditable())return;
+     picker={index:i,state:bound};clearPending();
+     $('saPickerTitle').textContent=tr('Korriger pil ','Correct dart ')+(i+1);
+     const hit=hits()[i];
+     for(const b of pickerDialog.querySelectorAll('[data-hit]'))b.setAttribute('aria-pressed',String(b.dataset.hit===hit));
+     if(!pickerDialog.open)pickerDialog.showModal();
+     sync();
+   }
+   for(let i=0;i<3;i++)$('saTile'+i).onclick=()=>openPicker(i);
+   $('saPickerClose').onclick=()=>{closePicker();sync()};
+   pickerDialog.addEventListener('cancel',e=>{e.preventDefault();closePicker();sync()});
+   pickerDialog.addEventListener('close',()=>{if(!pickerDialog.open&&picker){picker=null;sync()}});
+   pickerDialog.addEventListener('click',e=>{
+     const b=e.target.closest('[data-hit]');if(!b||!picker)return;
+     if(!liveEditable()||picker.state!==bound){closePicker();sync();return}
+     const i=picker.index,h=b.dataset.hit;if(points(h)===null)return;
+     overrides[i]=h;clearPending();closePicker();sync();
+   });
+   function renderLive(c){
+     const active=liveEditable()&&!!c;
+     $('saLiveDarts').hidden=!active;
+     for(let i=0;i<2;i++){
+       const el=$('saRest'+i);if(el){el.hidden=!active||c.turn!==i;if(el.hidden)el.textContent=''}
+     }
+     if(!active)return;
+     const h=hits(),t=tracked(),view=previewVisit(c.scores[c.turn],h,t);
+     for(let i=0;i<3;i++){
+       const b=$('saTile'+i),label=h[i]==='MISS'?tr('BOM','MISS'):h[i]==='D25'?'BULL':h[i]==='S25'?'25':h[i]|| (t[i]?'?':'–');
+       $('saTileHit'+i).textContent=label;b.dataset.uncertain=String(t[i]&&!h[i]);b.dataset.corrected=String(overrides[i]!==null);b.setAttribute('aria-label',tr('Korriger pil ','Correct dart ')+(i+1)+': '+label);
+     }
+     $('saLiveTotal').textContent=view.total+' '+tr('POENG','POINTS')+(view.kind==='unknown'?' ?':'');
+     const el=$('saRest'+c.turn);if(el){el.dataset.kind=view.kind;el.textContent='Rest: '+(view.rest===null?'–':view.rest)+(view.kind==='bust'?' · BUST':view.kind==='checkout'?' · '+tr('UT','OUT'):'');}
+   }
    const alias=aliases.alias;
    const raw=()=>tracker?[1,2,3].map(n=>tracker.darts.has(n)?select(tracker.darts.get(n),SeerVisit):null):[null,null,null];
    const hits=()=>raw().map((h,i)=>overrides[i]===null?h:overrides[i]||null);
@@ -64,7 +117,7 @@
      const c=context();if(!enabled||!online||editing||phase!=='capture'||!c||c!==bound)return;
      clearEmpty();clearPending();removedBy=source;phase='resolve';tracker.confirm();
      log('visit_end_detected',{reason:source,proposal:raw(),tracked:tracked(),missOnlyEvidence:missOnly()});
-     if(!removedVisit(c.scores[c.turn],hits(),tracked(),missOnly()))$('saDetails').open=true;
+     // Unresolved darts remain directly editable in the visible tiles.
      sync();
    }
    const removalWatch=Core.createRemovalWatch({
@@ -72,8 +125,8 @@
      identity:()=>bound,finish:()=>finishRemoval('empty_board')
    });
    function watchRemoval(){removalWatch.sync()}
-   function guard(reason,reset=true){startupWatch.cancel();startupAllowed=false;clearPending();clearEmpty();boardOccupied=false;sawMiss=false;sawOther=false;removedBy=null;bound=null;overrides=[null,null,null];phase='guard';notice=reason||'';if(reset&&tracker)tracker.remove()}
-   function waitRemoval(reason){clearPending();clearEmpty();bound=null;phase='removal';notice=reason||'';tracker?.confirm()}
+   function guard(reason,reset=true){closePicker();startupWatch.cancel();startupAllowed=false;clearPending();clearEmpty();boardOccupied=false;sawMiss=false;sawOther=false;removedBy=null;bound=null;overrides=[null,null,null];phase='guard';notice=reason||'';if(reset&&tracker)tracker.remove()}
+   function waitRemoval(reason){closePicker();clearPending();clearEmpty();bound=null;phase='removal';notice=reason||'';tracker?.confirm()}
    function release(){
      if(!tracker||phase!=='removal'||!Core.hasEmptyEvidence(tracker))return;
      log('darts_removed');guard('',true);
@@ -101,18 +154,18 @@
    toggle.addEventListener('change',()=>{if(!current()&&!toggle.disabled)setupChoice=toggle.checked;prepareSelected()});
    function resetSetup(){if(current())return;setupChoice=account?.defaultEnabled===true;refreshSetup();prepareSelected()}
    function stop(reason='manual_disconnect'){
-     epoch++;startupWatch.cancel();startupAllowed=false;preparing=false;preflightEmptyAt=null;firstStartPending=false;clearPending();clearEmpty();boardOccupied=false;sawMiss=false;sawOther=false;removedBy=null;if(timer!==null){clearInterval(timer);timer=null}
+     epoch++;closePicker();startupWatch.cancel();startupAllowed=false;preparing=false;preflightEmptyAt=null;firstStartPending=false;clearPending();clearEmpty();boardOccupied=false;sawMiss=false;sawOther=false;removedBy=null;if(timer!==null){clearInterval(timer);timer=null}
      if(socket){log(reason);const s=socket;socket=null;Core.closeSocket(s)}
      enabled=false;online=false;phase='off';bound=null;tracker=null;editing=false;overrides=[null,null,null];notice='';manual(true);sync();
    }
    const cleanScore=input=>Core.cleanScore(input,alias);
    function schedule(){
-     const c=context(),h=hits(),result=c&&phase==='resolve'&&c===bound&&!editing?removedVisit(c.scores[c.turn],h,tracked(),missOnly()):null;
+     const c=context(),h=hits(),result=c&&phase==='resolve'&&c===bound&&!editing&&!picker?removedVisit(c.scores[c.turn],h,tracked(),missOnly()):null;
      if(!online||!enabled||!result||committing){clearPending();return}
      const {p,hits:used,assumed}=result,key=h.join('|')+'|'+p.kind+'|'+p.score;
      if(pending?.key===key&&pending.state===c)return;
      clearPending();pending={key,state:c,timer:setTimeout(()=>{
-       pending=null;if(!enabled||!online||editing||phase!=='resolve'||context()!==c||bound!==c||hits().join('|')!==h.join('|')||(removedBy==='empty_board'&&!Core.hasEmptyEvidence(tracker)))return;
+       pending=null;if(!enabled||!online||editing||picker||phase!=='resolve'||context()!==c||bound!==c||hits().join('|')!==h.join('|')||(removedBy==='empty_board'&&!Core.hasEmptyEvidence(tracker)))return;
        const before=raw(),source=removedBy,onlyMiss=missOnly();
        committing=true;waitRemoval('');
        try{
@@ -136,7 +189,7 @@
    });
    function sync(){
      const s=current(),c=context();
-     if(preparing&&!s){panel.hidden=true;setupHint();if(online&&lastPing&&Date.now()-lastPing>Core.timing.heartbeatTimeoutMs){stop('heartbeat_timeout');notice=tr('SEER svarer ikke.','SEER not responding.');setupHint()}return}
+     if(preparing&&!s){closePicker();renderLive(null);panel.hidden=true;setupHint();if(online&&lastPing&&Date.now()-lastPing>Core.timing.heartbeatTimeoutMs){stop('heartbeat_timeout');notice=tr('SEER svarer ikke.','SEER not responding.');setupHint()}return}
      if(preparing&&s&&(!toggle.checked||!supportsMatch(s))){stop('setup_cancelled');return}
      if(s&&modeMatch!==s.id){
        selectedMode=account?readMode(s):null;modeMatch=s.id;
@@ -144,7 +197,7 @@
      }
      const remembered=selectedMode==='seer'||selectedMode==='manual';
      panel.hidden=!account||!supportsMatch(s)||(!enabled&&!toggle.checked&&!records.length&&!remembered&&!(restoredMatch===s.id&&selectedMode===null&&account.board));
-     if(panel.hidden){if(enabled&&!s)stop();return}
+     if(panel.hidden){closePicker();renderLive(null);if(enabled&&!s)stop();return}
      if(enabled){
        if(!committing&&['capture','resolve'].includes(phase)&&c!==bound){waitRemoval(tr('Turen er endret. Venter på tom skive.','Turn changed. Waiting for empty board.'));release()}
        if(phase==='guard'&&online&&c&&tracker){
@@ -160,6 +213,9 @@
      $('saConnection').textContent=online?'● '+tr('Tilkoblet','Connected'):enabled?tr('Kobler til …','Connecting …'):tr('Manuell','Manual');
      $('saConnection').style.color=online?'#00eaf4':'';
      $('saStatus').textContent=notice||(!enabled?tr('Manuell scoring aktiv.','Manual scoring active.'):!online?tr('Venter på SEER.','Waiting for SEER.'):!c?tr('Venter på spillerens tur.','Waiting for human turn.'):phase==='guard'?tr('Venter på stabil tom skive.','Waiting for stable empty board.'):phase==='removal'?tr('Venter på tom skive.','Waiting for empty board.'):phase==='resolve'?tr('Pilene er tatt ut – retter eller registrerer runden.','Darts removed – resolving or recording visit.'):boardOccupied?tr('Ta ut pilene for å registrere runden.','Remove darts to register the visit.'):tr('Klar for kast.','Ready for throws.'));
+     if(picker&&(!liveEditable()||picker.state!==bound))closePicker();
+     renderLive(c);
+     $('saDarts').hidden=!editing;
      const display=editing?overrides:['capture','resolve'].includes(phase)?hits():last?.hits||[null,null,null];
      for(let i=0;i<3;i++){const el=$('saDart'+i);const v=display[i]||'';if(el.value!==v)el.value=v;el.disabled=editing?i>=last.hits.length:!(online&&['capture','resolve'].includes(phase)&&c===bound)}
      const p=c&&['capture','resolve'].includes(phase)?proposal(c.scores[c.turn],hits()):null;
@@ -174,7 +230,7 @@
      if(initialStart)$('saStatus').textContent=tr('Sørg for at skiven er tom før du starter.','Make sure the board is empty before starting.');
      const old=last&&s?.id===last.match?s.visits[last.index]:null;
      const editable=old?.seerHits&&s.status==='playing'&&engine.editableIndices(s,old.player).includes(last.index);
-     $('saEdit').hidden=!editable||editing||phase==='resolve'||phase==='capture'&&(hits().some(Boolean)||boardOccupied);
+     $('saEdit').hidden=!editable||editing||!!picker||phase==='resolve'||phase==='capture'&&(hits().some(Boolean)||boardOccupied);
      $('saSaveEdit').hidden=!editing;$('saCancelEdit').hidden=!editing;
      $('saZero').hidden=!canZero();
      $('saEnd').hidden=!(enabled&&online&&phase==='capture'&&c===bound&&!editing);
@@ -261,7 +317,7 @@
    };
    $('saManual').onclick=()=>{rememberMode('manual');stop()};
    $('saResume').onclick=()=>connect();
-   $('saEdit').onclick=()=>{if(!last)return;$('saDetails').open=true;editing=true;clearPending();overrides=[...last.hits,...Array(3-last.hits.length).fill(null)];sync()};
+   $('saEdit').onclick=()=>{if(!last||picker)return;$('saDetails').open=true;editing=true;clearPending();overrides=[...last.hits,...Array(3-last.hits.length).fill(null)];sync()};
    $('saCancelEdit').onclick=()=>{editing=false;overrides=[null,null,null];sync()};
    $('saSaveEdit').onclick=()=>{if(!editing||!last)return;const s=current(),h=overrides.slice(0,last.hits.length),p=proposal(last.rest,[...h,...Array(3-h.length).fill(null)]);if(!p)return;try{if(correct(s,last.index,p,h)){log('visit_corrected',{index:last.index,confirmation:{hits:h,total:p.score}});last.hits=h;editing=false;overrides=[null,null,null];sync()}}catch(e){notice=e.message;sync()}};
    $('saLog').onclick=()=>{const blob=new Blob([JSON.stringify({format:'dartarena-seer-v1',algorithm:'tracking-v2.4-late-camera-consensus',gameFormat:current()?.format,events:records},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='dartarena-seer-'+(current()?.format||501)+'-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
@@ -291,5 +347,5 @@
    }).catch(()=>{});
    return {sync,prepareSelected,resetSetup,active:()=>enabled,startSelected:()=>{if(toggle.checked){rememberMode('seer');if(!enabled)connect();else sync()}else{if(preparing)stop('setup_cancelled');rememberMode('unused');sync()}},stop};
  }
- return Object.freeze({supportsFormat,supportsMatch,proposal,removedVisit,missEvidence,select,mount});
+ return Object.freeze({supportsFormat,supportsMatch,proposal,previewVisit,removedVisit,missEvidence,select,mount});
 });

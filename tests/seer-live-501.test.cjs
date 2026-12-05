@@ -119,3 +119,12 @@ test('two-camera proposal is not locked; three fresh matched views can lock, eve
  meta={seer_board_id:'test-board',seer_default_enabled:'true'};a.equal((await api.load()).defaultEnabled,false);
  allowed=false;a.equal(await api.load(),null);await a.rejects(api.save(user,'test-board',true));
  });
+
+ test('live remaining is provisional, respects gaps, uncertainty, bust and double checkout',()=>{
+ a.deepEqual(S.previewVisit(501,['T20',null,null],[true,false,false]),{total:60,rest:441,kind:'score'});
+ a.deepEqual(S.previewVisit(501,['T20','S19','S20'],[true,true,true]),{total:99,rest:402,kind:'score'});
+ a.deepEqual(S.previewVisit(501,['T20',null,'S20'],[true,true,true]),{total:80,rest:null,kind:'unknown'});
+ a.deepEqual(S.previewVisit(170,['T20','T20','T20'],[true,true,true]),{total:180,rest:170,kind:'bust'});
+ a.deepEqual(S.previewVisit(50,['D25',null,null],[true,false,false]),{total:50,rest:0,kind:'checkout'});
+ a.deepEqual(S.previewVisit(20,['S20',null,null],[true,false,false]),{total:20,rest:20,kind:'bust'});
+ });
