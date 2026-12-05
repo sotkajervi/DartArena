@@ -188,6 +188,17 @@ test('owner 501 connects with stored ID, auto scores once, removes automatically
   await p.evaluate(()=>window.empty());await p.waitForFunction(()=>JSON.parse(localStorage.getItem('dartarena-local-h2h-state-v1')).status==='finished');
   const finished170=await p.evaluate(()=>JSON.parse(localStorage.getItem('dartarena-local-h2h-state-v1')));
   a.equal(finished170.format,170);a.equal(finished170.visits.at(-1).checkout,true);a.equal(finished170.visits.at(-1).darts,3);
+  // Entry card is hidden after the match, but the independent header
+  // button exports the same diagnostic data, including the final visit.
+  a.equal(await p.locator('#localEntryCard').isVisible(),false);
+  a.equal(await p.locator('#saMatchLog').isVisible(),true);
+  const [download]=await Promise.all([p.waitForEvent('download'),p.locator('#saMatchLog').click()]);
+  a.match(download.suggestedFilename(),/^dartarena-seer-170-.*\.json$/);
+  const exported=JSON.parse(fs.readFileSync(await download.path(),'utf8'));
+  a.equal(exported.gameFormat,170);
+  a.equal(exported.format,'dartarena-seer-v1');
+  a.equal(exported.events.filter(e=>e.event==='visit_confirmed').at(-1).confirmation.kind,'checkout');
+  a.equal(JSON.stringify(exported).includes('test-board'),false);
   // New formats: account default preconnect, first dart previews, modal
   // correction and physical removal through the same game adapter.
   for(const format of [301,1001]){
