@@ -1,10 +1,10 @@
-// Experimental automatic 501/170 bridge. Reuses the current tracker and X01 engine.
+// Automatic local X01 bridge. Reuses the shared tracker and existing X01 engine.
 (function(root,factory){
  const api=factory(typeof module==='object'&&module.exports?require('./seer-core.js'):root.DartArenaSeerCore);if(typeof module==='object'&&module.exports)module.exports=api;else root.DartArenaSeerLive501=api;
 })(typeof window==='object'?window:null,function(Core){
  'use strict';
  const {points,missEvidence,select}=Core;
- const supportsFormat=format=>[501,170].includes(Number(format));
+ const supportsFormat=format=>[170,301,501,1001].includes(Number(format));
  const supportsMatch=s=>!!s&&supportsFormat(s.format)&&!s.doubleIn;
  function proposal(rest,hits){
    if(!Number.isInteger(rest)||rest<2||!Array.isArray(hits)||hits.length!==3)return null;

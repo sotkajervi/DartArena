@@ -27,7 +27,7 @@
      const $=id=>section.querySelector('#'+id),field=$('seerAccountBoard'),preferred=$('seerAccountDefault');
      field.value=a.board;preferred.checked=a.defaultEnabled;
      $('seerAccountDefaultLabel').textContent=tr('SEER som standard','SEER by default');
-     $('seerAccountDefaultHint').textContent=tr('Velg SEER automatisk i nye støttede kamper (501 og 170). Du kan fortsatt velge manuell scoring i kampoppsettet.','Automatically select SEER for new supported matches (501 and 170). You can still choose manual scoring in setup.');
+     $('seerAccountDefaultHint').textContent=tr('Velg SEER automatisk i nye støttede kamper (170, 301, 501 og 1001). Du kan fortsatt velge manuell scoring i kampoppsettet.','Automatically select SEER for new supported matches (170, 301, 501 and 1001). You can still choose manual scoring in setup.');
      const refreshDefault=()=>{preferred.disabled=!valid(field.value.trim());if(preferred.disabled)preferred.checked=false};
      field.addEventListener('input',refreshDefault);refreshDefault();
      $('seerAccountHint').textContent=tr('Privat kontoinnstilling. Brukes automatisk i støttede spill. Tøm feltet for å fjerne ID.','Private account setting. Used automatically in supported games. Clear to remove.');
