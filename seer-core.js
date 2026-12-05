@@ -4,7 +4,7 @@
  const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;else root.DartArenaSeerCore=api;
 })(typeof window==='object'?window:null,function(){
  'use strict';
- const timing=Object.freeze({removalQuietMs:500,commitQuietMs:100,emptyFrames:2,heartbeatTimeoutMs:35000,pollMs:150});
+ const timing=Object.freeze({removalQuietMs:500,commitQuietMs:100,emptyFrames:2,startupQuietMs:1000,heartbeatTimeoutMs:35000,pollMs:150});
  const points=hit=>hit==='MISS'?0:/^[SDT](?:[1-9]|1[0-9]|20|25)$/.test(hit||'')&&hit!=='T25'?Number(hit.slice(1))*({S:1,D:2,T:3}[hit[0]]):null;
  // Count distinct cameras, never detections or camera slot numbers.
  function missEvidence(score){
@@ -54,6 +54,8 @@
  function aliaser(){const ids=new Map();const alias=v=>{if(!ids.has(v))ids.set(v,'id-'+(ids.size+1));return ids.get(v)};return {alias,clear:()=>ids.clear()}}
  function hasBoardDart(tracker){return !!tracker&&[...tracker.darts.values()].some(d=>[...d.anchors.values()].some(o=>points(o.hit)!==null))}
  function hasEmptyEvidence(tracker){return !!tracker&&tracker.emptyStreak>=timing.emptyFrames}
+ // Only a newly created match may use the single-empty-frame startup path.
+ function tryStartupRearm(tracker,allowed,at=Date.now()){return !!allowed&&!!tracker&&tracker.startupRearm(at,timing.startupQuietMs)}
  function createRemovalWatch({eligible,identity,finish}){
    let timer=null;
    function cancel(){if(timer!==null){clearTimeout(timer);timer=null}}
@@ -68,7 +70,7 @@
  let loading=null;
    async function loadDependencies(){
      if(!loading)loading=(async()=>{
-       for(const [needed,url] of [[()=>typeof SeerVisit!=='undefined','./seer-visit.js?v=20261204-three-darts1'],[()=>typeof SeerTrackingV2!=='undefined','./seer-tracking-v2.js?v=20261204-v22a'],[()=>typeof window.io==='function','https://cdn.jsdelivr.net/npm/socket.io-client@4.8.1/dist/socket.io.min.js']]){
+       for(const [needed,url] of [[()=>typeof SeerVisit!=='undefined','./seer-visit.js?v=20261204-three-darts1'],[()=>typeof SeerTrackingV2!=='undefined','./seer-tracking-v2.js?v=20261205-startup1'],[()=>typeof window.io==='function','https://cdn.jsdelivr.net/npm/socket.io-client@4.8.1/dist/socket.io.min.js']]){
          if(needed())continue;
          await new Promise((resolve,reject)=>{const s=document.createElement('script');s.src=url;s.onload=resolve;s.onerror=()=>{s.remove();reject(Error('SEER load'))};document.body.append(s)})
        }
@@ -89,5 +91,5 @@
 
    return $;
  }
- return Object.freeze({timing,points,missEvidence,select,resolveVisit,cleanScore,aliaser,hasBoardDart,hasEmptyEvidence,createRemovalWatch,loadDependencies,createSocket,closeSocket,join,buildCompactPanel});
+ return Object.freeze({timing,points,missEvidence,select,resolveVisit,cleanScore,aliaser,hasBoardDart,hasEmptyEvidence,tryStartupRearm,createRemovalWatch,loadDependencies,createSocket,closeSocket,join,buildCompactPanel});
 });

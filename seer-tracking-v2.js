@@ -1,7 +1,7 @@
 // Experimental owner-only tracking. Camera coordinates are comparable only within the same camera.
 const SeerTrackingBase = typeof module !== 'undefined' && module.exports ? require('./seer-visit.js') : SeerVisit;
 class SeerTrackingV2 {
-  constructor() { this.seen = new Set(); this.darts = new Map(); this.calibrationId = null; this.closed = false; this.awaitEmpty = false; this.lastEmpty = false; this.emptyStreak = 0; this.rearmAfter = 0; this.manualAfter = 0; }
+  constructor() { this.seen = new Set(); this.darts = new Map(); this.calibrationId = null; this.closed = false; this.awaitEmpty = false; this.lastEmpty = false; this.emptyStreak = 0; this.rearmAfter = 0; this.manualAfter = 0; this.startupEmptyAt = null; }
   // SEER uses -1 for a detected off-board dart, and 50 x 1 for inner bull.
   // Preserve V1 and all existing match engines: normalize only inside this tracker.
   static hit(o) {
@@ -32,6 +32,15 @@ class SeerTrackingV2 {
   ready(at=Date.now()) { return this.emptyStreak>=2 && at>=this.rearmAfter; }
   remove(at=Date.now()) { this.darts.clear(); this.closed=false; this.awaitEmpty=true; this.rearmAfter=at+1000; this.manualAfter=at+3000; }
   canManualRearm(at=Date.now()) { return this.awaitEmpty && !this.ready(at) && at>=this.manualAfter && !this.darts.size; }
+  // Startup only: one complete four-camera empty snapshot, no other frames
+  // in this connection, and a quiet interval after that snapshot.
+  startupRearm(at=Date.now(),quietMs=1000) {
+    if(!this.awaitEmpty||this.closed||this.darts.size||this.seen.size!==1||
+       !this.lastEmpty||this.emptyStreak!==1||this.startupEmptyAt===null||
+       at<this.rearmAfter||at<this.startupEmptyAt+quietMs)return false;
+    this.awaitEmpty=false;
+    return true;
+  }
   manualRearm(at=Date.now()) {
     if(!this.canManualRearm(at)) return false;
     this.awaitEmpty=false;
@@ -53,6 +62,7 @@ class SeerTrackingV2 {
     const wasReady=this.ready(at);
     this.lastEmpty = score.calibrationError!==true && new Set(score.observations.filter(o=>o.dx===0&&o.dy===0&&o.score===0).map(o=>o.Cam)).size===4 && !score.observations.some(o=>o.dx||o.dy);
     this.emptyStreak=this.lastEmpty?Math.min(2,this.emptyStreak+1):0;
+    this.startupEmptyAt=this.seen.size===1&&this.lastEmpty&&score.observations.every(o=>Number.isInteger(o.Cam)&&o.Cam>=0&&o.Cam<=3&&o.dx===0&&o.dy===0&&o.score===0)?at:null;
     if(this.awaitEmpty) {
       // Nonempty frames during the guard invalidate the empty streak and restart the quiet interval.
       if(!this.lastEmpty && !wasReady) { this.rearmAfter=Math.max(this.rearmAfter,at+1000); this.manualAfter=Math.max(this.manualAfter,at+3000); return false; }
