@@ -4,7 +4,7 @@
  const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;else root.DartArenaSeerCore=api;
 })(typeof window==='object'?window:null,function(){
  'use strict';
- const timing=Object.freeze({removalQuietMs:500,commitQuietMs:100,emptyFrames:2,startupQuietMs:1000,heartbeatTimeoutMs:35000,pollMs:150});
+ const timing=Object.freeze({removalQuietMs:500,commitQuietMs:100,emptyFrames:2,startupQuietMs:500,heartbeatTimeoutMs:35000,pollMs:150});
  const points=hit=>hit==='MISS'?0:/^[SDT](?:[1-9]|1[0-9]|20|25)$/.test(hit||'')&&hit!=='T25'?Number(hit.slice(1))*({S:1,D:2,T:3}[hit[0]]):null;
  // Count distinct cameras, never detections or camera slot numbers.
  function missEvidence(score){
@@ -60,6 +60,26 @@
  function hasEmptyEvidence(tracker){return !!tracker&&tracker.emptyStreak>=timing.emptyFrames}
  // Only a newly created match may use the single-empty-frame startup path.
  function tryStartupRearm(tracker,allowed,at=Date.now()){return !!allowed&&!!tracker&&tracker.startupRearm(at,timing.startupQuietMs)}
+ // Independent deadline for the verified initial empty snapshot.
+ // No timer starts without actual, complete camera evidence.
+ function createStartupWatch({tracker,eligible,finish,report}){
+   let timer=null;
+   function cancel(){if(timer!==null){clearTimeout(timer);timer=null}}
+   function sync(){
+     cancel();
+     const t=tracker();
+     if(!eligible()||!t||!t.awaitEmpty||t.closed||t.startupEmptyAt===null||!t.lastEmpty||t.seen.size!==1||t.emptyStreak!==1)return;
+     const attempt=()=>{
+       timer=null;
+       if(tracker()!==t||!eligible())return;
+       if(tryStartupRearm(t,true)){finish();return}
+       report?.({seen:t.seen.size,emptyStreak:t.emptyStreak,awaitEmpty:t.awaitEmpty,closed:t.closed});
+     };
+     const delay=Math.max(t.rearmAfter,t.startupEmptyAt+timing.startupQuietMs)-Date.now();
+     if(delay<=0)attempt();else timer=setTimeout(attempt,delay+5);
+   }
+   return Object.freeze({sync,cancel});
+ }
  function createRemovalWatch({eligible,identity,finish}){
    let timer=null;
    function cancel(){if(timer!==null){clearTimeout(timer);timer=null}}
@@ -95,5 +115,5 @@
 
    return $;
  }
- return Object.freeze({timing,points,missEvidence,createTracker,select,resolveVisit,cleanScore,aliaser,hasBoardDart,hasEmptyEvidence,tryStartupRearm,createRemovalWatch,loadDependencies,createSocket,closeSocket,join,buildCompactPanel});
+ return Object.freeze({timing,points,missEvidence,createTracker,select,resolveVisit,cleanScore,aliaser,hasBoardDart,hasEmptyEvidence,tryStartupRearm,createStartupWatch,createRemovalWatch,loadDependencies,createSocket,closeSocket,join,buildCompactPanel});
 });

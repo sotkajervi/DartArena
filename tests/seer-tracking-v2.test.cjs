@@ -105,3 +105,27 @@ test('fresh startup accepts one complete empty frame after quiet, never silence,
  const partial=new V2();partial.remove(0);partial.receive(frame('partial',empty().slice(0,3)),{at:200});assert.equal(partial.startupRearm(5000),false);
  const interrupted=new V2();interrupted.remove(0);interrupted.receive(frame('e',empty()),{at:100});interrupted.receive(frame('ghost',across(1,100,100,20)),{at:500});assert.equal(interrupted.startupRearm(5000),false);
 });
+
+test('late full startup snapshot from physical 170 log can arm after 500ms without another score',()=>{
+ const Core=require('../seer-core'),v=Core.createTracker(V2),start=Date.parse('2026-12-05T10:04:45.899Z'),at=Date.parse('2026-12-05T10:04:59.797Z');
+ v.remove(start);assert.equal(Core.tryStartupRearm(v,true,at-1),false);
+ const obs=[0,1,2,3].flatMap(Cam=>[1,2,3].map(darts=>hit(Cam,darts,0,0,0)));
+ v.receive(frame('id-1',obs),{at});
+ assert.equal(v.startupEmptyAt,at);
+ assert.equal(Core.tryStartupRearm(v,false,at+500),false);
+ assert.equal(Core.tryStartupRearm(v,true,at+499),false);
+ assert.equal(Core.tryStartupRearm(v,true,at+500),true);
+ assert.equal(v.awaitEmpty,false);
+ v.receive(frame('next',across(1,100,100,19)),{at:at+1000});assert.equal(v.total,19);
+});
+test('dedicated startup deadline requires verified evidence and cancels on nonempty or changed tracker',async()=>{
+ const Core=require('../seer-core');let v=Core.createTracker(V2),armed=0,allowed=true;
+ const w=Core.createStartupWatch({tracker:()=>v,eligible:()=>allowed,finish:()=>armed++});
+ const pause=ms=>new Promise(r=>setTimeout(r,ms));
+ v.remove(Date.now()-2000);w.sync();await pause(50);assert.equal(armed,0);
+ v.receive(frame('e',empty()));w.sync();await pause(100);
+ v.receive(frame('ghost',across(1,100,100,19)));w.sync();await pause(550);assert.equal(armed,0);
+ v=Core.createTracker(V2);v.remove(Date.now()-2000);v.receive(frame('e2',empty()));w.sync();
+ await pause(650);assert.equal(armed,1);assert.equal(v.awaitEmpty,false);
+ w.cancel();
+});
