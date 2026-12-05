@@ -28,7 +28,7 @@
    // Match-scoped preference is separate from score/undo snapshots and never contains Board ID.
    const modeKey='dartarena-seer-local-501-mode-v1';
    const restoredMatch=current()?.id||null;
-   let selectedMode=null,modeMatch=null,startupMatch=null,startupAllowed=false,preparing=false,preflightEmptyAt=null;
+   let selectedMode=null,modeMatch=null,startupMatch=null,startupAllowed=false,preparing=false,preflightEmptyAt=null,firstStartPending=false;
    function rememberMode(mode){
      const s=current();if(!account||!supportsMatch(s))return;
      selectedMode=mode;modeMatch=s.id;
@@ -100,7 +100,7 @@
    format.addEventListener('change',()=>{refreshSetup();prepareSelected()});
    toggle.addEventListener('change',prepareSelected);
    function stop(reason='manual_disconnect'){
-     epoch++;startupWatch.cancel();startupAllowed=false;preparing=false;preflightEmptyAt=null;clearPending();clearEmpty();boardOccupied=false;sawMiss=false;sawOther=false;removedBy=null;if(timer!==null){clearInterval(timer);timer=null}
+     epoch++;startupWatch.cancel();startupAllowed=false;preparing=false;preflightEmptyAt=null;firstStartPending=false;clearPending();clearEmpty();boardOccupied=false;sawMiss=false;sawOther=false;removedBy=null;if(timer!==null){clearInterval(timer);timer=null}
      if(socket){log(reason);const s=socket;socket=null;Core.closeSocket(s)}
      enabled=false;online=false;phase='off';bound=null;tracker=null;editing=false;overrides=[null,null,null];notice='';manual(true);sync();
    }
@@ -151,7 +151,7 @@
            preparing=false;preflightEmptyAt=null;tracker.closed=false;tracker.awaitEmpty=false;startupMatch=s.id;rememberMode('seer');log('setup_ready_adopted');
          }
          if(!preparing&&Core.tryStartupRearm(tracker,startupAllowed))startupReady('verified_empty_poll');
-         if(!preparing&&(!tracker.awaitEmpty||tracker.ready())){startupWatch.cancel();startupAllowed=false;phase='capture';bound=c;boardOccupied=false;sawMiss=false;sawOther=false;notice=''}
+         if(!preparing&&(!tracker.awaitEmpty||tracker.ready())){startupWatch.cancel();startupAllowed=false;phase='capture';firstStartPending=false;bound=c;boardOccupied=false;sawMiss=false;sawOther=false;notice=''}
        }
        if(phase==='removal')release();
      }
@@ -165,7 +165,12 @@
      const compact=display.map(h=>h==='MISS'?tr('BOM','MISS'):h==='D25'?'BULL':h||'–').join(' · ');
      if($('saCompactHits').textContent!==compact)$('saCompactHits').textContent=compact;
      $('saTotal').textContent=p?(p.kind==='bust'?'BUST':p.score+' P'):display.some(Boolean)?display.reduce((n,h)=>n+(points(h)||0),0)+' P':'–';
-     $('saRearm').hidden=!(enabled&&online&&phase==='guard'&&c&&tracker?.canManualRearm());
+     const canRearm=!!(enabled&&online&&phase==='guard'&&c&&tracker?.canManualRearm());
+     const initialStart=canRearm&&firstStartPending;
+     $('saFooter').classList.toggle('seer-initial-start',initialStart);
+     $('saRearm').hidden=!canRearm;
+     $('saRearm').textContent=initialStart?'Start!':tr('Skiven er tom – fortsett','Board empty – continue');
+     if(initialStart)$('saStatus').textContent=tr('Sørg for at skiven er tom før du starter.','Make sure the board is empty before starting.');
      const old=last&&s?.id===last.match?s.visits[last.index]:null;
      const editable=old?.seerHits&&s.status==='playing'&&engine.editableIndices(s,old.player).includes(last.index);
      $('saEdit').hidden=!editable||editing||phase==='resolve'||phase==='capture'&&(hits().some(Boolean)||boardOccupied);
@@ -182,6 +187,7 @@
      if(enabled||!account?.board||(preflight?!!match||!toggle.checked||!supportsFormat(format.value):!supportsMatch(match)||match.status==='finished'))return;
      preparing=preflight;preflightEmptyAt=null;
      const freshMatch=!!match&&match.id!==restoredMatch&&match.id!==startupMatch&&match.visits.length===0;
+     firstStartPending=preflight||freshMatch;
      if(match){startupMatch=match.id;rememberMode('seer')}
      const ticket=++epoch;enabled=true;online=false;notice='';phase='guard';sync();
      try{
@@ -239,7 +245,7 @@
      }catch{if(ticket===epoch){stop('connect_error');notice=tr('SEER kunne ikke startes. Manuell scoring aktiv.','SEER could not start. Manual scoring active.');sync()}}
    }
    for(let i=0;i<3;i++)$('saDart'+i).onchange=()=>{if(editing||['capture','resolve'].includes(phase)){overrides[i]=$('saDart'+i).value;clearPending();sync()}};
-   $('saRearm').onclick=()=>{if(!enabled||!context()||phase!=='guard'||!tracker?.canManualRearm())return;if(!window.confirm(tr('Er skiven helt tom?','Is the board completely empty?')))return;if(tracker.manualRearm()){preparing=false;preflightEmptyAt=null;tracker.closed=false;startupWatch.cancel();startupAllowed=false;log('manual_rearm');sync()}};
+   $('saRearm').onclick=()=>{if(!enabled||!context()||phase!=='guard'||!tracker?.canManualRearm())return;const initial=firstStartPending;if(!initial&&!window.confirm(tr('Er skiven helt tom?','Is the board completely empty?')))return;if(tracker.manualRearm()){preparing=false;preflightEmptyAt=null;tracker.closed=false;startupWatch.cancel();startupAllowed=false;log('manual_rearm',{reason:initial?'start_button':'board_clear_button'});sync()}};
    $('saEnd').onclick=()=>{
      if(!enabled||!online||phase!=='capture'||!context()||context()!==bound||editing)return;
      if(!window.confirm(tr('Er runden ferdig og alle pilene tatt ut? Manglende piler registreres som bom.','Is the visit finished and all darts removed? Missing darts count as misses.')))return;

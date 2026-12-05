@@ -15,3 +15,11 @@
 .seer-panel .seer-compact-actions button,.seer-panel .seer-compact-footer button{padding:6px 10px;min-height:32px;font-size:12px}
 .seer-panel .seer-compact-footer{justify-content:space-between;padding:4px 2px;color:#a5bdc0;font-size:12px}
 @media(max-width:480px){.seer-panel .seer-compact-summary{gap:6px;font-size:12px}.seer-panel .seer-compact-hits{margin-left:auto}.seer-panel #saTotal{font-size:13px}.seer-panel .seer-compact-darts{gap:4px}}
+
+/* Only the first, explicit board-clear start uses the large DA action. */
+.seer-panel .seer-compact-footer.seer-initial-start{display:grid;justify-content:stretch;justify-items:center;gap:10px;padding:12px 4px 14px;text-align:center}
+.seer-panel .seer-initial-start .seer-compact-actions{justify-content:center;width:100%}
+.seer-panel .seer-initial-start #saRearm{min-height:54px;width:min(100%,320px);padding:12px 24px;border:1px solid #00eaf4;border-radius:12px;background:linear-gradient(135deg,#103c40,#092126);color:#e1ffff;font-size:23px;font-weight:800;letter-spacing:.04em;box-shadow:0 0 20px #00eaf43b,inset 0 0 12px #00eaf417;cursor:pointer;transition:box-shadow .15s,background .15s}
+.seer-panel .seer-initial-start #saRearm:hover{background:linear-gradient(135deg,#15565c,#10353a);box-shadow:0 0 24px #00eaf465}
+.seer-panel .seer-initial-start #saRearm:focus-visible{outline:2px solid #c5ffff;outline-offset:3px}
+@media(prefers-reduced-motion:reduce){.seer-panel .seer-initial-start #saRearm{transition:none}}
