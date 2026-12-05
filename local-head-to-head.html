@@ -28,25 +28,8 @@
 @media(prefers-reduced-motion:reduce){#seer501Setup .seer-switch-track,#seer501Setup .seer-switch-track::after{transition:none}}
 </style>
 
-<style>
-#seer501Panel[hidden],#seer501Panel [hidden]{display:none!important}
-#seer501Panel{margin:0 0 6px}
-#seer501Panel .seer-compact{border:1px solid #294247;border-radius:10px;background:#0a171a}
-#seer501Panel .seer-compact-summary{display:flex;align-items:center;gap:10px;min-height:40px;padding:7px 10px;cursor:pointer;list-style:none;font-size:13px;flex-wrap:wrap}
-#seer501Panel .seer-compact-summary::-webkit-details-marker{display:none}
-#seer501Panel .seer-compact-summary:focus-visible{outline:2px solid #00eaf4;outline-offset:2px;border-radius:8px}
-#seer501Panel #saConnection{font-size:12px}
-#seer501Panel .seer-compact-hits{margin-left:auto;color:#b7d1d5;font-variant-numeric:tabular-nums}
-#seer501Panel #saTotal{font-size:15px;min-width:36px;text-align:right;color:#00eaf4}
-#seer501Panel .seer-compact-arrow{width:8px;height:8px;border-right:2px solid #a4bec2;border-bottom:2px solid #a4bec2;transform:rotate(45deg);margin:0 4px 4px}
-#seer501Panel details[open] .seer-compact-arrow{transform:rotate(225deg);margin-top:6px}
-#seer501Panel .seer-compact-content{padding:10px;border-top:1px solid #294247;display:grid;gap:8px}
-#seer501Panel .seer-compact-darts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
-#seer501Panel .seer-compact-actions,#seer501Panel .seer-compact-footer{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
-#seer501Panel .seer-compact-actions button,#seer501Panel .seer-compact-footer button{padding:6px 10px;min-height:32px;font-size:12px}
-#seer501Panel .seer-compact-footer{justify-content:space-between;padding:4px 2px;color:#a5bdc0;font-size:12px}
-@media(max-width:480px){#seer501Panel .seer-compact-summary{gap:6px;font-size:12px}#seer501Panel .seer-compact-hits{margin-left:auto}#seer501Panel #saTotal{font-size:13px}#seer501Panel .seer-compact-darts{gap:4px}}
-</style>
+<link rel="stylesheet" href="./seer-core.css?v=20261205-core1">
+
 </head>
 <body class="local-h2h-page" data-practice-category="head_to_head">
 <header>
@@ -191,7 +174,7 @@
 <script src="./dartarena-dialog.js?v=20261025-localnew1"></script>
 <script src="./local-h2h.js?v=20261204-seer1701"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.2/dist/umd/supabase.js" integrity="sha384-Rj26LVGvoeRVR6+mwQmFfcR3QOBEwT+ZmuCWpuiqeTzJpCs0ER4ITAWGb4Hiy3Ok" crossorigin="anonymous"></script>
-<script src="./seer-account.js?v=20261204-1"></script><script src="./seer-live-501.js?v=20261204-seer1701"></script>
+<script src="./seer-account.js?v=20261204-1"></script><script src="./seer-core.js?v=20261205-core1"></script><script src="./seer-live-501.js?v=20261205-core1"></script>
 <script src="./role-visuals.js?v=20261015-practice1"></script>
 <script src="./practice-cloud.js?v=20261126-local-dialog1"></script>
 <script src="./dartarena-i18n.js?v=20261125-heatmap-i18n1"></script></body>
