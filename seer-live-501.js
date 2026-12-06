@@ -45,6 +45,8 @@
    const modeKey='dartarena-seer-local-501-mode-v1';
    const restoredMatch=current()?.id||null;
    let selectedMode=null,modeMatch=null,startupMatch=null,startupAllowed=false,preparing=false,preflightEmptyAt=null,firstStartPending=false,setupChoice=false,picker=null;
+   // A normal recalibration is not a fault. Never associate physical tracks across calibration epochs.
+   let calibrationBoundary=false,calibrationReview=false,reviewApproved=false;
    function rememberMode(mode){
      const s=current();if(!account||!supportsMatch(s))return;
      selectedMode=mode;modeMatch=s.id;
@@ -87,7 +89,7 @@
      const b=e.target.closest('[data-hit]');if(!b||!picker)return;
      if(!liveEditable()||picker.state!==bound){closePicker();sync();return}
      const i=picker.index,h=b.dataset.hit;if(points(h)===null)return;
-     overrides[i]=h;clearPending();closePicker();sync();
+     overrides[i]=h;reviewApproved=false;clearPending();closePicker();sync();
    });
    function renderLive(c){
      const active=liveEditable()&&!!c;
@@ -113,7 +115,7 @@
    function tracked(){return [1,2,3].map(n=>!!tracker?.darts.has(n))}
    function hasBoardDart(){return Core.hasBoardDart(tracker)}
    const missOnly=()=>sawMiss&&!sawOther;
-   function canZero(){return enabled&&online&&phase==='capture'&&!!context()&&context()===bound&&!editing&&!sawOther&&!hits().some(h=>points(h)>0)}
+   function canZero(){return !calibrationReview&&enabled&&online&&phase==='capture'&&!!context()&&context()===bound&&!editing&&!sawOther&&!hits().some(h=>points(h)>0)}
    function finishRemoval(source){
      const c=context();if(!enabled||!online||editing||phase!=='capture'||!c||c!==bound)return;
      clearEmpty();clearPending();removedBy=source;phase='resolve';tracker.confirm();
@@ -126,7 +128,7 @@
      identity:()=>bound,finish:()=>finishRemoval('empty_board')
    });
    function watchRemoval(){removalWatch.sync()}
-   function guard(reason,reset=true){closePicker();startupWatch.cancel();startupAllowed=false;clearPending();clearEmpty();boardOccupied=false;sawMiss=false;sawOther=false;removedBy=null;bound=null;overrides=[null,null,null];phase='guard';notice=reason||'';if(reset&&tracker)tracker.remove()}
+   function guard(reason,reset=true){calibrationBoundary=false;calibrationReview=false;reviewApproved=false;closePicker();startupWatch.cancel();startupAllowed=false;clearPending();clearEmpty();boardOccupied=false;sawMiss=false;sawOther=false;removedBy=null;bound=null;overrides=[null,null,null];phase='guard';notice=reason||'';if(reset&&tracker)tracker.remove()}
    function waitRemoval(reason){closePicker();clearPending();clearEmpty();bound=null;phase='removal';notice=reason||'';tracker?.confirm()}
    function release(){
      if(!tracker||phase!=='removal'||!Core.hasEmptyEvidence(tracker))return;
@@ -155,18 +157,18 @@
    toggle.addEventListener('change',()=>{if(!current()&&!toggle.disabled)setupChoice=toggle.checked;prepareSelected()});
    function resetSetup(){if(current())return;setupChoice=account?.defaultEnabled===true;refreshSetup();prepareSelected()}
    function stop(reason='manual_disconnect'){
-     epoch++;closePicker();startupWatch.cancel();startupAllowed=false;preparing=false;preflightEmptyAt=null;firstStartPending=false;clearPending();clearEmpty();boardOccupied=false;sawMiss=false;sawOther=false;removedBy=null;if(timer!==null){clearInterval(timer);timer=null}
+     epoch++;calibrationBoundary=false;calibrationReview=false;reviewApproved=false;closePicker();startupWatch.cancel();startupAllowed=false;preparing=false;preflightEmptyAt=null;firstStartPending=false;clearPending();clearEmpty();boardOccupied=false;sawMiss=false;sawOther=false;removedBy=null;if(timer!==null){clearInterval(timer);timer=null}
      if(socket){log(reason);const s=socket;socket=null;Core.closeSocket(s)}
      enabled=false;online=false;phase='off';bound=null;tracker=null;editing=false;overrides=[null,null,null];notice='';manual(true);sync();
    }
    const cleanScore=input=>Core.cleanScore(input,alias);
    function schedule(){
      const c=context(),h=hits(),result=c&&phase==='resolve'&&c===bound&&!editing&&!picker?removedVisit(c.scores[c.turn],h,tracked(),missOnly()):null;
-     if(!online||!enabled||!result||committing){clearPending();return}
+     if(!online||!enabled||!result||committing||(calibrationReview&&!reviewApproved)){clearPending();return}
      const {p,hits:used,assumed}=result,key=h.join('|')+'|'+p.kind+'|'+p.score;
      if(pending?.key===key&&pending.state===c)return;
      clearPending();pending={key,state:c,timer:setTimeout(()=>{
-       pending=null;if(!enabled||!online||editing||picker||phase!=='resolve'||context()!==c||bound!==c||hits().join('|')!==h.join('|')||(removedBy==='empty_board'&&!Core.hasEmptyEvidence(tracker)))return;
+       pending=null;if(!enabled||!online||editing||picker||(calibrationReview&&!reviewApproved)||phase!=='resolve'||context()!==c||bound!==c||hits().join('|')!==h.join('|')||(removedBy==='empty_board'&&!Core.hasEmptyEvidence(tracker)))return;
        const before=raw(),source=removedBy,onlyMiss=missOnly();
        committing=true;waitRemoval('');
        try{
@@ -238,7 +240,10 @@
      $('saEdit').hidden=!editable||editing||!!picker||phase==='resolve'||phase==='capture'&&(hits().some(Boolean)||boardOccupied);
      $('saSaveEdit').hidden=!editing;$('saCancelEdit').hidden=!editing;
      $('saZero').hidden=!canZero();
-     $('saEnd').hidden=!(enabled&&online&&phase==='capture'&&c===bound&&!editing);
+     const reviewReady=calibrationReview&&phase==='resolve';
+     $('saEnd').hidden=!(enabled&&online&&(phase==='capture'||reviewReady)&&!!c&&c===bound&&!editing);
+     $('saEnd').textContent=reviewReady?tr('Bekreft runden','Confirm visit'):tr('Avslutt runden','End visit');
+     $('saEnd').disabled=reviewReady&&(!c||!removedVisit(c.scores[c.turn],hits(),tracked(),missOnly()));
      $('saManual').hidden=!enabled;$('saResume').hidden=enabled||!account?.board||s?.status!=='playing';
      $('saLog').disabled=!records.length;
      if(enabled&&online&&lastPing&&Date.now()-lastPing>Core.timing.heartbeatTimeoutMs){stop('heartbeat_timeout');notice=tr('SEER svarer ikke. Manuell scoring aktiv.','SEER not responding. Manual scoring active.');return sync()}
@@ -265,15 +270,19 @@
        for(const name of ['calibration-failed','board-calibration-error'])s.on(name,()=>{if(s===socket){log(name);stop('calibration_error');notice=tr('Kalibreringsfeil. Manuell scoring aktiv.','Calibration error. Manual scoring active.');sync()}});
        s.on('score',input=>{
          if(s!==socket||!online||!enabled)return;lastPing=Date.now();const score=cleanScore(input);if(!score?.throwId)return;
-         if(score.calibrationError||(tracker.calibrationId&&score.calibrationId&&tracker.calibrationId!==score.calibrationId)){log('score',{score,proposal:raw()});stop('calibration_error');notice=tr('Kalibrering endret. Manuell scoring aktiv.','Calibration changed. Manual scoring active.');return sync()}
+         if(score.calibrationError){log('score',{score,proposal:raw()});stop('calibration_error');notice=tr('Kalibreringsfeil. Manuell scoring aktiv.','Calibration error. Manual scoring active.');return sync()}
+         if(tracker.seen.has(score.throwId))return;
+         const previousCalibration=tracker.calibrationId;
+         const calibrationChanged=previousCalibration!=null&&score.calibrationId!=null&&previousCalibration!==score.calibrationId;
          // While preparing, never send an observation to the scoring path.
          // If the match has started, sync can adopt verified setup evidence
          // only after this frame has been evaluated, so a nonempty frame
          // cannot slip through as the first dart during the handoff.
          if(preparing){
            if(!tracker.seen.has(score.throwId)){
-             tracker.closed=true;tracker.receive(score);tracker.awaitEmpty=true;
+             if(calibrationChanged)log('calibration_changed',{previous:previousCalibration,next:score.calibrationId,phase:'setup',review:false});
              if(score.calibrationId!=null)tracker.calibrationId=score.calibrationId;
+             tracker.closed=true;tracker.receive(score);tracker.awaitEmpty=true;
              if(Core.completeEmptySnapshot(score))preflightEmptyAt??=Date.now();
              else preflightEmptyAt=null;
              log('setup_score',{score,completeEmpty:preflightEmptyAt!==null});
@@ -282,10 +291,23 @@
          }
          sync();if(s!==socket)return;
          const freshFrame=!tracker.seen.has(score.throwId);
+         const activeVisit=['capture','resolve'].includes(phase)&&!!bound&&(phase==='resolve'||boardOccupied||tracker.darts.size>0||sawOther||sawMiss||(!editing&&overrides.some(Boolean)));
+         if(calibrationChanged){
+           if(activeVisit){calibrationBoundary=true;clearPending();tracker.confirm()}
+           log('calibration_changed',{previous:previousCalibration,next:score.calibrationId,phase,review:activeVisit&&!Core.completeEmptySnapshot(score)});
+         }
+         if(score.calibrationId!=null)tracker.calibrationId=score.calibrationId;
+         // Empty snapshots carry no dart coordinates and may safely end the old visit.
+         // A later occupied/partial snapshot after an epoch change must not mix tracks.
+         if(calibrationBoundary&&activeVisit&&!Core.completeEmptySnapshot(score)){
+           if(!calibrationReview){log('calibration_review_required',{proposal:raw()});$('saDetails').open=true;}
+           calibrationReview=true;reviewApproved=false;clearPending();tracker.confirm();boardOccupied=true;
+           notice=tr('SEER rekalibrert. Kontroller treffene og bekreft runden etter at pilene er tatt ut.','SEER recalibrated. Check the hits and confirm the visit after removing the darts.');
+         }
          // Before committing an automatically ended round, reopen the tracker
          // so a fresh nonempty frame can cancel a false removal boundary.
          if(phase==='resolve'&&removedBy==='empty_board'&&freshFrame&&score.observations.some(o=>o.dx||o.dy)){
-           clearPending();clearEmpty();phase='capture';removedBy=null;tracker.closed=false;
+           clearPending();clearEmpty();phase='capture';removedBy=null;tracker.closed=calibrationBoundary;reviewApproved=false;
            log('removal_cancelled',{reason:'nonempty_before_commit'});
          }
          if(phase==='guard'&&!context()&&!tracker.awaitEmpty){tracker.confirm();tracker.receive(score);tracker.remove()}
@@ -306,9 +328,15 @@
        timer=setInterval(sync,Core.timing.pollMs);s.connect();
      }catch{if(ticket===epoch){stop('connect_error');notice=tr('SEER kunne ikke startes. Manuell scoring aktiv.','SEER could not start. Manual scoring active.');sync()}}
    }
-   for(let i=0;i<3;i++)$('saDart'+i).onchange=()=>{if(editing||['capture','resolve'].includes(phase)){overrides[i]=$('saDart'+i).value;clearPending();sync()}};
+   for(let i=0;i<3;i++)$('saDart'+i).onchange=()=>{if(editing||['capture','resolve'].includes(phase)){overrides[i]=$('saDart'+i).value;reviewApproved=false;clearPending();sync()}};
    $('saRearm').onclick=()=>{if(!enabled||!context()||phase!=='guard'||!tracker?.canManualRearm())return;const initial=firstStartPending;if(!initial&&!window.confirm(tr('Er skiven helt tom?','Is the board completely empty?')))return;if(tracker.manualRearm()){preparing=false;preflightEmptyAt=null;tracker.closed=false;startupWatch.cancel();startupAllowed=false;log('manual_rearm',{reason:initial?'start_button':'board_clear_button'});sync()}};
    $('saEnd').onclick=()=>{
+     if(enabled&&online&&calibrationReview&&phase==='resolve'&&context()&&context()===bound&&!editing&&!picker){
+       const result=removedVisit(bound.scores[bound.turn],hits(),tracked(),missOnly());if(!result)return;
+       const label=result.hits.map(h=>h==='MISS'?tr('BOM','MISS'):h).join(' · ');
+       if(!window.confirm(tr('Kontroller alle kast: ','Verify every dart: ')+label+' = '+result.p.score+tr(' poeng. Er dette korrekt og er skiven tom?',' points. Is this correct and is the board empty?')))return;
+       reviewApproved=true;log('calibration_review_confirmed',{hits:result.hits,total:result.p.score});sync();return;
+     }
      if(!enabled||!online||phase!=='capture'||!context()||context()!==bound||editing)return;
      if(!window.confirm(tr('Er runden ferdig og alle pilene tatt ut? Manglende piler registreres som bom.','Is the visit finished and all darts removed? Missing darts count as misses.')))return;
      finishRemoval('manual_end');
@@ -325,7 +353,7 @@
    $('saEdit').onclick=()=>{if(!last||picker)return;$('saDetails').open=true;editing=true;clearPending();overrides=[...last.hits,...Array(3-last.hits.length).fill(null)];sync()};
    $('saCancelEdit').onclick=()=>{editing=false;overrides=[null,null,null];sync()};
    $('saSaveEdit').onclick=()=>{if(!editing||!last)return;const s=current(),h=overrides.slice(0,last.hits.length),p=proposal(last.rest,[...h,...Array(3-h.length).fill(null)]);if(!p)return;try{if(correct(s,last.index,p,h)){log('visit_corrected',{index:last.index,confirmation:{hits:h,total:p.score}});last.hits=h;editing=false;overrides=[null,null,null];sync()}}catch(e){notice=e.message;sync()}};
-   function exportLog(){if(!account||!records.length)return;const blob=new Blob([JSON.stringify({format:'dartarena-seer-v1',algorithm:'tracking-v2.5-stable-plurality',gameFormat:current()?.format,events:records},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='dartarena-seer-'+(current()?.format||501)+'-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+   function exportLog(){if(!account||!records.length)return;const blob=new Blob([JSON.stringify({format:'dartarena-seer-v1',algorithm:'tracking-v2.6-auto-recalibration',gameFormat:current()?.format,events:records},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='dartarena-seer-'+(current()?.format||501)+'-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
    $('saLog').onclick=exportLog;
    // Collapsing only changes presentation, never socket state or scoring.
    panel.addEventListener('keydown',e=>e.stopPropagation());

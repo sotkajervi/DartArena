@@ -234,6 +234,44 @@ test('owner 501 connects with stored ID, auto scores once, removes automatically
     const stored=await p.evaluate(()=>JSON.parse(localStorage.getItem('dartarena-local-h2h-state-v1')));
     a.equal(stored.format,format);a.equal(stored.scores[0],format-90);a.equal(stored.scores[1],format);a.deepEqual(stored.visits[0].seerHits,['T20','S20','S10']);
   }
+  // Fresh 1001: routine recalibration after setup / between rounds must not disconnect.
+  await p.evaluate(()=>{localStorage.removeItem('dartarena-local-h2h-state-v1');localStorage.removeItem('dartarena-seer-local-501-mode-v1')});
+  await p.reload();await p.locator('#seer501Toggle').waitFor();
+  await p.locator('#localFormat').selectOption('1001');await p.waitForFunction(()=>window.joined==='test-board');
+  await p.evaluate(()=>{
+    let seq=0;window.calFrame=(cal,values=[],error=false)=>{
+      const obs=[0,1,2,3].flatMap(Cam=>values.length?values.map((base_score,i)=>({Cam,darts:i+1,dx:100*(i+1)+Cam*10,dy:100*(i+1),score:base_score,base_score,multiplier:1})):[{Cam,darts:1,dx:0,dy:0,score:0,base_score:0,multiplier:1}]);
+      window.mockScore('score',[{id:'cal-'+(++seq)},{calibration_id:cal,has_calibration_error:error},...obs]);
+    };window.calFrame('setup');window.calFrame('setup');
+  });
+  await p.waitForFunction(()=>/SEER klar|SEER ready/.test(document.querySelector('#seer501SetupHint').textContent));
+  await p.locator('#localName1').fill('A');await p.locator('#localName2').fill('B');await p.locator('#localStarter').selectOption('0');
+  await p.locator('#localSetupForm button[type="submit"]').click();await p.waitForFunction(()=>!document.querySelector('#saDart0').disabled);
+  const calSockets=await p.evaluate(()=>window.socketCount);
+  await p.evaluate(()=>{window.calFrame('auto1',[20]);window.calFrame('auto1',[20,20]);window.calFrame('auto1',[20,20,20]);});
+  a.equal(await p.locator('#saLiveTotal').textContent(),'60 POENG');
+  await p.evaluate(()=>{window.calFrame('auto2');window.calFrame('auto2');});
+  await p.waitForFunction(()=>JSON.parse(localStorage.getItem('dartarena-local-h2h-state-v1')).visits.length===1);
+  a.equal(await p.evaluate(()=>JSON.parse(localStorage.getItem('dartarena-local-h2h-state-v1')).scores[0]),941);
+  a.equal(await p.evaluate(()=>window.socketCount),calSockets);
+  await p.waitForFunction(()=>!document.querySelector('#saDart0').disabled);
+  await p.evaluate(()=>{window.calFrame('auto3',[20]);window.calFrame('auto4',[20,6]);window.calFrame('auto4',[20,6,3]);});
+  a.equal(await p.locator('#saTileHit0').textContent(),'S20');
+  a.equal(await p.locator('#saTileHit1').textContent(),'–');
+  await p.evaluate(()=>{window.calFrame('auto4');window.calFrame('auto4');});
+  await p.waitForTimeout(850);
+  a.equal(await p.evaluate(()=>JSON.parse(localStorage.getItem('dartarena-local-h2h-state-v1')).visits.length),1);
+  await p.locator('#saTile1').click();await p.locator('#saPicker [data-hit="S6"]').click();
+  await p.locator('#saTile2').click();await p.locator('#saPicker [data-hit="S3"]').click();
+  p.once('dialog',d=>d.accept());
+  await p.locator('#saEnd').click();
+  await p.waitForFunction(()=>JSON.parse(localStorage.getItem('dartarena-local-h2h-state-v1')).visits.length===2);
+  const calState=await p.evaluate(()=>JSON.parse(localStorage.getItem('dartarena-local-h2h-state-v1')));
+  a.equal(calState.scores[1],972);a.deepEqual(calState.visits[1].seerHits,['S20','S6','S3']);
+  a.equal(await p.evaluate(()=>window.socketCount),calSockets);
+  await p.evaluate(()=>window.calFrame('bad',[],true));
+  await p.waitForFunction(()=>/Manuell|Manual/.test(document.querySelector('#saConnection').textContent));
+  a.equal(await p.evaluate(()=>JSON.parse(localStorage.getItem('dartarena-local-h2h-state-v1')).visits.length),2);
   a.deepEqual(errors,[]);
  }finally{await b.close()}
 });
