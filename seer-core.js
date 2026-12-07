@@ -396,7 +396,7 @@
    // Same compact SEER component; the caller owns game rules and turn binding.
    $('saDarts').hidden=true;
    for(let i=0;i<3;i++)$('saTile'+i).onclick=()=>openPicker(i);
-   let owner=true,socket=null,connecting=false,connected=false,timer=null,visit=null,phase='guard',bound=null,overrides=[null,null,null],records=[],aliases=Core.aliaser(),boardIndex=0,board=null,authEpoch=0,committing=false,notice='',picker=null,pending=null,occupied=false,sawMiss=false,sawOther=false,lastCompleteEmpty=false,lastPing=0,autoAttempted=false,recoveryHint='',verifiedRecovery=null,firstStartPending=false,startupAllowed=false;
+   let owner=true,socket=null,connecting=false,connected=false,timer=null,visit=null,phase='guard',bound=null,overrides=[null,null,null],records=[],aliases=Core.aliaser(),boardIndex=0,board=null,authEpoch=0,committing=false,notice='',picker=null,pending=null,occupied=false,sawMiss=false,sawOther=false,lastCompleteEmpty=false,lastPing=0,autoAttempted=false,recoveryHint='',verifiedRecovery=null,firstStartPending=false,startupAllowed=false,confirmationPending=false;
    const recovery=Core.createSingleDartRecovery(),diagnostic=Core.createRemovalDiagnostic(),hitDiagnostic=Core.createHitEvidenceDiagnostic();
    const proposal=()=>visit?[1,2,3].map(n=>Core.select(visit.darts.get(n),SeerVisit)):[null,null,null];
    const tracked=()=>[1,2,3].map(n=>!!visit?.darts.has(n));
@@ -408,7 +408,7 @@
    function clearPending(){if(pending!==null){clearTimeout(pending);pending=null}}
    function closePicker(){picker=null;if(dialog.open)dialog.close()}
    function openPicker(i){
-     if(!active())return;
+     if(!active()||confirmationPending)return;
      clearPending();picker={i,bound};$('saPickerTitle').textContent=tr('Korriger pil ','Correct dart ')+(i+1);
      for(const b of dialog.querySelectorAll('[data-hit]'))b.setAttribute('aria-pressed',String(b.dataset.hit===hits()[i]));
      if(!dialog.open)dialog.showModal();
@@ -432,7 +432,7 @@
      if(!active()||phase!=='capture'||!removalEvidence())return;
      phase='resolve';visit.confirm();record('visit_end_detected',{proposal:proposal(),tracked:tracked(),reason:'empty_board'});sync();
    }
-   const removalWatch=Core.createRemovalWatch({eligible:()=>active()&&phase==='capture'&&occupied&&removalEvidence(),identity:()=>bound,finish:finishRemoval});
+   const removalWatch=Core.createRemovalWatch({eligible:()=>!confirmationPending&&active()&&phase==='capture'&&occupied&&removalEvidence(),identity:()=>bound,finish:finishRemoval});
    function apply(c,result,reason){
      if(!active()||picker||context()?.state!==c.state||!result)return;
      clearPending();const auto=proposal(),used=result.hits,verified=lastCompleteEmpty&&(removalEvidence()||(reason==='manual_end'&&visit.lastEmpty));
@@ -478,7 +478,7 @@
      }
      const canRearm=!!(connected&&phase==='guard'&&c&&visit?.canManualRearm(now)),initialStart=canRearm&&firstStartPending;
      $('saFooter').classList.toggle('seer-initial-start',initialStart);
-     $('saRearm').hidden=!canRearm;$('saRearm').disabled=!canRearm;
+     $('saRearm').hidden=!canRearm;$('saRearm').disabled=!canRearm||confirmationPending;
      $('saRearm').textContent=initialStart?'Start!':tr('Skiven er tom – fortsett','Board empty – continue');
      $('saStatus').textContent=initialStart?tr('Sørg for at skiven er tom før du starter.','Make sure the board is empty before starting.'):
        notice||(connecting?tr('Kobler til …','Connecting …'):!connected?tr('Manuell scoring aktiv.','Manual scoring active.'):!c?tr('Venter på spillerens tur.','Waiting for human turn.'):phase==='guard'?tr('Venter på stabil tom skive.','Waiting for stable empty board.'):phase==='resolve'?tr('Kontroller uavklarte piler.','Check unresolved darts.'):occupied?tr('Ta ut pilene for å registrere runden.','Remove darts to register the visit.'):tr('Klar for kast.','Ready for throws.'));
@@ -486,13 +486,13 @@
      $('saResume').hidden=!!socket||connecting||!account?.board;
      $('saManual').hidden=!socket&&!connecting;
      $('saEnd').hidden=!capture;
-     $('saEnd').disabled=!capture||!!picker||phase==='resolve'&&!result;
+     $('saEnd').disabled=confirmationPending||!capture||!!picker||phase==='resolve'&&!result;
      $('saEnd').textContent=phase==='resolve'?tr('Bekreft runden','Confirm visit'):tr('Avslutt runden','End visit');
-     $('saZero').hidden=!(capture&&!occupied&&!h.some(Boolean));
+     $('saZero').hidden=!(capture&&!occupied&&!h.some(Boolean));$('saZero').disabled=confirmationPending;
      $('saLog').disabled=!records.length;
      removalWatch.sync();
-     if(phase==='resolve'&&result&&!picker&&capture&&removalEvidence()){
-       if(pending===null)pending=setTimeout(()=>{pending=null;const live=context();if(live?.state===c.state&&phase==='resolve'&&lastCompleteEmpty&&removalEvidence()&&!picker)apply(live,resultFor(live),'empty_board')},Core.timing.commitQuietMs);
+     if(!confirmationPending&&phase==='resolve'&&result&&!picker&&capture&&removalEvidence()){
+       if(pending===null)pending=setTimeout(()=>{pending=null;const live=context();if(live?.state===c.state&&phase==='resolve'&&lastCompleteEmpty&&removalEvidence()&&!picker&&!confirmationPending)apply(live,resultFor(live),'empty_board')},Core.timing.commitQuietMs);
      }else clearPending();
    }
    function stop(reason='manual_disconnect'){
@@ -553,20 +553,39 @@
      }catch{if(ticket===authEpoch){stop('connect_error');notice=tr('Kunne ikke koble til SEER.','Could not connect to SEER.');sync()}}
    }
    $('saResume').onclick=connect;$('saManual').onclick=()=>{autoAttempted=true;stop()};
+   // The existing DartArena dialog is asynchronous. Recheck the session and
+   // visit after the answer: a stale confirmation must never score another turn.
+   async function confirmAction(message,title,valid,action){
+     if(confirmationPending)return;
+     confirmationPending=true;clearPending();sync();
+     try{
+       const ok=window.DartArenaDialog?.confirm?
+         await window.DartArenaDialog.confirm(message,{title,kicker:'SEER',confirmText:tr('Bekreft','Confirm'),cancelText:tr('Avbryt','Cancel')}):
+         window.confirm(message);
+       if(ok&&valid())action();
+     }finally{confirmationPending=false;sync()}
+   }
    $('saRearm').onclick=()=>{
-     if(!connected||phase!=='guard'||!context()||!visit.canManualRearm())return;
-     const initial=firstStartPending;
-     if(!initial&&!window.confirm(tr('Er skiven helt tom?','Is the board completely empty?')))return;
-     if(visit.manualRearm()){visit.closed=false;startupAllowed=false;record('manual_rearm',{reason:initial?'start_button':'board_clear_button'});sync()}
+     if(!connected||phase!=='guard'||!context()||!visit?.canManualRearm()||confirmationPending)return;
+     const initial=firstStartPending,expected=context().state,tracker=visit,epoch=authEpoch;
+     const valid=()=>connected&&authEpoch===epoch&&visit===tracker&&phase==='guard'&&context()?.state===expected&&visit.canManualRearm();
+     const action=()=>{if(visit.manualRearm()){visit.closed=false;startupAllowed=false;record('manual_rearm',{reason:initial?'start_button':'board_clear_button'});sync()}};
+     if(initial){action();return}
+     void confirmAction(tr('Er skiven helt tom?','Is the board completely empty?'),tr('Bekreft tom skive','Confirm empty board'),valid,action);
    };
    $('saEnd').onclick=()=>{
-     if(!active()||picker||!window.confirm(tr('Er alle piler tatt ut? Manglende, ikke observerte piler regnes som bom.','Are all darts removed? Missing, unobserved darts count as misses.')))return;
-     apply(context(),resultFor(context()),'manual_end');
+     if(!active()||picker||confirmationPending)return;
+     const expected=bound,tracker=visit,epoch=authEpoch,signature=JSON.stringify([hits(),tracked()]);
+     void confirmAction(tr('Er alle piler tatt ut? Manglende, ikke observerte piler regnes som bom.','Are all darts removed? Missing, unobserved darts count as misses.'),tr('Avslutte runden?','End visit?'),
+       ()=>active()&&!picker&&bound===expected&&visit===tracker&&authEpoch===epoch&&signature===JSON.stringify([hits(),tracked()]),
+       ()=>apply(context(),resultFor(context()),'manual_end'));
    };
    $('saZero').onclick=()=>{
-     if(!active()||occupied||hits().some(Boolean))return;
-     if(!window.confirm(tr('Registrere tre bom?','Record three misses?')))return;
-     overrides=['MISS','MISS','MISS'];apply(context(),resultFor(context()),'manual_end');
+     if(!active()||occupied||hits().some(Boolean)||confirmationPending)return;
+     const expected=bound,tracker=visit,epoch=authEpoch;
+     void confirmAction(tr('Registrere tre bom?','Record three misses?'),tr('Bekreft bom','Confirm misses'),
+       ()=>active()&&!occupied&&!hits().some(Boolean)&&bound===expected&&visit===tracker&&authEpoch===epoch,
+       ()=>{overrides=['MISS','MISS','MISS'];apply(context(),resultFor(context()),'manual_end')});
    };
    $('saLog').onclick=()=>{
      if(!owner||!records.length)return;
