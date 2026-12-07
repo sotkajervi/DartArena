@@ -58,7 +58,7 @@
            layout?.(locked);
          },
          renderPreview,
-         logFormat:'dartarena-seer-solo-v1',logPrefix,showTotal});
+         logFormat:'dartarena-seer-solo-v1',logPrefix,showTotal,postCommitGuardMs:1000});
        sync();
      }catch(error){locked=false;document.body.classList.remove('solo-seer-active');layout?.(false);mount.hidden=true;console.warn('Solo SEER unavailable',error)}
    }

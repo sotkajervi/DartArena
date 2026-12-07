@@ -387,7 +387,7 @@
 
    return $;
  }
- function mountVisitPanel({element,db,account,context,commit,layout,resolveResult,logFormat,logPrefix,showTotal=()=>true,renderPreview}){
+ function mountVisitPanel({element,db,account,context,commit,layout,resolveResult,logFormat,logPrefix,showTotal=()=>true,renderPreview,postCommitGuardMs=0}){
    const Core=window.DartArenaSeerCore;
    const en=window.DartArenaI18n?.getLanguage?.()==='en',tr=(no,yes)=>en?yes:no;
    const $=Core.buildCompactPanel(element,tr);
@@ -396,7 +396,7 @@
    // Same compact SEER component; the caller owns game rules and turn binding.
    $('saDarts').hidden=true;
    for(let i=0;i<3;i++)$('saTile'+i).onclick=()=>openPicker(i);
-   let owner=true,socket=null,connecting=false,connected=false,timer=null,visit=null,phase='guard',bound=null,overrides=[null,null,null],records=[],aliases=Core.aliaser(),boardIndex=0,board=null,authEpoch=0,committing=false,notice='',picker=null,pending=null,occupied=false,sawMiss=false,sawOther=false,lastCompleteEmpty=false,lastPing=0,autoAttempted=false,recoveryHint='',verifiedRecovery=null,firstStartPending=false,startupAllowed=false,confirmationPending=false;
+   let owner=true,socket=null,connecting=false,connected=false,timer=null,visit=null,phase='guard',bound=null,overrides=[null,null,null],records=[],aliases=Core.aliaser(),boardIndex=0,board=null,authEpoch=0,committing=false,notice='',picker=null,pending=null,occupied=false,sawMiss=false,sawOther=false,lastCompleteEmpty=false,lastPing=0,autoAttempted=false,recoveryHint='',verifiedRecovery=null,firstStartPending=false,startupAllowed=false,confirmationPending=false,holdUntil=0;
    const recovery=Core.createSingleDartRecovery(),diagnostic=Core.createRemovalDiagnostic(),hitDiagnostic=Core.createHitEvidenceDiagnostic();
    const proposal=()=>visit?[1,2,3].map(n=>Core.select(visit.darts.get(n),SeerVisit)):[null,null,null];
    const tracked=()=>[1,2,3].map(n=>!!visit?.darts.has(n));
@@ -423,6 +423,7 @@
      closePicker();sync();
    });
    function guard(reason='',verified=false){
+     holdUntil=0;
      closePicker();clearPending();removalWatch.cancel();recovery.reset();diagnostic.reset();hitDiagnostic.reset();recoveryHint='';verifiedRecovery=null;phase='guard';bound=null;overrides=[null,null,null];occupied=false;startupAllowed=false;sawMiss=false;sawOther=false;notice=reason;
      if(visit){visit.remove();visit.emptyStreak=0;visit.lastEmpty=false;visit.startupEmptyAt=null;if(verified){visit.awaitEmpty=false;visit.rearmAfter=0;visit.manualAfter=0}}
      lastCompleteEmpty=false;
@@ -444,6 +445,10 @@
        record('visit_confirmed',{stage:c.stage,player:c.player,confirmation:{hits:used,total:used.reduce((n,h)=>n+Core.points(h),0),credited:result.p.score,proposal:auto,assumedMisses:result.assumed||[],endReason:reason}});
        if(verified)record('darts_removed',{reason});
        guard('',verified);
+       if(verified&&postCommitGuardMs>0){
+         holdUntil=Date.now()+postCommitGuardMs;
+         record('post_commit_guard',{durationMs:postCommitGuardMs});
+       }
      }catch(e){guard(tr('SEER stoppet. Kontroller runden.','SEER stopped. Check the visit.'));stop('commit_error')}
      finally{committing=false;sync()}
    }
@@ -457,7 +462,7 @@
      if(!autoAttempted&&c&&account?.defaultEnabled&&account.board){autoAttempted=true;void connect()}
      if(!committing&&['capture','resolve'].includes(phase)&&(!c||c.state!==bound))guard(tr('Turen er endret. Tøm skiven.','Turn changed. Clear the board.'));
      if(connected&&now-lastPing>Core.timing.heartbeatTimeoutMs){stop('heartbeat_timeout');return}
-     if(connected&&phase==='guard'&&c&&(!visit.awaitEmpty||visit.ready(now)||Core.tryStartupRearm(visit,startupAllowed,now))){phase='capture';bound=c.state;notice='';firstStartPending=false;startupAllowed=false}
+     if(connected&&phase==='guard'&&c&&now>=holdUntil&&(!visit.awaitEmpty||visit.ready(now)||Core.tryStartupRearm(visit,startupAllowed,now))){phase='capture';holdUntil=0;bound=c.state;notice='';firstStartPending=false;startupAllowed=false}
      const capture=active(),h=hits(),result=resultFor(c);
      layout?.(connected||connecting);
      // Optional display-only hook; never changes tracking, removal or scoring.
@@ -526,6 +531,13 @@
          }
          if(score.calibrationId!=null)visit.calibrationId=score.calibrationId;
          const empty=Core.completeEmptySnapshot(score);
+         // During the optional post-commit hold, a residual nonempty frame
+         // invalidates the verified handoff. Reuse the tracker's existing
+         // empty-board guard, which requires fresh empty evidence and quiet.
+         if(phase==='guard'&&holdUntil>0&&!empty){
+           holdUntil=0;visit.remove();visit.emptyStreak=0;visit.lastEmpty=false;visit.startupEmptyAt=null;
+           record('post_commit_guard_observation',{reason:'nonempty_after_verified_removal',throwId:score.throwId});
+         }
          if(phase==='resolve'&&!empty){clearPending();phase='capture';visit.closed=false}
          // A verified empty board can arm a new human turn, but never capture
          // throws while a review/modal/manual entry or an AI turn is active.

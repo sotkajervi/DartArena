@@ -81,6 +81,21 @@ test('Solo training uses one existing ScoringArena card and owner-only shared SE
    const {p,errors}=await open('half-it-solo.html?mode=standard');
    a.equal(await p.locator('#soloPad').isVisible(),false);
    await visit(p,[[13,1],[1,1],[1,1]],'soloDartCount',3);a.equal(await p.locator('#soloScore').textContent(),'13');
+   // Reproduce the field log: an apparently empty frame, then a previous
+   // dart reappears ~675 ms after the confirmed visit and is removed again.
+   a.equal(await p.locator('#saTile0').isDisabled(),true);
+   await p.waitForTimeout(450);
+   await p.evaluate(()=>window.soloEmpty());
+   await p.waitForTimeout(200);
+   await p.evaluate(()=>window.soloThrow([[13,1]]));
+   a.equal(await p.locator('#saTile0').isDisabled(),true);
+   await p.waitForTimeout(100);
+   await p.evaluate(()=>window.soloEmpty());
+   await ready(p);
+   a.equal(await p.locator('#soloDartCount').textContent(),'3');
+   a.equal(await p.locator('#soloScore').textContent(),'13');
+   a.equal(await p.locator('#saTileHit0').textContent(),'–');
+
    await visit(p,[[20,1],[20,2],[20,3]],'soloDartCount',6);a.equal(await p.locator('#soloScore').textContent(),'7');
    for(let round=3;round<=8;round++)await visit(p,[[1,1],[2,1],[3,1]],'soloDartCount',round*3);
    a.equal(await p.locator('#soloTarget').textContent(),'41');
