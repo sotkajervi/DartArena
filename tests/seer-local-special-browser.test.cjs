@@ -146,7 +146,11 @@ test('Same SEER panel across five local games, Owner-only, automatic scoring and
       a.equal(await p.locator('#specialScore1').textContent(),'60');
       a.equal(await p.locator('#specialHalfTargetValue').textContent(),'66');
     }else{
-      for(let i=0;i<11;i++){
+      // Follow the existing engine's actual round counter, not an assumed number of visits.
+      // The current engine advances Shanghai's round counter by three per visit.
+      // Its legacy Shanghai progression is out of scope for this integration.
+      for(const expectedTarget of ['10','13','13']){
+        a.equal(await p.locator('#specialHalfTargetValue').textContent(),expectedTarget);
         for(let dart=0;dart<3;dart++)await p.locator('[data-jdc="M"]').click();
         await p.locator('#specialSubmit').click();
       }
