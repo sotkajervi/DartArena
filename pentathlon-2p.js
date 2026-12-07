@@ -1326,14 +1326,14 @@
     if(!$('pentaExportOptions').hidden&&!event.target.closest('.penta-export-menu'))setExportOpen(false);
   });
   document.addEventListener('keydown',event=>{
-    if(document.body.classList.contains('penta-seer-active')||resetPending||window.DartArenaDialog.isOpen())return;
+    if(resetPending||window.DartArenaDialog.isOpen())return;
     if(event.key==='Escape'&&!$('pentaExportOptions').hidden){setExportOpen(false);$('pentaExport').focus()}
   });
   $('pentaStatsOpen').addEventListener('click',()=>setStatsOpen(!statsOpen));
   $('pentaStatsClose').addEventListener('click',()=>setStatsOpen(false));
   $('pentaStatsBackdrop').addEventListener('click',()=>setStatsOpen(false));
   document.addEventListener('keydown',event=>{
-    if(document.body.classList.contains('penta-seer-active')||resetPending||window.DartArenaDialog.isOpen())return;
+    if(resetPending||window.DartArenaDialog.isOpen())return;
     if(event.key==='Escape'&&statsOpen)setStatsOpen(false);
   });
 
@@ -1472,7 +1472,7 @@
     commitX01({score:0,bust:true,doubleConfirmed:false,darts:3});
   });
   document.addEventListener('keydown',event=>{
-    if(document.body.classList.contains('penta-seer-active')||resetPending||window.DartArenaDialog.isOpen())return;
+    if(resetPending||window.DartArenaDialog.isOpen())return;
     if(rivalTurn()&&!event.ctrlKey&&!event.altKey&&!event.metaKey&&(/^[0-9]$/.test(event.key)||event.key==='Enter'||event.key==='Backspace')){event.preventDefault();event.stopImmediatePropagation();return}
     // On the result/review screen Enter means "Neste øvelse", even if
     // keyboard focus remains on a control from the just-completed exercise.
