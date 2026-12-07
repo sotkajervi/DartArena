@@ -155,7 +155,8 @@ function submit(state,payload){
      if(bonus)points+=100;
    }
    Object.assign(entry,{round:turn,codes,points,bonus,target});
-   s.visits.push(entry);s.round[p]+=expected;s.scores[p]+=points;
+   // Shanghai uses three darts at one target; doubles use one dart per target.
+   s.visits.push(entry);s.round[p]+=block?expected:1;s.scores[p]+=points;
    if(s.round[0]>33&&s.round[1]>33){s.status='finished';s.winner=s.scores[0]===s.scores[1]?null:(s.scores[0]>s.scores[1]?0:1)}
    else s.turn=s.round[1-p]<s.round[p]?1-p:s.firstStarter;
  }else if(kind==='sixty_one'){
