@@ -72,3 +72,29 @@ test('JDC maps physical darts to Shanghai, ordered doubles, bull and final Shang
  s.round[0]=33;s.round[1]=34;r=round(s,['S20','D20','T20']);a.equal(r.p.next.status,'finished');a.equal(r.p.next.scores[0],220);
  a.equal(round(s,['S20',null,'T20']),null);
 });
+
+test('Local JDC visits every Shanghai target and all doubles for both players, without skipping',()=>{
+ for(const starter of [0,1]){
+   let s=E.init({game:'jdc',name1:'A',name2:'B',bestOf:1,starter});
+   const targets=[...Array.from({length:6},(_,i)=>({r:i+1,hits:['S'+(10+i),'D'+(10+i),'T'+(10+i)],points:6*(10+i)+100})),
+     ...Array.from({length:7},(_,i)=>({r:7+3*i,hits:[0,1,2].map(j=>'D'+(3*i+j===20?25:3*i+j+1)),points:i===6?200:150})),
+     ...Array.from({length:6},(_,i)=>({r:28+i,hits:['S'+(15+i),'D'+(15+i),'T'+(15+i)],points:6*(15+i)+100}))];
+   let points=0;
+   for(const t of targets){
+     for(const p of [starter,1-starter]){
+       a.equal(s.turn,p);a.equal(E.round(s),t.r);
+       const result=round(s,t.hits);a.ok(result);
+       a.equal(result.p.next.visits.at(-1).points,t.points);
+       s=result.p.next;a.equal(s.scores[p],points+t.points);
+     }
+     points+=t.points;
+   }
+   a.equal(s.status,'finished');a.equal(s.winner,null);
+   a.deepEqual(Array.from(s.round),[34,34]);a.deepEqual(Array.from(s.scores),[3380,3380]);
+   for(const p of [0,1]){
+     const visits=s.visits.filter(v=>v.player===p);
+     a.equal(visits.length,19);a.equal(visits.reduce((n,v)=>n+v.codes.length,0),57);
+   }
+   const undone=E.undo(s);a.equal(undone.status,'playing');a.equal(E.round(undone),33);
+ }
+});
