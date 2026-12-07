@@ -27,10 +27,48 @@ test('Half-It DartCounter exact choice and color rules remain in existing engine
  s.round[0]=10;r=round(s,['S20','S18','S13']);a.equal(r.p.next.scores[0],51);
  a.equal(round(s,['T20',null,'S19']),null);
 });
-test('only the three authorized games are supported; no independent camera implementation',()=>{
- for(const g of ['sixty_one','jdc','chicago'])a.equal(S.supports(g),false);
- a.equal(round(init('jdc'),['S20','S20','S20']),null);
+test('only the five authorized games are supported; no independent camera implementation',()=>{
+ for(const g of ['cricket','half_standard','half_dartcounter','sixty_one','jdc'])a.equal(S.supports(g),true);
+ a.equal(S.supports('chicago'),false);
+ a.equal(round(init('chicago'),['S20','S20','S20']),null);
  const js=fs.readFileSync('local-special.js','utf8'),html=fs.readFileSync('local-special.html','utf8');
  a.match(js,/Core\.mountVisitPanel\(/);a.match(js,/DartArenaSeerAccount\?\.load\(/);a.match(html,/id="specialSeerMount" hidden/);
  a.doesNotMatch(js,/new SeerTrackingV2|createSocket\(/);
+});
+
+test('61 requires a legal ordered double-out; early checkout, bust and highscore use the original attempt engine',()=>{
+ const s=init('sixty_one');
+ let r=round(s,['T7','D20',null],[true,true,true]);
+ a.equal(r.p.darts,2);a.equal(r.p.next.visits[0].hit,true);a.equal(r.p.next.target[0],66);a.equal(r.p.next.high61[0],61);a.equal(r.p.next.attempts[0],1);
+ a.equal(s.target[0],61);a.equal(s.visits.length,0);
+ for(const hits of [['T20','S1','MISS'],['T20','D1','MISS'],['T20','MISS','MISS'],['S20','S20','S20'],['T19','S4','MISS']]){
+   r=round(s,hits);a.equal(r.p.next.visits[0].hit,false);a.equal(r.p.next.target[0],60);a.equal(r.p.next.high61[0],0);
+ }
+ r=round(s,['T20',null,null],[true,true,false]);a.equal(r.p.darts,1);a.equal(r.p.next.target[0],60);
+ r=round(s,['T7',null,'D20']);a.equal(r,null);
+ s.target[0]=50;r=round(s,['D25',null,null],[true,true,false]);a.equal(r.p.darts,1);a.equal(r.p.next.target[0],55);
+ s.target[0]=170;r=round(s,['T20','T20','D25']);a.equal(r.p.next.high61[0],170);a.equal(r.p.next.target[0],170);
+ s.paused=true;a.equal(round(s,['T20','T20','D25']),null);
+});
+test('61 existing timer, equal attempts and sudden death remain authoritative',()=>{
+ let s=init('sixty_one');s.phaseStart=Date.now()-11*60000;
+ s=round(s,['T7','D20',null],[true,true,false]).p.next;
+ a.equal(E.tick(s),s); // opponent still owes an attempt
+ s=round(s,['T20','MISS','MISS']).p.next;
+ s=E.tick(s);a.equal(s.status,'finished');a.equal(s.winner,0);
+ s=init('sixty_one');s.phaseStart=Date.now()-11*60000;s=E.tick(s);a.equal(s.sudden,true);
+ s=round(s,['T7','D20',null],[true,true,false]).p.next;
+ s=round(s,['T20','MISS','MISS']).p.next;a.equal(s.status,'finished');a.equal(s.winner,0);
+});
+test('JDC maps physical darts to Shanghai, ordered doubles, bull and final Shanghai using existing points engine',()=>{
+ const s=init('jdc');
+ let r=round(s,['S10','D10','T10']);a.equal(r.p.next.scores[0],160);a.equal(r.p.next.visits[0].bonus,true);
+ r=round(s,['S10','D11','T10']);a.equal(r.p.next.scores[0],40);
+ s.round[0]=7;r=round(s,['D1','D2','D3']);a.equal(r.p.next.scores[0],150);a.equal(r.p.next.round[0],10);
+ r=round(s,['D2','D1','D3']);a.equal(r.p.next.scores[0],50);
+ s.round[0]=25;r=round(s,['D19','D20','D25']);a.equal(r.p.next.scores[0],200);a.equal(r.p.next.round[0],28);
+ r=round(s,['D19','D20','S25']);a.equal(r.p.next.scores[0],100);
+ s.round[0]=28;r=round(s,['S15','D15','T15']);a.equal(r.p.next.scores[0],190);
+ s.round[0]=33;s.round[1]=34;r=round(s,['S20','D20','T20']);a.equal(r.p.next.status,'finished');a.equal(r.p.next.scores[0],220);
+ a.equal(round(s,['S20',null,'T20']),null);
 });
