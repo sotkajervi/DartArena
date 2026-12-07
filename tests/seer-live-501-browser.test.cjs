@@ -285,6 +285,35 @@ test('owner 501 connects with stored ID, auto scores once, removes automatically
   a.deepEqual(afterManual.visits[2].seerHits,['S3','S3','MISS']);
   a.deepEqual(afterManual.visits[3].seerHits,['S19','S3','S3']);
   a.equal(afterManual.scores[0],935);a.equal(afterManual.scores[1],947);
+  // Last-visit editing uses the same picker, with a separate unsaved draft.
+  await p.waitForFunction(()=>!document.querySelector('#saDart0').disabled);
+  await p.locator('#saDetails').evaluate(e=>e.open=true);
+  await p.locator('#saEdit').click();
+  a.equal(await p.locator('#saDart0').isVisible(),false);
+  a.equal(await p.locator('#saEditTileHit1').textContent(),'S3');
+  await p.locator('#saEditTile1').click();
+  a.equal(await p.locator('#saPicker').isVisible(),true);
+  a.equal(await p.locator('#saPicker [data-hit="S3"]').getAttribute('aria-pressed'),'true');
+  await p.locator('#saPicker [data-hit="T3"]').click();
+  a.equal(await p.locator('#saEditTileHit1').textContent(),'T3');
+  a.equal(await p.locator('#saPicker').isVisible(),false);
+  a.equal(await p.evaluate(()=>JSON.parse(localStorage.getItem('dartarena-local-h2h-state-v1')).scores[1]),947);
+  await p.locator('#saCancelEdit').click();
+  await p.locator('#saEdit').click();
+  a.equal(await p.locator('#saEditTileHit1').textContent(),'S3');
+  await p.locator('#saEditTile1').click();await p.locator('#saPicker [data-hit="T3"]').click();
+  await p.locator('#saSaveEdit').click();
+  const correctedVisit=await p.evaluate(()=>JSON.parse(localStorage.getItem('dartarena-local-h2h-state-v1')));
+  a.equal(correctedVisit.scores[1],941);a.deepEqual(correctedVisit.visits[3].seerHits,['S19','T3','S3']);
+  await p.evaluate(()=>{window.calFrame('auto4');window.calFrame('auto4');});
+  await p.waitForFunction(()=>!document.querySelector('#saDart0').disabled);
+  a.equal(await p.locator('#saTileHit1').textContent(),'–');
+  // A new throw cancels an unsaved previous-visit edit, without losing the new dart.
+  await p.locator('#saEdit').click();
+  await p.locator('#saEditTile0').click();
+  await p.evaluate(()=>window.calFrame('auto4',[3]));
+  a.equal(await p.locator('#saPicker').isVisible(),false);
+  a.equal(await p.locator('#saTileHit0').textContent(),'S3');
   // An occupied last snapshot must still keep the safety guard, even
   // if a player mistakenly confirms that the board is empty.
   await p.waitForFunction(()=>!document.querySelector('#saDart0').disabled);

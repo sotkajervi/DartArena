@@ -44,7 +44,7 @@
    // Match-scoped preference is separate from score/undo snapshots and never contains Board ID.
    const modeKey='dartarena-seer-local-501-mode-v1';
    const restoredMatch=current()?.id||null;
-   let selectedMode=null,modeMatch=null,startupMatch=null,startupAllowed=false,preparing=false,preflightEmptyAt=null,firstStartPending=false,setupChoice=false,picker=null;
+   let selectedMode=null,modeMatch=null,startupMatch=null,startupAllowed=false,preparing=false,preflightEmptyAt=null,firstStartPending=false,setupChoice=false,picker=null,editDraft=null,editState=null;
    // A normal recalibration is not a fault. Never associate physical tracks across calibration epochs.
    let calibrationBoundary=false,calibrationReview=false,reviewApproved=false,lastCompleteEmpty=false;
    function rememberMode(mode){
@@ -72,24 +72,37 @@
    if(matchLog){matchLog.textContent=tr('Kastelogg','Throw log');matchLog.onclick=exportLog;}
    function closePicker(){picker=null;if(pickerDialog.open)pickerDialog.close()}
    const liveEditable=()=>enabled&&online&&!editing&&!committing&&['capture','resolve'].includes(phase)&&!!bound&&context()===bound;
-   function openPicker(i){
-     if(!liveEditable())return;
-     picker={index:i,state:bound};clearPending();
+   function openPicker(i,previous=false){
+     if(previous?(!validEdit()||i>=editDraft.length):!liveEditable())return;
+     picker={index:i,state:previous?editState:bound,previous};clearPending();
      $('saPickerTitle').textContent=tr('Korriger pil ','Correct dart ')+(i+1);
-     const hit=hits()[i];
+     const hit=previous?editDraft[i]:hits()[i];
      for(const b of pickerDialog.querySelectorAll('[data-hit]'))b.setAttribute('aria-pressed',String(b.dataset.hit===hit));
      if(!pickerDialog.open)pickerDialog.showModal();
      sync();
    }
-   for(let i=0;i<3;i++)$('saTile'+i).onclick=()=>openPicker(i);
+   function editableLast(s){
+      const old=last&&s?.id===last.match?s.visits[last.index]:null;
+      return !!(old?.seerHits&&s.status==='playing'&&engine.editableIndices(s,old.player).includes(last.index));
+    }
+    function validEdit(){return editing&&!!editDraft&&current()===editState&&editableLast(editState)}
+    function cancelEdit(){if(picker?.previous)closePicker();editing=false;editDraft=null;editState=null}
+    for(let i=0;i<3;i++){
+      $('saTile'+i).onclick=()=>openPicker(i);
+      $('saDart'+i).parentElement.hidden=true;
+      const b=document.createElement('button');b.type='button';b.id='saEditTile'+i;b.className='seer-live-tile';
+      const label=document.createElement('span');label.textContent=tr('Pil ','Dart ')+(i+1);
+      const value=document.createElement('strong');value.id='saEditTileHit'+i;
+      b.append(label,value);$('saDarts').append(b);b.onclick=()=>openPicker(i,true);
+    }
    $('saPickerClose').onclick=()=>{closePicker();sync()};
    pickerDialog.addEventListener('cancel',e=>{e.preventDefault();closePicker();sync()});
    pickerDialog.addEventListener('close',()=>{if(!pickerDialog.open&&picker){picker=null;sync()}});
    pickerDialog.addEventListener('click',e=>{
      const b=e.target.closest('[data-hit]');if(!b||!picker)return;
-     if(!liveEditable()||picker.state!==bound){closePicker();sync();return}
+     if(picker.previous?(!validEdit()||picker.state!==editState):(!liveEditable()||picker.state!==bound)){closePicker();sync();return}
      const i=picker.index,h=b.dataset.hit;if(points(h)===null)return;
-     overrides[i]=h;reviewApproved=false;clearPending();closePicker();sync();
+     if(picker.previous)editDraft[i]=h;else{overrides[i]=h;reviewApproved=false;clearPending()}closePicker();sync();
    });
    function renderLive(c){
      const active=liveEditable()&&!!c;
@@ -128,7 +141,7 @@
      identity:()=>bound,finish:()=>finishRemoval('empty_board')
    });
    function watchRemoval(){removalWatch.sync()}
-   function guard(reason,reset=true){lastCompleteEmpty=false;calibrationBoundary=false;calibrationReview=false;reviewApproved=false;closePicker();startupWatch.cancel();startupAllowed=false;clearPending();clearEmpty();boardOccupied=false;sawMiss=false;sawOther=false;removedBy=null;bound=null;overrides=[null,null,null];phase='guard';notice=reason||'';if(reset&&tracker)tracker.remove()}
+   function guard(reason,reset=true){cancelEdit();lastCompleteEmpty=false;calibrationBoundary=false;calibrationReview=false;reviewApproved=false;closePicker();startupWatch.cancel();startupAllowed=false;clearPending();clearEmpty();boardOccupied=false;sawMiss=false;sawOther=false;removedBy=null;bound=null;overrides=[null,null,null];phase='guard';notice=reason||'';if(reset&&tracker)tracker.remove()}
    function waitRemoval(reason){closePicker();clearPending();clearEmpty();bound=null;phase='removal';notice=reason||'';tracker?.confirm()}
    function release(){
      if(!tracker||phase!=='removal'||!Core.hasEmptyEvidence(tracker))return;
@@ -157,7 +170,7 @@
    toggle.addEventListener('change',()=>{if(!current()&&!toggle.disabled)setupChoice=toggle.checked;prepareSelected()});
    function resetSetup(){if(current())return;setupChoice=account?.defaultEnabled===true;refreshSetup();prepareSelected()}
    function stop(reason='manual_disconnect'){
-     epoch++;lastCompleteEmpty=false;calibrationBoundary=false;calibrationReview=false;reviewApproved=false;closePicker();startupWatch.cancel();startupAllowed=false;preparing=false;preflightEmptyAt=null;firstStartPending=false;clearPending();clearEmpty();boardOccupied=false;sawMiss=false;sawOther=false;removedBy=null;if(timer!==null){clearInterval(timer);timer=null}
+     epoch++;cancelEdit();lastCompleteEmpty=false;calibrationBoundary=false;calibrationReview=false;reviewApproved=false;closePicker();startupWatch.cancel();startupAllowed=false;preparing=false;preflightEmptyAt=null;firstStartPending=false;clearPending();clearEmpty();boardOccupied=false;sawMiss=false;sawOther=false;removedBy=null;if(timer!==null){clearInterval(timer);timer=null}
      if(socket){log(reason);const s=socket;socket=null;Core.closeSocket(s)}
      enabled=false;online=false;phase='off';bound=null;tracker=null;editing=false;overrides=[null,null,null];notice='';manual(true);sync();
    }
@@ -216,7 +229,7 @@
      }
      const remembered=selectedMode==='seer'||selectedMode==='manual';
      panel.hidden=!account||!supportsMatch(s)||(!enabled&&!toggle.checked&&!records.length&&!remembered&&!(restoredMatch===s.id&&selectedMode===null&&account.board));
-     if(panel.hidden){closePicker();renderLive(null);if(enabled&&!s)stop();return}
+     if(panel.hidden){cancelEdit();closePicker();renderLive(null);if(enabled&&!s)stop();return}
      if(enabled){
        if(!committing&&['capture','resolve'].includes(phase)&&c!==bound){waitRemoval(tr('Turen er endret. Venter på tom skive.','Turn changed. Waiting for empty board.'));release()}
        if(phase==='guard'&&online&&c&&tracker){
@@ -232,12 +245,18 @@
      $('saConnection').textContent=online?'● '+tr('Tilkoblet','Connected'):enabled?tr('Kobler til …','Connecting …'):tr('Manuell','Manual');
      $('saConnection').style.color=online?'#00eaf4':'';
      $('saStatus').textContent=notice||(!enabled?tr('Manuell scoring aktiv.','Manual scoring active.'):!online?tr('Venter på SEER.','Waiting for SEER.'):!c?tr('Venter på spillerens tur.','Waiting for human turn.'):phase==='guard'?tr('Venter på stabil tom skive.','Waiting for stable empty board.'):phase==='removal'?tr('Venter på tom skive.','Waiting for empty board.'):phase==='resolve'?tr('Pilene er tatt ut – retter eller registrerer runden.','Darts removed – resolving or recording visit.'):boardOccupied?tr('Ta ut pilene for å registrere runden.','Remove darts to register the visit.'):tr('Klar for kast.','Ready for throws.'));
-     if(picker&&(!liveEditable()||picker.state!==bound))closePicker();
+     if(editing&&!validEdit())cancelEdit();
+     if(picker&&(picker.previous?(!validEdit()||picker.state!==editState):(!liveEditable()||picker.state!==bound)))closePicker();
      renderLive(c);
      $('saDarts').hidden=!editing;
-     const display=editing?overrides:['capture','resolve'].includes(phase)?hits():last?.hits||[null,null,null];
-     for(let i=0;i<3;i++){const el=$('saDart'+i);const v=display[i]||'';if(el.value!==v)el.value=v;el.disabled=editing?i>=last.hits.length:!(online&&['capture','resolve'].includes(phase)&&c===bound)}
-     const p=c&&['capture','resolve'].includes(phase)?proposal(c.scores[c.turn],hits()):null;
+     const display=editing?editDraft:['capture','resolve'].includes(phase)?hits():last?.hits||[null,null,null];
+     for(let i=0;i<3;i++){const el=$('saDart'+i);const v=display[i]||'';if(el.value!==v)el.value=v;el.disabled=editing?i>=editDraft.length:!(online&&['capture','resolve'].includes(phase)&&c===bound);
+       const b=$('saEditTile'+i);b.hidden=!editing||i>=editDraft.length;b.disabled=!editing||i>=editDraft.length;
+       const label=v==='MISS'?tr('BOM','MISS'):v==='D25'?'BULL':v==='S25'?'25':v||'–';
+       $('saEditTileHit'+i).textContent=label;b.dataset.corrected=String(editing&&v!==last.hits[i]);
+       b.setAttribute('aria-label',tr('Korriger pil ','Correct dart ')+(i+1)+': '+label)
+     }
+     const p=!editing&&c&&['capture','resolve'].includes(phase)?proposal(c.scores[c.turn],hits()):null;
      const compact=display.map(h=>h==='MISS'?tr('BOM','MISS'):h==='D25'?'BULL':h||'–').join(' · ');
      if($('saCompactHits').textContent!==compact)$('saCompactHits').textContent=compact;
      $('saTotal').textContent=p?(p.kind==='bust'?'BUST':p.score+' P'):display.some(Boolean)?display.reduce((n,h)=>n+(points(h)||0),0)+' P':'–';
@@ -248,7 +267,7 @@
      $('saRearm').textContent=initialStart?'Start!':tr('Skiven er tom – fortsett','Board empty – continue');
      if(initialStart)$('saStatus').textContent=tr('Sørg for at skiven er tom før du starter.','Make sure the board is empty before starting.');
      const old=last&&s?.id===last.match?s.visits[last.index]:null;
-     const editable=old?.seerHits&&s.status==='playing'&&engine.editableIndices(s,old.player).includes(last.index);
+     const editable=editableLast(s);
      $('saEdit').hidden=!editable||editing||!!picker||phase==='resolve'||phase==='capture'&&(hits().some(Boolean)||boardOccupied);
      $('saSaveEdit').hidden=!editing;$('saCancelEdit').hidden=!editing;
      $('saZero').hidden=!canZero();
@@ -284,6 +303,7 @@
          if(s!==socket||!online||!enabled)return;lastPing=Date.now();const score=cleanScore(input);if(!score?.throwId)return;
          if(score.calibrationError){log('score',{score,proposal:raw()});stop('calibration_error');notice=tr('Kalibreringsfeil. Manuell scoring aktiv.','Calibration error. Manual scoring active.');return sync()}
          if(tracker.seen.has(score.throwId))return;
+         if(editing&&score.observations.some(o=>o.dx||o.dy))cancelEdit();
          const previousCalibration=tracker.calibrationId;
          const calibrationChanged=previousCalibration!=null&&score.calibrationId!=null&&previousCalibration!==score.calibrationId;
          // While preparing, never send an observation to the scoring path.
@@ -341,7 +361,7 @@
        timer=setInterval(sync,Core.timing.pollMs);s.connect();
      }catch{if(ticket===epoch){stop('connect_error');notice=tr('SEER kunne ikke startes. Manuell scoring aktiv.','SEER could not start. Manual scoring active.');sync()}}
    }
-   for(let i=0;i<3;i++)$('saDart'+i).onchange=()=>{if(editing||['capture','resolve'].includes(phase)){overrides[i]=$('saDart'+i).value;reviewApproved=false;clearPending();sync()}};
+   for(let i=0;i<3;i++)$('saDart'+i).onchange=()=>{if(editing)return;if(['capture','resolve'].includes(phase)){overrides[i]=$('saDart'+i).value;reviewApproved=false;clearPending();sync()}};
    $('saRearm').onclick=()=>{if(!enabled||!context()||phase!=='guard'||!tracker?.canManualRearm())return;const initial=firstStartPending;if(!initial&&!window.confirm(tr('Er skiven helt tom?','Is the board completely empty?')))return;if(tracker.manualRearm()){preparing=false;preflightEmptyAt=null;tracker.closed=false;startupWatch.cancel();startupAllowed=false;log('manual_rearm',{reason:initial?'start_button':'board_clear_button'});sync()}};
    $('saEnd').onclick=()=>{
      if(enabled&&online&&calibrationReview&&phase==='resolve'&&context()&&context()===bound&&!editing&&!picker){
@@ -363,9 +383,9 @@
    };
    $('saManual').onclick=()=>{rememberMode('manual');stop()};
    $('saResume').onclick=()=>connect();
-   $('saEdit').onclick=()=>{if(!last||picker)return;$('saDetails').open=true;editing=true;clearPending();overrides=[...last.hits,...Array(3-last.hits.length).fill(null)];sync()};
-   $('saCancelEdit').onclick=()=>{editing=false;overrides=[null,null,null];sync()};
-   $('saSaveEdit').onclick=()=>{if(!editing||!last)return;const s=current(),h=overrides.slice(0,last.hits.length),p=proposal(last.rest,[...h,...Array(3-h.length).fill(null)]);if(!p)return;try{if(correct(s,last.index,p,h)){log('visit_corrected',{index:last.index,confirmation:{hits:h,total:p.score}});last.hits=h;editing=false;overrides=[null,null,null];sync()}}catch(e){notice=e.message;sync()}};
+   $('saEdit').onclick=()=>{if(!editableLast(current())||picker||phase==='resolve'||phase==='capture'&&(hits().some(Boolean)||boardOccupied))return;$('saDetails').open=true;editing=true;editState=current();editDraft=last.hits.slice();clearPending();clearEmpty();sync()};
+   $('saCancelEdit').onclick=()=>{cancelEdit();sync()};
+   $('saSaveEdit').onclick=()=>{if(!validEdit()||picker)return;const s=editState,target=last,h=editDraft.slice(),p=proposal(target.rest,[...h,...Array(3-h.length).fill(null)]);if(!p)return;try{if(correct(s,target.index,p,h)){log('visit_corrected',{index:target.index,confirmation:{hits:h,total:p.score}});target.hits=h;cancelEdit();sync()}}catch(e){notice=e.message;sync()}};
    function exportLog(){if(!account||!records.length)return;const blob=new Blob([JSON.stringify({format:'dartarena-seer-v1',algorithm:'tracking-v2.7-manual-end-rearm',gameFormat:current()?.format,events:records},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='dartarena-seer-'+(current()?.format||501)+'-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
    $('saLog').onclick=exportLog;
    // Collapsing only changes presentation, never socket state or scoring.
