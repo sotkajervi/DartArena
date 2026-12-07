@@ -172,6 +172,8 @@ test('Same SEER panel across six local games, Owner-only, automatic scoring and 
     a.equal(await p.locator('body.local-chicago-x01-playing').count(),1);
     a.equal(await p.locator('#specialGameName').textContent(),'301 DIDO');
     a.match(await p.locator('#specialInfo').textContent(),/DOUBLE IN/);
+    a.equal(await p.locator('#specialSeerRest0').textContent(),'Rest: 301');
+    a.equal(await p.locator('#specialSeerRest1').isVisible(),false);
     a.equal(await p.locator('#specialX01').isVisible(),false);
     a.equal(await p.locator('#saTotal').isVisible(),false);
     await p.evaluate(()=>{
@@ -187,7 +189,10 @@ test('Same SEER panel across six local games, Owner-only, automatic scoring and 
       };
       window.chicagoEmpty=()=>send([0,1,2,3].map(Cam=>({Cam,darts:1,dx:0,dy:0,score:0,base_score:0,multiplier:1})));
     });
-    await p.evaluate(()=>{window.chicagoThrow([[20,3],[20,2],[20,3]]);window.chicagoEmpty();window.chicagoEmpty()});
+    await p.evaluate(()=>window.chicagoThrow([[20,3],[20,2],[20,3]]));
+    a.equal(await p.locator('#specialSeerRest0').textContent(),'Rest: 201');
+    a.equal(await p.locator('#specialScore0').textContent(),'301');
+    await p.evaluate(()=>{window.chicagoEmpty();window.chicagoEmpty()});
     await p.waitForFunction(()=>document.querySelector('#specialScore0').textContent==='201');
     await p.locator('#saDetails summary').click();await p.locator('#saManual').click();
     a.equal(await p.locator('#specialX01').isVisible(),true);
@@ -198,6 +203,8 @@ test('Same SEER panel across six local games, Owner-only, automatic scoring and 
     }
     await score(0);await score(100);await score(0);await score(101,true);
     a.equal(await p.locator('#specialGameName').textContent(),'Cricket');
+    a.equal(await p.locator('#specialSeerRest0').isVisible(),false);
+    a.equal(await p.locator('#specialSeerRest1').isVisible(),false);
     a.equal(await p.locator('.special-cricket-vertical.my-turn-p2').isVisible(),true);
     a.equal(await p.locator('body.local-cricket-playing').count(),1);
     a.equal(await p.locator('#specialDarts0').textContent(),'0');
@@ -216,7 +223,10 @@ test('Same SEER panel across six local games, Owner-only, automatic scoring and 
     a.equal(await p.evaluate(()=>window.originalChicagoPanel===document.querySelector('#saDetails')),true);
     await p.locator('#saResume').click();await p.locator('#saRearm').waitFor({timeout:7000});await p.locator('#saRearm').click();
     await p.waitForFunction(()=>!document.querySelector('#saTile0').disabled);
-    await p.evaluate(()=>{window.chicagoThrow([[20,3],[20,3],[20,3]]);window.chicagoEmpty();window.chicagoEmpty()});
+    await p.evaluate(()=>window.chicagoThrow([[20,3],[20,3],[20,3]]));
+    a.equal(await p.locator('#specialSeerRest0').textContent(),'Rest: 321');
+    a.equal(await p.locator('#specialScore0').textContent(),'501');
+    await p.evaluate(()=>{window.chicagoEmpty();window.chicagoEmpty()});
     await p.waitForFunction(()=>document.querySelector('#specialScore0').textContent==='321');
     a.equal(await p.locator('#specialDarts0').textContent(),'3');
     a.deepEqual(errors,[]);await p.close();
