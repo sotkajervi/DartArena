@@ -21,6 +21,7 @@ let state=null,pendingCheckout=null,editingIndex=null,betweenTimer=null,botTimer
   botConfig=null,botRecorded=false,message='Skriv score og trykk Enter.',isError=false;
 let fx=null,fxMatchId=null;
 let seerLive=null;
+const didoField=document.getElementById('localDidoField'),didoToggle=document.getElementById('localDido');
 const ui={
   setup:$('localSetup'),setupForm:$('localSetupForm'),setupError:$('localSetupError'),
   name1:$('localName1'),name2:$('localName2'),format:$('localFormat'),bestOf:$('localBestOf'),
@@ -40,6 +41,13 @@ const ui={
   correctionContext:$('localCorrectionContext'),correctionError:$('localCorrectionError'),
   correctionCheckout:$('localCorrectionCheckout'),correctionDarts:$('localCorrectionDarts')
 };
+const doubleInLabel=document.createElement('label');
+doubleInLabel.className='field ai-rival-double-in';doubleInLabel.style.cssText='display:flex;gap:9px;align-items:center;margin:10px 0';
+doubleInLabel.innerHTML='<input id="localDoubleIn" type="checkbox"> Første tellende pil traff dobbel (DOUBLE IN)';
+doubleInLabel.hidden=true;doubleInLabel.style.display='none';ui.scoreForm.prepend(doubleInLabel);
+const doubleInCheck=$('localDoubleIn');
+function updateDido(){if(!didoField||!didoToggle)return;didoField.hidden=ui.format.value!=='301'||ui.opponentType.value==='bot';didoToggle.disabled=didoField.hidden}
+ui.format.addEventListener('change',updateDido);ui.opponentType.addEventListener('change',updateDido);updateDido();
 if(!simulation)window.DartArenaLocalNameHistory?.attach(['localName1','localName2']);
 function showMessage(text,error=false){message=text;isError=error;ui.message.textContent=text;ui.message.classList.toggle('is-error',error)}
 function safeSave(){
@@ -142,7 +150,7 @@ mobileMatch.addEventListener('change',syncMobileControls);
 syncMobileControls();
 ui.keypad.addEventListener('click',event=>{
   const button=event.target.closest('button');
-  if(!button||!state||state.status!=='playing'||pendingCheckout||editingIndex!==null||
+  if(seerLive?.active()||!button||!state||state.status!=='playing'||pendingCheckout||editingIndex!==null||
      !ui.checkout.hidden||!ui.correction.hidden)return;
   const digit=button.dataset.keypadDigit,action=button.dataset.keypadAction;
   if(digit!==undefined){
@@ -228,7 +236,7 @@ function render(){
   if(!state){seerLive?.sync();ensureFx();window.DartArenaLocalResults?.syncX01(null,newMatch);return;}
   ensureFx();
   ui.opponentLabel.textContent=botConfig?'BOT':'SPILLER 2';
-  statValue('localFormatLabel',state.format);
+  statValue('localFormatLabel',state.doubleIn?'301 DI/DO':state.format);
   $('localSetLabel').hidden=state.mode!=='sets';
   statValue('localSetLabel','Set '+state.currentSet);
   statValue('localLegLabel','Leg '+state.leg);
@@ -273,6 +281,7 @@ function render(){
   }
   const playing=state.status==='playing';
   const humanTurn=playing&&(!botConfig||state.turn===0);
+  const opening=humanTurn&&state.doubleIn&&!state.entered[state.turn];doubleInLabel.hidden=!opening;doubleInLabel.style.display=opening?'flex':'none';
   ui.scoreForm.hidden=!humanTurn;ui.keypad.hidden=!humanTurn;
   ui.bust.disabled=!humanTurn;ui.submit.disabled=!humanTurn;ui.score.disabled=!humanTurn;
   ui.between.hidden=state.status!=='between';ui.finished.hidden=state.status!=='finished';
@@ -412,7 +421,7 @@ function commit(fn,msg,fxAction=null){
     ui.checkout.hidden=true;
     editingIndex=null;
     ui.correction.hidden=true;
-    ui.score.value='';
+    ui.score.value='';doubleInCheck.checked=false;
     showMessage(msg||'Score registrert.');
     safeSave();render();
     if(fxAction==='submit')fx?.acceptLocalTransition(beforeFx,state,'submit');
@@ -480,7 +489,7 @@ ui.setupForm.addEventListener('submit',async event=>{
     const opponent=selectedBot?persona+' BOT ('+Math.round(selectedLevel)+')':ui.name2.value;
     const created=E.setup({name1:ui.name1.value,name2:opponent,
       format:simulation?501:ui.format.value,mode:ui.mode.value,bestOf:ui.bestOf.value,
-      bestOfSets:ui.bestOfSets.value,starter});
+      bestOfSets:ui.bestOfSets.value,starter,doubleIn:!simulation&&!selectedBot&&ui.format.value==='301'&&didoToggle?.checked===true});
     let coinAnimationFailed=false;
     if(useCoin){
       coinBusy=true;
@@ -509,20 +518,21 @@ ui.setupForm.addEventListener('submit',async event=>{
 });
 ui.scoreForm.addEventListener('submit',event=>{
   event.preventDefault();
-  if(!state||state.status!=='playing'||pendingCheckout||(botConfig&&state.turn===1))return;
+  if(seerLive?.active()||!state||state.status!=='playing'||pendingCheckout||(botConfig&&state.turn===1))return;
   const raw=ui.score.value.trim();
   if(!raw){showMessage('Skriv en score fra 0 til 180.',true);return}
   const value=Number(raw);
   if(!Number.isInteger(value)||value<0||value>180){showMessage('Scoren må være fra 0 til 180.',true);return}
+  if(state.doubleIn&&!state.entered[state.turn]&&value>0&&!doubleInCheck.checked){showMessage('301 Double In: Bekreft første tellende dobbel, eller registrer 0.',true);return}
   if(value===state.scores[state.turn]){openCheckout(value);return}
   const p=state.turn,old=state.scores[p];
   const isBust=value>old||old-value===1;
-  commit(()=>E.submit(state,value),isBust?'BUST – '+player(p)+' beholder '+old+'.':'Registrert: '+value+' poeng.','submit');
+  commit(()=>E.submit(state,value,{doubleInConfirmed:doubleInCheck.checked}),isBust?'BUST – '+player(p)+' beholder '+old+'.':'Registrert: '+value+' poeng.','submit');
 });
 // Keyboard-first scoring: after a mouse click elsewhere, the first digit
 // redirects typing to the score field. Enter then submits the same form.
 document.addEventListener('keydown',event=>{
-  if(event.defaultPrevented||event.ctrlKey||event.altKey||event.metaKey||
+  if(seerLive?.active()||event.defaultPrevented||event.ctrlKey||event.altKey||event.metaKey||
       event.isComposing||!state||state.status!=='playing'||
       pendingCheckout||editingIndex!==null||!ui.checkout.hidden||!ui.correction.hidden||
       (botConfig&&state.turn===1))return;
@@ -537,7 +547,7 @@ document.addEventListener('keydown',event=>{
   }
 });
 $('localBust').addEventListener('click',()=>{
-  if(!state||state.status!=='playing'||(botConfig&&state.turn===1))return;
+  if(seerLive?.active()||!state||state.status!=='playing'||(botConfig&&state.turn===1))return;
   const name=player(state.turn);
   commit(()=>E.bust(state),'BUST for '+name+'.');
 });
@@ -572,7 +582,7 @@ ui.checkoutForm.addEventListener('submit',event=>{
   event.preventDefault();
   if(!pendingCheckout||!state||state.turn!==pendingCheckout.player)return closeCheckout();
   const score=pendingCheckout.score,darts=Number(ui.checkoutDarts.value),name=player(state.turn);
-  commit(()=>E.submit(state,score,{doubleConfirmed:true,darts}),name+' sjekket ut '+score+' med '+darts+' pil'+(darts===1?'':'er')+'.','submit');
+  commit(()=>E.submit(state,score,{doubleConfirmed:true,darts,doubleInConfirmed:doubleInCheck.checked}),name+' sjekket ut '+score+' med '+darts+' pil'+(darts===1?'':'er')+'.','submit');
 });
 $('localCheckoutCancel').addEventListener('click',closeCheckout);
 $('localCheckoutBust').addEventListener('click',()=>{
@@ -697,9 +707,11 @@ if(!simulation&&$('seer501Setup'))window.addEventListener('DOMContentLoaded',()=
       if(!old?.seerHits||!E.editableIndices(state,old.player).includes(index))return false;
       // Existing replay protects later visits; do not rewrite completed legs.
       if(p.kind==='checkout'||p.kind==='bust')throw Error('Bruk Angre / manuell korrigering for endret utsjekk eller bust.');
+      if(state.doubleIn&&!!old.doubleInConfirmed!==!!p.options.doubleInConfirmed)throw Error('Endring av åpningsdobbel krever Angre / manuell registrering.');
       const next=E.correctVisit(state,index,p.score);
       next.visits[index].seerHits=hits.slice();
       for(let i=0;i<next.visits.length;i++)if(i!==index&&state.visits[i]?.seerHits)next.visits[i].seerHits=state.visits[i].seerHits.slice();
+      for(let i=0;i<next.visits.length;i++)if(state.visits[i]?.dartDetails)next.visits[i].dartDetails=state.visits[i].dartDetails;
       commit(()=>next,'SEER: kast korrigert.');
       return state===next;
     }
