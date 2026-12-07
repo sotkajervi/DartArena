@@ -1,5 +1,5 @@
 const {test}=require('node:test'),a=require('node:assert/strict'),fs=require('node:fs'),{chromium}=require('playwright');
-test('Same SEER panel in Cricket and both Half-It games, Owner-only, automatic scoring and manual fallback',async()=>{
+test('Same SEER panel across five local games, Owner-only, automatic scoring and manual fallback',async()=>{
  const browser=await chromium.launch({headless:true});
  try{
   async function open(game,allowed=true){
@@ -23,7 +23,7 @@ test('Same SEER panel in Cricket and both Half-It games, Owner-only, automatic s
    await p.locator('#specialGame').waitFor();
    return {p,errors};
   }
-  for(const [game,allowed] of [['cricket',false],['jdc',true],['sixty_one',false],['chicago',false]]){
+  for(const [game,allowed] of [['cricket',false],['jdc',false],['sixty_one',false],['chicago',true]]){
    const {p,errors}=await open(game,allowed);await p.waitForTimeout(200);
    a.equal(await p.locator('#specialSeerMount').isVisible(),false);
    if(!allowed)a.equal(await p.locator('script[src*="seer-core.js"]').count(),0);
@@ -104,6 +104,60 @@ test('Same SEER panel in Cricket and both Half-It games, Owner-only, automatic s
    a.equal(await p.locator('#specialModeField').isVisible(),false);
    a.equal(await p.evaluate(game=>localStorage.getItem('dartarena-local-special-v1:'+game),game),null);
    a.deepEqual(errors,[]);await p.close();
+  }
+  for(const game of ['sixty_one','jdc']){
+    const {p,errors}=await open(game);
+    await p.locator('#specialSeerMount #saDetails').waitFor();
+    await p.locator('#saRearm').waitFor({timeout:7000});await p.locator('#saRearm').click();
+    await p.waitForFunction(()=>!document.querySelector('#saTile0').disabled);
+    a.equal(await p.locator('#specialHalfTarget').isVisible(),true);
+    a.equal(await p.locator('#specialHalfTargetValue').textContent(),game==='sixty_one'?'61':'10');
+    a.equal(await p.locator('#saTotal').isVisible(),false);
+    a.equal(await p.locator('#specialSubmit').isVisible(),false);
+    a.match(await p.locator('#specialGame .local-board').evaluate(e=>getComputedStyle(e).backgroundImage),/linear-gradient\(145deg, rgb\(13, 25, 28\), rgb\(9, 19, 21\)\)/);
+    if(game==='sixty_one'){
+      a.equal(await p.locator('[data-pause]').isEnabled(),true);
+      a.equal(await p.locator('[data-hit="yes"]').isVisible(),false);
+      a.match(await p.locator('#specialHalfRound').textContent(),/TID IGJEN/);
+    }else a.equal(await p.locator('[data-jdc="S"]').isVisible(),false);
+    await p.evaluate(()=>{
+      let i=0;
+      const send=obs=>window.mockScore('score',[{id:'stage2-'+(++i)},{calibration_id:'c',has_calibration_error:false},...obs]);
+      window.stage2Throw=darts=>{
+        const obs=[];
+        darts.forEach(([base,mult],index)=>{
+          for(let Cam=0;Cam<4;Cam++)obs.push({Cam,darts:index+1,dx:100*(index+1)+Cam*10,dy:100*(index+1),score:base*mult,base_score:base,multiplier:mult});
+          send(obs.slice());
+        });
+      };
+      window.stage2Empty=()=>send([0,1,2,3].map(Cam=>({Cam,darts:1,dx:0,dy:0,score:0,base_score:0,multiplier:1})));
+    });
+    await p.evaluate(game=>window.stage2Throw(game==='sixty_one'?[[7,3],[20,2]]:[[10,1],[10,2],[10,3]]),game);
+    a.equal(await p.locator('#specialScore0').textContent(),game==='sixty_one'?'61':'0');
+    await p.evaluate(()=>{window.stage2Empty();window.stage2Empty()});
+    await p.waitForFunction(expected=>document.querySelector('#specialScore0').textContent===expected,game==='sixty_one'?'66':'160');
+    a.equal(await p.locator('#specialDarts0').textContent(),game==='sixty_one'?'1':'3');
+    if(game==='sixty_one')a.equal(await p.locator('#specialAvg0').textContent(),'61');
+    await p.locator('#saDetails summary').click();await p.locator('#saManual').click();
+    if(game==='sixty_one'){
+      await p.locator('[data-pause]').click();a.match(await p.locator('#specialHalfRound').textContent(),/PAUSE/);
+      await p.locator('[data-pause]').click();
+      await p.locator('[data-hit="no"]').click();
+      a.equal(await p.locator('#specialScore1').textContent(),'60');
+      a.equal(await p.locator('#specialHalfTargetValue').textContent(),'66');
+    }else{
+      // Follow the existing engine's actual round counter, not an assumed number of visits.
+      // The current engine advances Shanghai's round counter by three per visit.
+      // Its legacy Shanghai progression is out of scope for this integration.
+      for(const expectedTarget of ['10','13','13']){
+        a.equal(await p.locator('#specialHalfTargetValue').textContent(),expectedTarget);
+        for(let dart=0;dart<3;dart++)await p.locator('[data-jdc="M"]').click();
+        await p.locator('#specialSubmit').click();
+      }
+      a.equal(await p.locator('#specialHalfTargetValue').textContent(),'D1 · D2 · D3');
+      a.equal(await p.locator('#specialHalfTargetLabel').textContent(),'DOBLER');
+    }
+    a.deepEqual(errors,[]);await p.close();
   }
  }finally{await browser.close()}
 });

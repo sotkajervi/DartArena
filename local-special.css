@@ -375,30 +375,30 @@
 /* Local Cricket uses the online Cricket scorecard palette and row states.
    Keep the existing local controls and SEER panel; no video or room changes. */
 /* Cricket and both Half-It variants share the opaque online .card gradient and scorecard styling. */
-.local-special-page:is(.local-cricket-playing,.local-half-standard-playing,.local-half-dartcounter-playing) #specialGame .local-board{
+.local-special-page:is(.local-cricket-playing,.local-half-standard-playing,.local-half-dartcounter-playing,.local-61-playing,.local-jdc-playing) #specialGame .local-board{
  background:linear-gradient(145deg,#0d191c,#091315);
  border-radius:12px;
 }
-.local-special-page:is(.local-cricket-playing,.local-half-standard-playing,.local-half-dartcounter-playing) #specialGame .local-player{
+.local-special-page:is(.local-cricket-playing,.local-half-standard-playing,.local-half-dartcounter-playing,.local-61-playing,.local-jdc-playing) #specialGame .local-player{
  position:relative;border:1px solid rgba(255,255,255,.09);border-radius:12px;
  background:rgba(255,255,255,.025);padding:10px 12px;
 }
-.local-special-page:is(.local-cricket-playing,.local-half-standard-playing,.local-half-dartcounter-playing) #specialGame .local-player.active{
+.local-special-page:is(.local-cricket-playing,.local-half-standard-playing,.local-half-dartcounter-playing,.local-61-playing,.local-jdc-playing) #specialGame .local-player.active{
  border-color:rgba(0,234,244,.6)!important;
  background:rgba(0,234,244,.055)!important;
  box-shadow:0 0 0 1px rgba(0,234,244,.08) inset!important;
 }
-.local-special-page:is(.local-cricket-playing,.local-half-standard-playing,.local-half-dartcounter-playing) #specialGame .local-player h2{
+.local-special-page:is(.local-cricket-playing,.local-half-standard-playing,.local-half-dartcounter-playing,.local-61-playing,.local-jdc-playing) #specialGame .local-player h2{
  font-weight:900;min-height:0;margin:5px 0 3px;overflow-wrap:anywhere;
 }
-.local-special-page:is(.local-cricket-playing,.local-half-standard-playing,.local-half-dartcounter-playing) #specialGame .local-player .local-score-band .local-score{
+.local-special-page:is(.local-cricket-playing,.local-half-standard-playing,.local-half-dartcounter-playing,.local-61-playing,.local-jdc-playing) #specialGame .local-player .local-score-band .local-score{
  color:#00eaf4;font-weight:950;font-size:clamp(38px,5.8vw,64px);
 }
-.local-special-page:is(.local-cricket-playing,.local-half-standard-playing,.local-half-dartcounter-playing) #specialGame .local-player .local-live-darts,
-.local-special-page:is(.local-cricket-playing,.local-half-standard-playing,.local-half-dartcounter-playing) #specialGame .local-player .local-avg{
+.local-special-page:is(.local-cricket-playing,.local-half-standard-playing,.local-half-dartcounter-playing,.local-61-playing,.local-jdc-playing) #specialGame .local-player .local-live-darts,
+.local-special-page:is(.local-cricket-playing,.local-half-standard-playing,.local-half-dartcounter-playing,.local-61-playing,.local-jdc-playing) #specialGame .local-player .local-avg{
  background:transparent;border-color:rgba(255,255,255,.09);
 }
-.local-special-page:is(.local-cricket-playing,.local-half-standard-playing,.local-half-dartcounter-playing) #specialGame .local-leg-label{
+.local-special-page:is(.local-cricket-playing,.local-half-standard-playing,.local-half-dartcounter-playing,.local-61-playing,.local-jdc-playing) #specialGame .local-leg-label{
  color:#00eaf4;font-weight:950;font-size:18px!important;
 }
 .local-special-page.local-cricket-playing .special-cricket-vertical{
@@ -436,9 +436,9 @@
 }
 .local-special-page.local-cricket-playing.special-seer-active .special-cricket-target .da-key{display:none}
 @media(max-width:700px){
- .local-special-page:is(.local-cricket-playing,.local-half-standard-playing,.local-half-dartcounter-playing) #specialGame .local-player{padding:7px 8px}
- .local-special-page:is(.local-cricket-playing,.local-half-standard-playing,.local-half-dartcounter-playing) #specialGame .local-player .local-score-band .local-score{font-size:clamp(30px,8vw,45px)}
- .local-special-page:is(.local-cricket-playing,.local-half-standard-playing,.local-half-dartcounter-playing) #specialGame .local-leg-label{font-size:14px!important}
+ .local-special-page:is(.local-cricket-playing,.local-half-standard-playing,.local-half-dartcounter-playing,.local-61-playing,.local-jdc-playing) #specialGame .local-player{padding:7px 8px}
+ .local-special-page:is(.local-cricket-playing,.local-half-standard-playing,.local-half-dartcounter-playing,.local-61-playing,.local-jdc-playing) #specialGame .local-player .local-score-band .local-score{font-size:clamp(30px,8vw,45px)}
+ .local-special-page:is(.local-cricket-playing,.local-half-standard-playing,.local-half-dartcounter-playing,.local-61-playing,.local-jdc-playing) #specialGame .local-leg-label{font-size:14px!important}
  .local-special-page.local-cricket-playing .special-cricket-head,
  .local-special-page.local-cricket-playing .special-cricket-row{grid-template-columns:minmax(0,1fr) 68px minmax(0,1fr)}
  .local-special-page.local-cricket-playing .special-cricket-row,
@@ -467,3 +467,10 @@
  .local-special-page #specialHalfTargetHint{grid-column:1/-1;font-size:11px}
 }
 .local-special-page:is(.local-half-standard-playing,.local-half-dartcounter-playing) #specialInfo:empty{display:none}
+
+/* Reuse the existing target card; keep the manual pause control available. */
+.special-seer-active .special-jdc-actions,.special-seer-active .special-61-actions [data-hit]{display:none!important}
+.local-special-page.local-jdc-playing #specialHalfTargetValue{font-size:clamp(26px,3.7vw,48px)}
+.local-special-page.local-61-playing #specialHalfRound{font-size:clamp(12px,1.5vw,17px);color:var(--text);font-weight:900}
+.local-special-page:is(.local-61-playing,.local-jdc-playing) #specialInfo:empty{display:none}
+@media(max-width:700px){.local-special-page.local-jdc-playing #specialHalfTargetValue{font-size:clamp(20px,5.5vw,32px)}}
