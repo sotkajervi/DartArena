@@ -11,6 +11,21 @@
    if(!m||m[1]==='T'&&m[2]==='25')throw Error('Ugyldig treff.');
    return {n:Number(m[2]),mult:{S:1,D:2,T:3}[m[1]]};
  }
+ // The same opening-double rule is used for both display and committed scoring.
+ function x01Hits(state,hits){
+   let entered=state.stage!==1||state.entered[state.turn],doubleIn=false;
+   const effective=hits.map(h=>{
+     if(entered||h==null)return h;
+     if(h.startsWith('D')){entered=true;doubleIn=true;return h}
+     return 'MISS';
+   });
+   return {effective,doubleIn};
+ }
+ function previewX01(E,state,hits,tracked){
+   if(state?.game!=='chicago'||state.status!=='playing'||E.stageMode(state)!=='x01')return null;
+   const {effective}=x01Hits(state,hits);
+   return X01.previewVisit(state.scores[state.turn],effective,tracked);
+ }
  function plan(E,state,hits){
    if(!supports(state?.game)||state.status!=='playing'||state.paused||!Array.isArray(hits)||hits.length<1||hits.length>3)throw Error('Ingen gyldig tur.');
    const ds=hits.map(dart),kind=E.stageMode(state);
@@ -20,14 +35,7 @@
      next=E.submit(state,{darts});
      if(hits.length<3&&next.status==='playing'&&next.stage===state.stage)throw Error('Tre piler kreves med mindre leget er avsluttet.');
    }else if(kind==='x01'){
-     // Double-in is a game rule, not a different tracking algorithm.
-     // Only the opening double and subsequent darts contribute to X01.
-     let entered=state.stage!==1||state.entered[state.turn],doubleIn=false;
-     const effective=hits.map(h=>{
-       if(entered)return h;
-       if(h.startsWith('D')){entered=true;doubleIn=true;return h}
-       return 'MISS';
-     });
+     const {effective,doubleIn}=x01Hits(state,hits);
      const proposal=X01?.proposal(state.scores[state.turn],[...effective,...Array(3-effective.length).fill(null)]);
      if(!proposal)throw Error('Ingen gyldig X01-tur.');
      used=proposal.darts;
@@ -65,5 +73,5 @@
      try{return plan(E,state,values.slice(0,last+1))}catch{return null}
    });
  }
- return Object.freeze({supports,dart,plan,resolve});
+ return Object.freeze({supports,dart,plan,resolve,previewX01});
 });
