@@ -86,14 +86,15 @@
      if(visit){visit.remove();visit.emptyStreak=0;visit.lastEmpty=false;visit.startupEmptyAt=null;if(verified){visit.awaitEmpty=false;visit.rearmAfter=0;visit.manualAfter=0}}
      lastCompleteEmpty=false;
    }
+   const removalEvidence=()=>Core.hasRemovalEvidence(visit,lastCompleteEmpty,proposal(),tracked());
    function finishRemoval(){
-     if(!active()||phase!=='capture'||!Core.hasEmptyEvidence(visit)||!lastCompleteEmpty)return;
+     if(!active()||phase!=='capture'||!removalEvidence())return;
      phase='resolve';visit.confirm();record('visit_end_detected',{proposal:proposal(),tracked:tracked(),reason:'empty_board'});sync();
    }
-   const removalWatch=Core.createRemovalWatch({eligible:()=>active()&&phase==='capture'&&occupied&&lastCompleteEmpty&&Core.hasEmptyEvidence(visit),identity:()=>bound,finish:finishRemoval});
+   const removalWatch=Core.createRemovalWatch({eligible:()=>active()&&phase==='capture'&&occupied&&removalEvidence(),identity:()=>bound,finish:finishRemoval});
    function apply(c,result,reason){
      if(!active()||picker||context()?.state!==c.state||!result)return;
-     clearPending();const auto=proposal(),used=result.hits,verified=lastCompleteEmpty&&(Core.hasEmptyEvidence(visit)||(reason==='manual_end'&&visit.lastEmpty));
+     clearPending();const auto=proposal(),used=result.hits,verified=lastCompleteEmpty&&(removalEvidence()||(reason==='manual_end'&&visit.lastEmpty));
      committing=true;
      try{
        if(!commit(c.state,used))throw Error('Turn changed');
@@ -145,8 +146,8 @@
      $('saZero').hidden=!(capture&&!occupied&&!h.some(Boolean));
      $('saLog').disabled=!records.length;
      removalWatch.sync();
-     if(phase==='resolve'&&result&&!picker&&capture&&lastCompleteEmpty&&Core.hasEmptyEvidence(visit)){
-       if(pending===null)pending=setTimeout(()=>{pending=null;const live=context();if(live?.state===c.state&&phase==='resolve'&&lastCompleteEmpty&&Core.hasEmptyEvidence(visit)&&!picker)apply(live,resultFor(live),'empty_board')},Core.timing.commitQuietMs);
+     if(phase==='resolve'&&result&&!picker&&capture&&removalEvidence()){
+       if(pending===null)pending=setTimeout(()=>{pending=null;const live=context();if(live?.state===c.state&&phase==='resolve'&&lastCompleteEmpty&&removalEvidence()&&!picker)apply(live,resultFor(live),'empty_board')},Core.timing.commitQuietMs);
      }else clearPending();
    }
    function stop(reason='manual_disconnect'){
@@ -222,7 +223,7 @@
    };
    $('saLog').onclick=()=>{
      if(!owner||!records.length)return;
-     const blob=new Blob([JSON.stringify({format:'dartarena-seer-pentathlon-v1',algorithm:'tracking-v2.9-verified-recovery',events:records},null,2)],{type:'application/json'});
+     const blob=new Blob([JSON.stringify({format:'dartarena-seer-pentathlon-v1',algorithm:'tracking-v2.9.1-single-empty',events:records},null,2)],{type:'application/json'});
      const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='dartarena-seer-pentathlon-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
    };
    element.addEventListener('keydown',e=>e.stopPropagation());
