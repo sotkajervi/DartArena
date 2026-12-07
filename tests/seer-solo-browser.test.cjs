@@ -64,7 +64,8 @@ test('Solo training uses one existing ScoringArena card and owner-only shared SE
    await p.evaluate(()=>{window.soloThrow([[20,3],[3,2]]);window.soloEmpty()});
    await p.waitForTimeout(800);a.equal(await p.locator('#soloAttemptCount').textContent(),'1');
    await p.locator('#pauseBtn').click();await p.evaluate(()=>window.soloEmpty());await ready(p);
-   await visit(p,[[20,3],[5,1],[1,1]],'soloAttemptCount',2);
+   // 66 - 60 - 5 = 1: bust ends the attempt after dart two.
+   await visit(p,[[20,3],[5,1]],'soloAttemptCount',2);
    a.equal(await p.locator('#targetValue').textContent(),'65');
    await p.locator('#saDetails summary').click();await p.locator('#saManual').click();
    a.equal(await p.locator('#hitBtn').isVisible(),true);await p.locator('#hitBtn').click();
