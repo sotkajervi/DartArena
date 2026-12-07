@@ -351,7 +351,8 @@
      if(picker&&(picker.previous?(!validEdit()||picker.state!==editState):(!liveEditable()||picker.state!==bound)))closePicker();
      renderLive(c);
      $('saDarts').hidden=!editing;
-     const display=editing?editDraft:['capture','resolve'].includes(phase)?hits():last?.hits||[null,null,null];
+     const liveDisplay=phase==='resolve'||phase==='capture'&&(boardOccupied||hits().some(Boolean));
+     const display=editing?editDraft:liveDisplay?hits():last?.hits||[null,null,null];
      for(let i=0;i<3;i++){const el=$('saDart'+i);const v=display[i]||'';if(el.value!==v)el.value=v;el.disabled=editing?i>=editDraft.length:!(online&&['capture','resolve'].includes(phase)&&c===bound);
        const b=$('saEditTile'+i);b.hidden=!editing||i>=editDraft.length;b.disabled=!editing||i>=editDraft.length;
        const label=v==='MISS'?tr('BOM','MISS'):v==='D25'?'BULL':v==='S25'?'25':v||'–';
