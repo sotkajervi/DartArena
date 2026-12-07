@@ -52,7 +52,7 @@
    let calibrationBoundary=false,calibrationReview=false,reviewApproved=false,lastCompleteEmpty=false;
    // Owner-only SEER is already enforced by the account adapter; only exact-triplet recovery can affect scoring.
    const recoveryTest=true;
-   const recovery=Core.createSingleDartRecovery(),diagnostic=Core.createRemovalDiagnostic();let recoveryHint='',verifiedRecovery=null;
+   const recovery=Core.createSingleDartRecovery(),diagnostic=Core.createRemovalDiagnostic(),hitDiagnostic=Core.createHitEvidenceDiagnostic();let recoveryHint='',verifiedRecovery=null;
    function rememberMode(mode){
      const s=current();if(!account||!supportsMatch(s))return;
      selectedMode=mode;modeMatch=s.id;
@@ -148,7 +148,7 @@
      identity:()=>bound,finish:()=>finishRemoval('empty_board')
    });
    function watchRemoval(){removalWatch.sync()}
-   function guard(reason,reset=true){recovery.reset();diagnostic.reset();recoveryHint='';verifiedRecovery=null;cancelEdit();lastCompleteEmpty=false;calibrationBoundary=false;calibrationReview=false;reviewApproved=false;closePicker();startupWatch.cancel();startupAllowed=false;clearPending();clearEmpty();boardOccupied=false;sawMiss=false;sawOther=false;removedBy=null;bound=null;overrides=[null,null,null];phase='guard';notice=reason||'';if(reset&&tracker)tracker.remove()}
+   function guard(reason,reset=true){recovery.reset();diagnostic.reset();hitDiagnostic.reset();recoveryHint='';verifiedRecovery=null;cancelEdit();lastCompleteEmpty=false;calibrationBoundary=false;calibrationReview=false;reviewApproved=false;closePicker();startupWatch.cancel();startupAllowed=false;clearPending();clearEmpty();boardOccupied=false;sawMiss=false;sawOther=false;removedBy=null;bound=null;overrides=[null,null,null];phase='guard';notice=reason||'';if(reset&&tracker)tracker.remove()}
    function waitRemoval(reason){closePicker();clearPending();clearEmpty();bound=null;phase='removal';notice=reason||'';tracker?.confirm()}
    function release(){
      if(!tracker||phase!=='removal'||!Core.hasEmptyEvidence(tracker))return;
@@ -177,7 +177,7 @@
    toggle.addEventListener('change',()=>{if(!current()&&!toggle.disabled)setupChoice=toggle.checked;prepareSelected()});
    function resetSetup(){if(current())return;setupChoice=account?.defaultEnabled===true;refreshSetup();prepareSelected()}
    function stop(reason='manual_disconnect'){
-     epoch++;recovery.reset();diagnostic.reset();recoveryHint='';verifiedRecovery=null;cancelEdit();lastCompleteEmpty=false;calibrationBoundary=false;calibrationReview=false;reviewApproved=false;closePicker();startupWatch.cancel();startupAllowed=false;preparing=false;preflightEmptyAt=null;firstStartPending=false;clearPending();clearEmpty();boardOccupied=false;sawMiss=false;sawOther=false;removedBy=null;if(timer!==null){clearInterval(timer);timer=null}
+     epoch++;recovery.reset();diagnostic.reset();hitDiagnostic.reset();recoveryHint='';verifiedRecovery=null;cancelEdit();lastCompleteEmpty=false;calibrationBoundary=false;calibrationReview=false;reviewApproved=false;closePicker();startupWatch.cancel();startupAllowed=false;preparing=false;preflightEmptyAt=null;firstStartPending=false;clearPending();clearEmpty();boardOccupied=false;sawMiss=false;sawOther=false;removedBy=null;if(timer!==null){clearInterval(timer);timer=null}
      if(socket){log(reason);const s=socket;socket=null;Core.closeSocket(s)}
      enabled=false;online=false;phase='off';bound=null;tracker=null;editing=false;overrides=[null,null,null];notice='';manual(true);sync();
    }
@@ -340,7 +340,7 @@
          const freshFrame=!tracker.seen.has(score.throwId);
          const activeVisit=['capture','resolve'].includes(phase)&&!!bound&&(phase==='resolve'||boardOccupied||tracker.darts.size>0||sawOther||sawMiss||(!editing&&overrides.some(Boolean)));
          if(calibrationChanged){
-           recovery.reset();diagnostic.reset();recoveryHint='';verifiedRecovery=null;
+           recovery.reset();diagnostic.reset();hitDiagnostic.reset();recoveryHint='';verifiedRecovery=null;
            if(activeVisit){calibrationBoundary=true;clearPending();tracker.confirm()}
            log('calibration_changed',{previous:previousCalibration,next:score.calibrationId,phase,review:activeVisit&&!Core.completeEmptySnapshot(score)});
          }
@@ -370,7 +370,8 @@
          if(verifiedRecovery){const v=raw()[verifiedRecovery.dart-1];if(v&&v!==verifiedRecovery.hit){log('recovery_conflict',{dart:verifiedRecovery.dart,hit:verifiedRecovery.hit,direct:v});verifiedRecovery=null;recoveryHint=''}}
          log('score',{score,proposal:raw(),phase});
          if(recoveryTest&&phase==='capture'&&bound===context()&&!editing&&!picker&&!calibrationBoundary&&!tracker.awaitEmpty&&!overrides.some(h=>h!==null)){
-           const shadow=diagnostic.observe(score,raw());if(shadow){const {event,...details}=shadow;log(event,details)}
+           for(const {event,...details} of hitDiagnostic.observe(score,raw(),tracked()))log(event,details);
+            const shadow=diagnostic.observe(score,raw());if(shadow){const {event,...details}=shadow;log(event,details)}
            const observed=recovery.observe(score,raw());
            if(observed){
              const {event,...details}=observed;log(event,details);
@@ -378,7 +379,7 @@
                verifiedRecovery=details;log('recovery_applied',details);recoveryHint=tr('Gjenregistrert pil ','Recovered dart ')+details.dart+' = '+details.hit;
              }
            }
-         }else{recovery.reset();diagnostic.reset();}
+         }else{recovery.reset();diagnostic.reset();hitDiagnostic.reset();}
          if(phase==='guard'&&startupAllowed&&freshFrame){
            log('startup_evidence',{seen:tracker.seen.size,completeEmpty:tracker.startupEmptyAt!==null,emptyStreak:tracker.emptyStreak,awaitEmpty:tracker.awaitEmpty,hasHumanTurn:!!context(),quietMs:Core.timing.startupQuietMs});
            startupWatch.sync();
@@ -413,7 +414,7 @@
    $('saEdit').onclick=()=>{if(!editableLast(current())||picker||phase==='resolve'||phase==='capture'&&(hits().some(Boolean)||boardOccupied))return;$('saDetails').open=true;editing=true;editState=current();editDraft=last.hits.slice();clearPending();clearEmpty();sync()};
    $('saCancelEdit').onclick=()=>{cancelEdit();sync()};
    $('saSaveEdit').onclick=()=>{if(!validEdit()||picker)return;const s=editState,target=last,h=editDraft.slice(),p=proposal(target.rest,[...h,...Array(3-h.length).fill(null)]);if(!p)return;try{if(correct(s,target.index,p,h)){log('visit_corrected',{index:target.index,confirmation:{hits:h,total:p.score}});target.hits=h;cancelEdit();sync()}}catch(e){notice=e.message;sync()}};
-   function exportLog(){if(!account||!records.length)return;const blob=new Blob([JSON.stringify({format:'dartarena-seer-v1',algorithm:'tracking-v2.9.2-visit-finalization',recoveryDiagnostic:'v2.10-removal-shadow',gameFormat:current()?.format,events:records},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='dartarena-seer-'+(current()?.format||501)+'-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+   function exportLog(){if(!account||!records.length)return;const blob=new Blob([JSON.stringify({format:'dartarena-seer-v1',algorithm:'tracking-v2.9.2-visit-finalization',recoveryDiagnostic:'v2.10-removal-shadow',hitDiagnostic:'v2.11-evidence-shadow',gameFormat:current()?.format,events:records},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='dartarena-seer-'+(current()?.format||501)+'-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
    $('saLog').onclick=exportLog;
    // Collapsing only changes presentation, never socket state or scoring.
    panel.addEventListener('keydown',e=>e.stopPropagation());

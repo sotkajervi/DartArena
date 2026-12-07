@@ -321,3 +321,37 @@ test('single complete empty supports explicitly corrected three slots without gu
  a.equal(Core.hasRemovalEvidence({...t,lastEmpty:false},true,raw,tracked,[null,null,'T20']),false);
  a.equal(Core.hasRemovalEvidence(t,true,[null,null,null],[false,false,false],['MISS','MISS','MISS']),false);
 });
+
+const v211Frame=(id,tuples,calibrationId='c')=>({throwId:String(id),calibrationId,calibrationError:false,observations:[...tuples.map(([Cam,dx,dy,score,base_score,multiplier])=>({Cam,dx,dy,score,base_score,multiplier})),...[0,1,2,3].filter(c=>!tuples.some(t=>t[0]===c)).map(Cam=>({Cam,dx:0,dy:0,score:0,base_score:0,multiplier:1}))]});
+test('V2.11 shadow: actual S1 correction visit, raw coordinates and proposals at seq 231–233',()=>{
+ const d=Core.createHitEvidenceDiagnostic(),h=[null,'T5','S19'],tracked=[true,true,true];
+ const frames=[
+ [231,[[0,461,287,19,19,1],[0,716,555,1,1,1],[0,824,498,15,5,3],[0,716,507,20,20,1],[1,478,600,15,5,3],[1,398,438,18,18,1],[1,814,340,19,19,1],[2,532,350,1,1,1],[2,433,384,15,5,3],[2,794,612,19,19,1],[2,770,554,3,3,1],[3,760,333,15,5,3],[3,835,380,3,1,3],[3,423,546,19,19,1]]],
+ [232,[[0,460,287,19,19,1],[0,824,498,15,5,3],[0,717,554,1,1,1],[0,720,509,20,20,1],[1,399,438,18,18,1],[1,478,600,15,5,3],[1,814,340,19,19,1],[2,532,351,1,1,1],[2,433,384,15,5,3],[2,794,613,19,19,1],[2,771,555,3,3,1],[3,759,334,15,5,3],[3,834,381,1,1,1],[3,423,544,19,19,1]]],
+ [233,[[0,824,498,15,5,3],[0,717,554,1,1,1],[0,462,283,19,19,1],[0,716,507,20,20,1],[1,398,437,18,18,1],[1,478,600,15,5,3],[1,814,343,19,19,1],[1,461,564,20,20,1],[2,532,351,1,1,1],[2,433,384,15,5,3],[3,759,334,15,5,3],[3,835,381,1,1,1],[3,425,545,19,19,1]]]
+ ];
+ const output=frames.flatMap(([n,t])=>d.observe(v211Frame(n,t),h,tracked));
+ const found=output.filter(x=>x.event==='hit_v211_candidate');
+ a.equal(found.length,1);a.equal(found[0].dart,1);a.equal(found[0].hit,'S1');a.equal(found[0].safeToApply,false);a.deepEqual(found[0].stableCameras,[0,2,3]);
+ a.deepEqual(h,[null,'T5','S19']);a.equal(S.removedVisit(501,h,tracked),null);
+ a.deepEqual(d.observe(v211Frame(...frames[2]),h,tracked),[]);
+ d.reset();a.deepEqual(d.observe(v211Frame(...frames[2]),h,tracked),[]);
+});
+test('V2.11 shadow: do not infer clustered identical S20 from raw seq 174,178,179',()=>{
+ const d=Core.createHitEvidenceDiagnostic(),h=['S20','S20',null],tracked=[true,true,true];
+ const frames=[
+ [174,[[0,806,550,20,20,1],[0,733,531,20,20,1],[0,734,534,20,20,1],[1,442,533,20,20,1],[1,398,574,20,20,1],[1,408,578,20,20,1],[2,464,354,20,20,1],[2,509,366,20,20,1],[2,516,367,20,20,1],[3,806,375,20,20,1]]],
+ [178,[[0,733,534,20,20,1],[1,438,530,20,20,1],[2,516,366,20,20,1],[3,809,374,20,20,1]]],
+ [179,[[0,732,534,20,20,1],[1,439,531,20,20,1],[2,517,366,20,20,1],[3,808,374,20,20,1]]]
+ ];
+ a.deepEqual(frames.flatMap(([id,obs])=>d.observe(v211Frame(id,obs),h,tracked)),[]);
+});
+test('V2.11 shadow: raw D20 seq 448,449 with simulated new unresolved slot flags dropout only',()=>{
+ const d=Core.createHitEvidenceDiagnostic(),h=['D20','D20',null];
+ const before=[[0,947,665,40,20,2],[1,276,688,40,20,2],[2,412,302,40,20,2],[2,382,319,40,20,2],[3,868,297,40,20,2],[3,904,307,40,20,2]];
+ const after=[[0,949,515,5,5,1],[1,258,384,8,4,2],[2,412,303,40,20,2],[2,381,318,40,20,2],[3,868,297,40,20,2],[3,904,308,40,20,2],[3,796,241,-1,-1,1]];
+ a.deepEqual(d.observe(v211Frame(448,before),h,[true,true,false]),[]);
+ const out=d.observe(v211Frame(449,after),h,[true,true,true]);
+ a.equal(out.length,1);a.equal(out[0].event,'hit_v211_dropout');a.equal(out[0].safeToApply,false);a.deepEqual(out[0].slots,[3]);a.equal(out[0].lostViews,2);
+ d.reset();d.observe(v211Frame(448,before),h,[true,true,false]);a.deepEqual(d.observe(v211Frame(449,after,'new-calibration'),h,[true,true,true]),[]);
+});
