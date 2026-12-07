@@ -46,39 +46,28 @@
      try{return {...plan(E,state,values.slice(0,last+1)),darts:last+1}}catch{return null}
    });
  }
- function mount({element,db,account,engine,context,commit}){
+ function mount({element,db,account,engine,context,commit,layout}){
    const Core=window.DartArenaSeerCore,Recovery=window.DartArenaSeerLive501;
    const en=window.DartArenaI18n?.getLanguage?.()==='en',tr=(no,yes)=>en?yes:no;
-   const $=id=>element.querySelector('#'+id);
-   element.classList.add('seer-panel');
-   element.innerHTML='<div class="heading"><div><small>OWNER · BETA V2.8</small><h2>SEER · Pentathlon</h2></div></div>'+
-   '<div class="seer-compact-actions"><button type="button" class="primary" id="psConnect"></button><button type="button" class="outline" id="psDisconnect" disabled></button><button type="button" class="outline" id="psSave" disabled></button></div>'+
-   '<p id="psStatus" role="status"></p><div id="psVisit" hidden><p id="psTurn"></p><div class="seer-live-tiles" id="psDarts"></div><label class="field"><span id="psCountLabel"></span><select id="psCount"><option value="3">3</option><option value="2">2</option><option value="1">1</option></select></label>'+
-   '<p id="psPreview" aria-live="polite"></p><div class="seer-compact-actions"><button type="button" class="primary" id="psConfirm" disabled></button><button type="button" class="outline" id="psRemoved"></button><button type="button" class="outline" id="psManual" hidden disabled></button></div></div>';
-   const labels={psConnect:tr('Koble til SEER','Connect SEER'),psDisconnect:tr('Manuell scoring','Manual scoring'),psSave:tr('Lagre SEER-logg','Save SEER log'),psCountLabel:tr('Antall kastede piler','Darts thrown'),psConfirm:tr('Bekreft SEER-runde','Confirm SEER visit'),psRemoved:tr('Avslutt runden','End visit'),psManual:tr('Skiven er tom – fortsett','Board is empty – continue')};
-   for(const [id,label] of Object.entries(labels))$(id).textContent=label;
-   // Reuse exactly the same hit picker as local X01; discard unused panel UI.
-   const temp=document.createElement('div');Core.buildCompactPanel(temp,tr);
-   const dialog=temp.querySelector('#saPicker');element.append(dialog);
-   for(let i=0;i<3;i++){
-     const b=document.createElement('button');b.type='button';b.id='psDart'+i;b.className='seer-live-tile';
-     const label=document.createElement('span');label.textContent=tr('Pil ','Dart ')+(i+1);
-     const value=document.createElement('strong');value.id='psHit'+i;b.append(label,value);$('psDarts').append(b);
-     b.onclick=()=>openPicker(i);
-   }
-   let owner=true,socket=null,connecting=false,connected=false,timer=null,visit=null,phase='guard',bound=null,overrides=[null,null,null],records=[],aliases=Core.aliaser(),boardIndex=0,board=null,authEpoch=0,committing=false,notice='',picker=null,pending=null,occupied=false,sawMiss=false,sawOther=false,lastCompleteEmpty=false,lastPing=0,autoAttempted=false,recoveryHint='';
+   const $=Core.buildCompactPanel(element,tr);
+   element.setAttribute('data-no-i18n','');
+   const dialog=$('saPicker');
+   // Same X01 component; rules and turn binding remain owned by Pentathlon.
+   $('saDarts').hidden=true;
+   for(let i=0;i<3;i++)$('saTile'+i).onclick=()=>openPicker(i);
+   let owner=true,socket=null,connecting=false,connected=false,timer=null,visit=null,phase='guard',bound=null,overrides=[null,null,null],records=[],aliases=Core.aliaser(),boardIndex=0,board=null,authEpoch=0,committing=false,notice='',picker=null,pending=null,occupied=false,sawMiss=false,sawOther=false,lastCompleteEmpty=false,lastPing=0,autoAttempted=false,recoveryHint='',firstStartPending=false,startupAllowed=false;
    const recovery=Recovery.createSingleDartRecovery();
    const proposal=()=>visit?[1,2,3].map(n=>Core.select(visit.darts.get(n),SeerVisit)):[null,null,null];
    const tracked=()=>[1,2,3].map(n=>!!visit?.darts.has(n));
    const hits=()=>proposal().map((h,i)=>overrides[i]??h);
    const active=()=>{const c=context();return owner&&connected&&['capture','resolve'].includes(phase)&&!!c&&c.state===bound&&!committing};
    function record(event,extra={}){
-     const c=context();records.push({seq:records.length+1,at:new Date().toISOString(),event,source:'live',board,stage:c?.stage??null,player:c?.player??null,...extra});$('psSave').disabled=!records.length;
+     const c=context();records.push({seq:records.length+1,at:new Date().toISOString(),event,source:'live',board,stage:c?.stage??null,player:c?.player??null,...extra});$('saLog').disabled=!records.length;
    }
    function clearPending(){if(pending!==null){clearTimeout(pending);pending=null}}
    function closePicker(){picker=null;if(dialog.open)dialog.close()}
    function openPicker(i){
-     if(!active()||i>=Number($('psCount').value))return;
+     if(!active())return;
      clearPending();picker={i,bound};$('saPickerTitle').textContent=tr('Korriger pil ','Correct dart ')+(i+1);
      for(const b of dialog.querySelectorAll('[data-hit]'))b.setAttribute('aria-pressed',String(b.dataset.hit===hits()[i]));
      if(!dialog.open)dialog.showModal();
@@ -93,7 +82,7 @@
      closePicker();sync();
    });
    function guard(reason='',verified=false){
-     closePicker();clearPending();removalWatch.cancel();recovery.reset();recoveryHint='';phase='guard';bound=null;overrides=[null,null,null];$('psCount').value='3';occupied=false;sawMiss=false;sawOther=false;notice=reason;
+     closePicker();clearPending();removalWatch.cancel();recovery.reset();recoveryHint='';phase='guard';bound=null;overrides=[null,null,null];occupied=false;startupAllowed=false;sawMiss=false;sawOther=false;notice=reason;
      if(visit){visit.remove();visit.emptyStreak=0;visit.lastEmpty=false;visit.startupEmptyAt=null;if(verified){visit.awaitEmpty=false;visit.rearmAfter=0;visit.manualAfter=0}}
      lastCompleteEmpty=false;
    }
@@ -117,13 +106,7 @@
    }
    function resultFor(c){
      if(!c||!active())return null;
-     const h=hits(),count=Number($('psCount').value);
-     if(count!==3){
-       if(h.slice(count).some(Boolean)||tracked().slice(count).some(Boolean))return null;
-       const used=h.slice(0,count);if(!used.every(Boolean))return null;
-       try{return {p:plan(engine,c.state,used),hits:used,assumed:[]}}catch{return null}
-     }
-     return resolve(Core,engine,c.state,h,tracked(),sawMiss&&!sawOther);
+     return resolve(Core,engine,c.state,hits(),tracked(),sawMiss&&!sawOther);
    }
    function sync(){
      if(!owner)return;
@@ -131,20 +114,36 @@
      if(!autoAttempted&&c&&account?.defaultEnabled&&account.board){autoAttempted=true;void connect()}
      if(!committing&&['capture','resolve'].includes(phase)&&(!c||c.state!==bound))guard(tr('Turen er endret. Tøm skiven.','Turn changed. Clear the board.'));
      if(connected&&now-lastPing>Core.timing.heartbeatTimeoutMs){stop('heartbeat_timeout');return}
-     if(connected&&phase==='guard'&&c&&(!visit.awaitEmpty||visit.ready(now)||Core.tryStartupRearm(visit,true,now))){phase='capture';bound=c.state;notice=''}
-     const capture=active(),auto=proposal(),h=hits(),count=Number($('psCount').value);
-     $('psVisit').hidden=!socket;
-     $('psTurn').textContent=c?c.name+' · '+c.target:tr('Ingen aktiv menneskelig tur','No active human turn');
-     $('psStatus').textContent=(notice||(connecting?tr('Kobler til …','Connecting …'):!connected?tr('Frakoblet','Disconnected'):phase==='guard'?tr('Venter på tom skive / aktiv tur …','Waiting for empty board / active turn …'):phase==='resolve'?tr('Kontroller uavklarte piler.','Check unresolved darts.'):tr('Klar for kast – ta ut pilene etter runden.','Ready for throws – remove darts after the visit.')))+(connected?' · '+(recoveryHint||tr('Uttakstest aktiv (kun logg)','Removal test active (log only)')):'');
-     $('psConnect').disabled=!!socket||connecting||!account?.board;$('psDisconnect').disabled=!socket&&!connecting;
-     for(let i=0;i<3;i++){const b=$('psDart'+i);$('psHit'+i).textContent=h[i]==='MISS'?tr('BOM','MISS'):h[i]==='D25'?'BULL':h[i]==='S25'?'25':h[i]||(tracked()[i]?'?':'–');b.disabled=!capture||i>=count;b.dataset.uncertain=String(tracked()[i]&&!h[i]);b.dataset.corrected=String(overrides[i]!==null)}
-     $('psCount').disabled=!capture;$('psRemoved').disabled=!capture;
-     $('psManual').hidden=phase!=='guard'||!connected||!visit?.canManualRearm(now);$('psManual').disabled=$('psManual').hidden||!c;
-     const result=resultFor(c);
-     const exact=h.slice(0,count).every(Boolean)&&!h.slice(count).some(Boolean);
-     $('psPreview').textContent=capture?(exact&&result?result.p.label:tr('Korriger uavklarte piler ved behov.','Correct unresolved darts if needed.')):'';
-     // Explicit confirmation is a fallback, not needed for normal automatic removal.
-     $('psConfirm').disabled=!capture||!exact||!result||!!picker;
+     if(connected&&phase==='guard'&&c&&(!visit.awaitEmpty||visit.ready(now)||Core.tryStartupRearm(visit,startupAllowed,now))){phase='capture';bound=c.state;notice='';firstStartPending=false;startupAllowed=false}
+     const capture=active(),h=hits(),result=resultFor(c);
+     layout?.(connected||connecting);
+     $('saConnection').textContent=connected?'● '+tr('Tilkoblet','Connected'):connecting?tr('Kobler til …','Connecting …'):tr('Manuell','Manual');
+     $('saConnection').style.color=connected?'#00eaf4':'';
+     const label=(v,i)=>v==='MISS'?tr('BOM','MISS'):v==='D25'?'BULL':v==='S25'?'25':v||(tracked()[i]?'?':'–');
+     $('saLiveDarts').hidden=!capture;
+     $('saCompactHits').textContent=h.map(label).join(' · ');
+     const total=h.reduce((n,v)=>n+(Core.points(v)||0),0);
+     $('saTotal').textContent=h.some(Boolean)?total+' P':'–';
+     $('saLiveTotal').textContent=h.some(Boolean)?total+' P':'';
+     for(let i=0;i<3;i++){
+       const b=$('saTile'+i);$('saTileHit'+i).textContent=label(h[i],i);
+       b.disabled=!capture;b.dataset.uncertain=String(tracked()[i]&&!h[i]);b.dataset.corrected=String(overrides[i]!==null);
+       b.setAttribute('aria-label',tr('Korriger pil ','Correct dart ')+(i+1)+': '+label(h[i],i));
+     }
+     const canRearm=!!(connected&&phase==='guard'&&c&&visit?.canManualRearm(now)),initialStart=canRearm&&firstStartPending;
+     $('saFooter').classList.toggle('seer-initial-start',initialStart);
+     $('saRearm').hidden=!canRearm;$('saRearm').disabled=!canRearm;
+     $('saRearm').textContent=initialStart?'Start!':tr('Skiven er tom – fortsett','Board empty – continue');
+     $('saStatus').textContent=initialStart?tr('Sørg for at skiven er tom før du starter.','Make sure the board is empty before starting.'):
+       notice||(connecting?tr('Kobler til …','Connecting …'):!connected?tr('Manuell scoring aktiv.','Manual scoring active.'):!c?tr('Venter på spillerens tur.','Waiting for human turn.'):phase==='guard'?tr('Venter på stabil tom skive.','Waiting for stable empty board.'):phase==='resolve'?tr('Kontroller uavklarte piler.','Check unresolved darts.'):occupied?tr('Ta ut pilene for å registrere runden.','Remove darts to register the visit.'):tr('Klar for kast.','Ready for throws.'));
+     if(connected&&recoveryHint)$('saStatus').textContent+=' · '+recoveryHint;
+     $('saResume').hidden=!!socket||connecting||!account?.board;
+     $('saManual').hidden=!socket&&!connecting;
+     $('saEnd').hidden=!capture;
+     $('saEnd').disabled=!capture||!!picker||phase==='resolve'&&!result;
+     $('saEnd').textContent=phase==='resolve'?tr('Bekreft runden','Confirm visit'):tr('Avslutt runden','End visit');
+     $('saZero').hidden=!(capture&&!occupied&&!h.some(Boolean));
+     $('saLog').disabled=!records.length;
      removalWatch.sync();
      if(phase==='resolve'&&result&&!picker&&capture&&lastCompleteEmpty&&Core.hasEmptyEvidence(visit)){
        if(pending===null)pending=setTimeout(()=>{pending=null;const live=context();if(live?.state===c.state&&phase==='resolve'&&lastCompleteEmpty&&Core.hasEmptyEvidence(visit)&&!picker)apply(live,resultFor(live),'empty_board')},Core.timing.commitQuietMs);
@@ -154,7 +153,7 @@
      if(socket||connecting)record(reason);
      authEpoch++;const previous=socket;socket=null;connecting=false;connected=false;Core.closeSocket(previous);
      if(timer!==null){clearInterval(timer);timer=null}
-     guard('');visit=null;sync();
+     guard('');visit=null;firstStartPending=false;sync();
    }
    async function connect(){
      if(!owner||socket||connecting||!account?.board)return;
@@ -165,7 +164,7 @@
        await Core.loadDependencies();if(ticket!==authEpoch||!owner)return;
        visit=Core.createTracker(SeerTrackingV2,{stablePlurality:true});guard();board='board-'+(++boardIndex);record('connect_attempt');
        const s=Core.createSocket();socket=s;connecting=false;
-       s.on('connect',()=>{if(socket!==s||!owner)return;connected=true;lastPing=Date.now();guard();record('connected');Core.join(s,fresh.board);sync()});
+       s.on('connect',()=>{if(socket!==s||!owner)return;connected=true;lastPing=Date.now();guard();firstStartPending=true;startupAllowed=!!context();record('connected');Core.join(s,fresh.board);sync()});
        s.on('disconnect',()=>{if(socket===s)stop('disconnected')});
        s.on('connect_error',()=>{if(socket===s)stop('connect_error')});
        s.on('ping',()=>{if(socket===s){lastPing=Date.now();record('ping');sync()}});
@@ -184,7 +183,7 @@
          if(phase==='resolve'&&!empty){clearPending();phase='capture';visit.closed=false}
          // A verified empty board can arm a new human turn, but never capture
          // throws while a review/modal/manual entry or an AI turn is active.
-         if(phase==='guard'&&!context()){visit.confirm();visit.receive(score);visit.remove();visit.closed=false;if(!empty){visit.emptyStreak=0;visit.lastEmpty=false;visit.startupEmptyAt=null}}
+         if(phase==='guard'&&!context()&&!visit.awaitEmpty){visit.confirm();visit.receive(score);visit.remove();visit.closed=false;visit.emptyStreak=0;visit.lastEmpty=false;visit.startupEmptyAt=null}
          else visit.receive(score);
          lastCompleteEmpty=empty;
          if(phase==='capture'){
@@ -200,18 +199,23 @@
        timer=setInterval(sync,Core.timing.pollMs);s.connect();sync();
      }catch{if(ticket===authEpoch){stop('connect_error');notice=tr('Kunne ikke koble til SEER.','Could not connect to SEER.');sync()}}
    }
-   $('psConnect').onclick=connect;$('psDisconnect').onclick=()=>{autoAttempted=true;stop()};
-   $('psManual').onclick=()=>{
+   $('saResume').onclick=connect;$('saManual').onclick=()=>{autoAttempted=true;stop()};
+   $('saRearm').onclick=()=>{
      if(!connected||phase!=='guard'||!context()||!visit.canManualRearm())return;
-     if(window.confirm(tr('Er skiven helt tom?','Is the board completely empty?'))&&visit.manualRearm()){record('manual_rearm');sync()}
+     const initial=firstStartPending;
+     if(!initial&&!window.confirm(tr('Er skiven helt tom?','Is the board completely empty?')))return;
+     if(visit.manualRearm()){visit.closed=false;startupAllowed=false;record('manual_rearm',{reason:initial?'start_button':'board_clear_button'});sync()}
    };
-   $('psRemoved').onclick=()=>{
+   $('saEnd').onclick=()=>{
      if(!active()||picker||!window.confirm(tr('Er alle piler tatt ut? Manglende, ikke observerte piler regnes som bom.','Are all darts removed? Missing, unobserved darts count as misses.')))return;
      apply(context(),resultFor(context()),'manual_end');
    };
-   $('psConfirm').onclick=()=>{if(!$('psConfirm').disabled)apply(context(),resultFor(context()),'manual_confirm')};
-   $('psCount').onchange=()=>{clearPending();sync()};
-   $('psSave').onclick=()=>{
+   $('saZero').onclick=()=>{
+     if(!active()||occupied||hits().some(Boolean))return;
+     if(!window.confirm(tr('Registrere tre bom?','Record three misses?')))return;
+     overrides=['MISS','MISS','MISS'];apply(context(),resultFor(context()),'manual_end');
+   };
+   $('saLog').onclick=()=>{
      if(!owner||!records.length)return;
      const blob=new Blob([JSON.stringify({format:'dartarena-seer-pentathlon-v1',algorithm:'tracking-v2.8-pentathlon-shadow',events:records},null,2)],{type:'application/json'});
      const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='dartarena-seer-pentathlon-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
