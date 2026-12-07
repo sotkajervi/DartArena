@@ -226,7 +226,7 @@ test('owner 501 connects with stored ID, auto scores once, removes automatically
     await p.waitForFunction(()=>!document.querySelector('#saDart0').disabled);
     // V2.9 is no longer shadow-only for 1001; both formats must be ready for capture.
     a.match(await p.locator('#saStatus').textContent(),/Klar for kast|Ready for throws/);
-    a.doesNotMatch(await p.locator('#saStatus').textContent(),/Uttakstest aktiv \(kun logg\)|Removal test active \(log only\)/);
+    a.doesNotMatch(await p.locator('#saStatus').textContent(),/Uttakstest aktiv|Removal test active/);
     await p.evaluate(()=>window.visitX01([[60,20,3],[20,20,1],[20,10,2]]));
     a.equal(await p.locator('#saRest0').textContent(),'Rest: '+(format-100));
     a.equal(await p.locator('#localScore0').textContent(),String(format));
