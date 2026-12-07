@@ -371,3 +371,72 @@
 .special-seer-active .special-half-classic-hint,
 .special-seer-active .special-half-controls .special-numbers,
 .special-seer-active .special-half-controls .special-choice-row:not(:has([data-exact])){display:none!important}
+
+/* Local Cricket uses the online Cricket scorecard palette and row states.
+   Keep the existing local controls and SEER panel; no video or room changes. */
+.local-special-page.local-cricket-playing #specialGame .local-player{
+ position:relative;border:1px solid rgba(255,255,255,.09);border-radius:12px;
+ background:rgba(255,255,255,.025);padding:10px 12px;
+}
+.local-special-page.local-cricket-playing #specialGame .local-player.active{
+ border-color:rgba(0,234,244,.6)!important;
+ background:rgba(0,234,244,.055)!important;
+ box-shadow:0 0 0 1px rgba(0,234,244,.08) inset!important;
+}
+.local-special-page.local-cricket-playing #specialGame .local-player h2{
+ font-weight:900;min-height:0;margin:5px 0 3px;overflow-wrap:anywhere;
+}
+.local-special-page.local-cricket-playing #specialGame .local-player .local-score-band .local-score{
+ color:#00eaf4;font-weight:950;font-size:clamp(38px,5.8vw,64px);
+}
+.local-special-page.local-cricket-playing #specialGame .local-player .local-live-darts,
+.local-special-page.local-cricket-playing #specialGame .local-player .local-avg{
+ background:transparent;border-color:rgba(255,255,255,.09);
+}
+.local-special-page.local-cricket-playing #specialGame .local-leg-label{
+ color:#00eaf4;font-weight:950;font-size:18px!important;
+}
+.local-special-page.local-cricket-playing .special-cricket-vertical{
+ gap:0;border:1px solid rgba(255,255,255,.09);border-radius:10px;
+ background:rgba(255,255,255,.018);overflow:hidden;max-width:none;
+}
+.local-special-page.local-cricket-playing .special-cricket-head{
+ grid-template-columns:minmax(0,1fr) 92px minmax(0,1fr);
+ gap:0;padding:8px 0;color:var(--text);background:rgba(255,255,255,.025);
+}
+.local-special-page.local-cricket-playing .special-cricket-row{
+ grid-template-columns:minmax(0,1fr) 92px minmax(0,1fr);
+ min-height:43px;padding:0;gap:0;border:0;border-top:1px solid rgba(255,255,255,.065);
+ border-radius:0;background:transparent;align-items:stretch;
+}
+.local-special-page.local-cricket-playing .special-cricket-row .special-cricket-target{
+ border:0;border-left:1px solid rgba(255,255,255,.05);border-right:1px solid rgba(255,255,255,.05);
+ border-radius:0;background:rgba(255,255,255,.035);color:var(--text);
+ font-size:16px;min-height:43px;font-weight:950;opacity:1;
+}
+.local-special-page.local-cricket-playing .special-cricket-row .special-cricket-target.has-pending{
+ background:rgba(0,234,244,.14);color:#00eaf4;
+}
+.local-special-page.local-cricket-playing .special-cricket-row .special-cricket-mark{
+ display:grid;place-items:center;font-size:24px;font-weight:950;
+ color:#00eaf4;transition:background .16s ease,box-shadow .16s ease;
+}
+.local-special-page.local-cricket-playing .special-cricket-row .special-cricket-mark.closed{color:var(--amber,#f4c45d)}
+.local-special-page.local-cricket-playing .special-cricket-row.both-closed{opacity:.54}
+.local-special-page.local-cricket-playing .special-cricket-vertical.my-turn-p1 .special-cricket-row .special-cricket-mark:first-child{
+ background:rgba(0,234,244,.12);box-shadow:inset 3px 0 0 rgba(0,234,244,.8),inset 0 0 18px rgba(0,234,244,.07)
+}
+.local-special-page.local-cricket-playing .special-cricket-vertical.my-turn-p2 .special-cricket-row .special-cricket-mark:last-child{
+ background:rgba(0,234,244,.12);box-shadow:inset -3px 0 0 rgba(0,234,244,.8),inset 0 0 18px rgba(0,234,244,.07)
+}
+.local-special-page.local-cricket-playing.special-seer-active .special-cricket-target .da-key{display:none}
+@media(max-width:700px){
+ .local-special-page.local-cricket-playing #specialGame .local-player{padding:7px 8px}
+ .local-special-page.local-cricket-playing #specialGame .local-player .local-score-band .local-score{font-size:clamp(30px,8vw,45px)}
+ .local-special-page.local-cricket-playing #specialGame .local-leg-label{font-size:14px!important}
+ .local-special-page.local-cricket-playing .special-cricket-head,
+ .local-special-page.local-cricket-playing .special-cricket-row{grid-template-columns:minmax(0,1fr) 68px minmax(0,1fr)}
+ .local-special-page.local-cricket-playing .special-cricket-row,
+ .local-special-page.local-cricket-playing .special-cricket-row .special-cricket-target{min-height:38px}
+ .local-special-page.local-cricket-playing .special-cricket-row .special-cricket-mark{font-size:21px}
+}
