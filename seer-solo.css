@@ -20,3 +20,7 @@ body.seer-solo-page .local-entry-card{min-width:0}
  body.seer-solo-page #specialGame .local-player .local-score-band .local-score{font-size:clamp(40px,10vw,56px)}
  body.seer-solo-page .jdc-head{flex-direction:row;align-items:flex-start}
 }
+
+/* Exact-score options are targets, not buttons to choose, during automatic scoring. */
+body.seer-solo-page.solo-seer-active #exactChoiceWrap button[data-target]:disabled{opacity:1!important;color:var(--text)!important;cursor:default;border-color:rgba(0,234,244,.35)!important;background:rgba(0,234,244,.055)!important;box-shadow:none!important}
+body.seer-solo-page.solo-seer-active #exactChoiceWrap button[data-target] .da-key{display:none}

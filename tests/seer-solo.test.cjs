@@ -13,7 +13,6 @@ test('Half-It passes actual ordered darts to the solo evaluator, including non-t
  const spec={kind:'half',evaluate:ds=>({success:true,points:ds.filter(d=>d.n===13).reduce((n,d)=>n+d.n*d.mult,0)})};
  const r=visit(spec,['T13','D20','S13']);a.equal(r.p.score,52);a.deepEqual(r.p.physical,[{n:13,mult:3},{n:20,mult:2},{n:13,mult:1}]);
  a.equal(visit(spec,['T13',null,'S13']),null);
- a.equal(visit({...spec,exactRequired:true,exactTarget:null},['T13','D20','S13']),null);
 });
 test('JDC uses the existing shared target mapping and does not skip partial or ordered doubles',()=>{
  const sh={kind:'jdc',positions:Array.from({length:3},()=>({kind:'shanghai',target:'10'})),evaluate:codes=>codes.join('')==='SDT'?160:0};
@@ -25,4 +24,30 @@ test('JDC uses the existing shared target mapping and does not skip partial or o
  const partial={...dbl,positions:dbl.positions.slice(2)};
  a.equal(visit(partial,['D25',null,null],[true,false,false]).p.darts,1);
  a.equal(visit(partial,['D25','D20',null]),null);
+});
+
+test('Solo Half-It exact score accepts every offered goal and halves a non-matching score',()=>{
+ const fs=require('node:fs'),vm=require('node:vm');
+ const source=fs.readFileSync('half-it-solo.js','utf8');
+ const part=source.slice(source.indexOf('function evaluateRound('),source.indexOf('function showFinished('));
+ const rule={type:'exact'},options=[53,116,170];
+ for(const [physical,total] of [
+   [['T17','S1','S1'],53],
+   [['T20','T18','S2'],116],
+   [['T20','T20','D25'],170],
+   [['T20','T20','T20'],180],
+   [['MISS','MISS','MISS'],0]
+ ]){
+   const nodes={};const ctx={mode:'dartcounter',exactOptions:options,exactTarget:null,score:105,selectedDarts:[],finished:false,history:[],roundIndex:7,rounds:Array(12).fill({type:'number'}),seerSolo:{locked:()=>true},seerState:{},seerChoiceLocked:false,selectedMult:1,dartValue:d=>d.n*d.mult,currentRound:()=>rule,roundLabel:()=>ctx.exactTarget?'Eksakt '+ctx.exactTarget:'Eksakt score',render(){},generateExactOptions:()=>options,$:id=>nodes[id]??={textContent:''}};
+   // The existing evaluator and submitRound are the same functions used on the solo page.
+   vm.createContext(ctx);vm.runInContext(part,ctx);
+   const spec={kind:'half',exactOptions:options,evaluate:ds=>ctx.evaluateRound(rule,ds,true)};
+   const r=visit(spec,physical);a.ok(r,'all completed rounds must resolve, even a miss');
+   const success=options.includes(total);a.equal(r.p.score,success?total:0);
+   ctx.selectedDarts=r.p.physical;ctx.currentRound=()=>ctx.roundIndex===7?rule:{type:'number'};
+   ctx.submitRound(true);
+   a.equal(ctx.score,success?105+total:52);a.equal(ctx.history[0].success,success);
+   a.equal(ctx.history[0].target,'Eksakt '+(success?total:options[0]));
+   a.equal(ctx.roundIndex,8);
+ }
 });
