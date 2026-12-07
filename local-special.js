@@ -349,7 +349,8 @@ function renderPad(){
  }
  $('specialInfo').textContent=game==='half'?'':
  game==='jdc'?'':
- game==='cricket'?'Lukk 20–15 og Bull, ta poeng ved overskytende merker.':'';
+ game==='cricket'?'Lukk 20–15 og Bull, ta poeng ved overskytende merker.':
+ game==='x01'&&state.stage===1&&!state.entered[state.turn]?'DOUBLE IN · Første tellende pil må være dobbel.':'';
  syncSeerLayout();
 }
 function renderCorrections(){
