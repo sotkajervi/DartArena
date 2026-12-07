@@ -225,7 +225,7 @@
    };
    $('saLog').onclick=()=>{
      if(!owner||!records.length)return;
-     const blob=new Blob([JSON.stringify({format:'dartarena-seer-pentathlon-v1',algorithm:'tracking-v2.9.1-single-empty',recoveryDiagnostic:'v2.10-removal-shadow',events:records},null,2)],{type:'application/json'});
+     const blob=new Blob([JSON.stringify({format:'dartarena-seer-pentathlon-v1',algorithm:'tracking-v2.9.2-visit-finalization',recoveryDiagnostic:'v2.10-removal-shadow',events:records},null,2)],{type:'application/json'});
      const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='dartarena-seer-pentathlon-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
    };
    element.addEventListener('keydown',e=>e.stopPropagation());
