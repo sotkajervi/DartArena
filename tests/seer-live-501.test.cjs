@@ -30,11 +30,11 @@ test('off-board raw frames: distinguish occupied miss-only board from empty boar
  a.equal(S.removedVisit(18,['D9',null,null],[true,true,true],true),null);
 });
 
-test('all local X01 formats use existing engine; double in remains gated',()=>{
+test('all local X01 formats use existing engine; 301 DIDO supported',()=>{
  for(const f of [170,'170',301,'301',501,'501',1001,'1001'])a.equal(S.supportsFormat(f),true);
  for(const f of [201,701,null,undefined])a.equal(S.supportsFormat(f),false);
  a.equal(S.supportsMatch({format:170,doubleIn:true}),false);
- a.equal(S.supportsMatch({format:301,doubleIn:true}),false);
+ a.equal(S.supportsMatch({format:301,doubleIn:true}),true);
  const s=E.setup({name1:'A',name2:'B',format:170,mode:'legs',bestOf:1,starter:0});
  const out=S.removedVisit(170,['T20','T20','D25'],[true,true,true]);a.equal(out.p.kind,'checkout');
  const next=E.submit(s,out.p.score,out.p.options);a.equal(next.status,'finished');a.equal(next.visits[0].darts,3);
@@ -148,9 +148,9 @@ test('301 and 1001 reuse X01 state, credited scoring, bust and exact checkout da
    a.equal(E.submit(near,bust.p.score,bust.p.options).scores[1],40);
  }
 });
-test('301 Double In: verify the existing engine and keep unsupported SEER match gated',()=>{
+test('301 Double In: verify the existing engine and SEER support',()=>{
  const start=E.setup({name1:'A',name2:'B',format:301,mode:'legs',bestOf:3,starter:0,doubleIn:true});
- a.equal(S.supportsMatch(start),false);
+ a.equal(S.supportsMatch(start),true);
  a.equal(start.entered[0],false);
  a.throws(()=>E.submit(start,60));
  const blank=E.submit(start,0);a.equal(blank.scores[0],301);a.equal(blank.entered[0],false);
@@ -354,4 +354,24 @@ test('V2.11 shadow: raw D20 seq 448,449 with simulated new unresolved slot flags
  const out=d.observe(v211Frame(449,after),h,[true,true,true]);
  a.equal(out.length,1);a.equal(out[0].event,'hit_v211_dropout');a.equal(out[0].safeToApply,false);a.deepEqual(out[0].slots,[3]);a.equal(out[0].lostViews,2);
  d.reset();d.observe(v211Frame(448,before),h,[true,true,false]);a.deepEqual(d.observe(v211Frame(449,after,'new-calibration'),h,[true,true,true]),[]);
+});
+
+test('shared X01 double-in counts only opening double and subsequent darts, with no invented hits',()=>{
+ const s=E.setup({name1:'A',name2:'B',format:301,bestOf:1,starter:0,doubleIn:true});
+ const open=(h,t=[true,true,true])=>S.removedVisit(301,h,t,false,true);
+ let r=open(['T20','S20','T20']);a.equal(r.p.score,0);a.equal(E.submit(s,r.p.score,r.p.options).entered[0],false);
+ r=open(['T20','D20','T20']);a.equal(r.p.score,100);a.equal(r.p.options.doubleInConfirmed,true);
+ a.deepEqual(r.hits,['T20','D20','T20']);
+ let next=E.submit(s,r.p.score,r.p.options);a.equal(next.scores[0],201);a.equal(next.entered[0],true);a.equal(next.entered[1],false);
+ a.equal(open(['S20','S20','D25']).p.score,50);
+ a.equal(open(['S20',null,'D20']),null);
+ a.deepEqual(S.previewVisit(301,['T20','D20','T20'],[true,true,true],true),{total:100,rest:201,kind:'score'});
+ a.equal(S.previewVisit(301,[null,'D20',null],[true,true,false],true).kind,'unknown');
+ a.equal(S.previewVisit(301,['T20',null,null],[true,false,false],true).rest,301);
+ a.equal(S.previewVisit(301,['T20','D20',null],[true,true,false],true).rest,261);
+ s.entered[0]=true;s.scores[0]=40;
+ r=S.removedVisit(40,['D20',null,null],[true,true,false],false,S.needsDoubleIn(s));a.equal(r.p.kind,'checkout');a.equal(r.p.darts,1);a.equal(E.submit(s,r.p.score,r.p.options).status,'finished');
+ a.equal(S.removedVisit(40,['D20','S20',null],[true,true,false],false,false),null);
+ a.equal(S.removedVisit(40,['S20','D20','S1'],[true,true,true],false,true),null);
+ a.equal(S.needsOpeningBefore(next,0),true);
 });
