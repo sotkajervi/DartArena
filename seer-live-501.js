@@ -123,6 +123,62 @@
    }
    return {reset,observe};
  }
+ function createRemovalDiagnostic(){
+   let history=[],previous=null,reported=new Set(),calibration=null;
+   function reset(){history=[];previous=null;reported.clear();calibration=null}
+   const distance=(a,b)=>Math.hypot(a.dx-b.dx,a.dy-b.dy);
+   const distinct=g=>g.every((o,i)=>g.slice(i+1).every(b=>distance(o,b)>10));
+   const key=g=>g.map(o=>o.hit).sort().join('|');
+   const match=(a,b,limit)=>a.length===b.length&&(a.length===1?a[0].hit===b[0].hit&&distance(a[0],b[0])<=limit:a.length===2&&([b,b.slice().reverse()].some(x=>a.every((o,i)=>o.hit===x[i].hit&&distance(o,x[i])<=limit))));
+   const triples=g=>g.flatMap((a,i)=>g.slice(i+1).flatMap((b,j)=>g.slice(i+j+2).map(c=>[a,b,c]))).filter(distinct);
+   function observe(score,hits){
+     if(!score?.throwId||!score.calibrationId||score.calibrationError||!Array.isArray(score.observations)||!Array.isArray(hits)||hits.length!==3){reset();return null}
+     if(calibration!==score.calibrationId){reset();calibration=score.calibrationId}
+     if(history.some(f=>f.id===score.throwId))return null;
+     const groups=new Map();
+     for(const o of score.observations){
+       if(!Number.isInteger(o.Cam)||o.Cam<0||o.Cam>3||!Number.isFinite(o.dx)||!Number.isFinite(o.dy)){previous=null;return null}
+       if(!groups.has(o.Cam))groups.set(o.Cam,[]);
+       if(!o.dx&&!o.dy){if(o.score!==0){previous=null;return null}continue}
+       const h=o.base_score===50&&o.score===50?'D25':({1:'S',2:'D',3:'T'}[o.multiplier]||'')+o.base_score;
+       groups.get(o.Cam).push({...o,hit:points(h)>0&&points(h)===o.score?h:null});
+     }
+     if(groups.size!==4){previous=null;return null}
+     const prior=history.slice();history.push({id:score.throwId,groups,hits:hits.slice()});if(history.length>64)history.shift();
+     const missing=hits.flatMap((h,i)=>h==null?[i+1]:[]);
+     if(missing.length<1||missing.length>2){previous=null;return null}
+     const n=missing.length,signature=hits.join('|'),votes=new Map();
+     // All four cameras must be present; a dissenting camera is not a veto
+     // for diagnostics. More than n tips in any view prevents a removal claim.
+     if([...groups.values()].some(g=>g.length>n)){previous=null;return null}
+     for(const [cam,g] of groups)if(g.length===n&&g.every(o=>o.hit)&&distinct(g)){
+       const k=key(g);if(!votes.has(k))votes.set(k,new Map());votes.get(k).set(cam,g);
+     }
+     const winner=[...votes.entries()].find(([,v])=>v.size>=3);
+     if(!winner){previous=null;return null}
+     const [k,v]=winner,old=previous;previous={id:score.throwId,k,v,signature};
+     const stable=[...v].filter(([cam,g])=>old?.v.has(cam)&&match(g,old.v.get(cam),12));
+     if(!old||old.id===score.throwId||old.k!==k||old.signature!==signature||stable.length<3)return null;
+     // Physical evidence only: retain noisy historical triplets, and require
+     // spatial continuity for the remaining tips in two independent cameras.
+     const fullCameras=new Set(),matched=new Set(),frames=new Set(),overlap=new Set();
+     for(const f of prior){
+       for(const [cam,g] of f.groups){
+         const t=triples(g);if(!t.length)continue;
+         fullCameras.add(cam);frames.add(f.id);
+         const current=v.get(cam);
+         if(current&&t.some(trip=>current.every(o=>trip.some(q=>distance(o,q)<=20))))matched.add(cam);
+       }
+       if(f.hits.filter(h=>h!=null).length===3-n-1){
+         for(const [cam,g] of v){const earlier=f.groups.get(cam)||[];if(g.some(o=>earlier.some(q=>distance(o,q)<=15)))overlap.add(cam)}
+       }
+     }
+     if(fullCameras.size<2||matched.size<2)return null;
+     const reportKey=signature+'|'+k;if(reported.has(reportKey))return null;reported.add(reportKey);
+     return {event:'recovery_v210_candidate',safeToApply:false,mode:'removal_shadow',missing,possibleHits:k.split('|'),ordered:n===1,cameras:v.size,stableCameras:stable.map(([cam])=>cam),historyCameras:[...fullCameras],matchedCameras:[...matched],priorOverlapCameras:[...overlap],evidenceFrames:[...frames],throwId:score.throwId,known:hits.slice()};
+   }
+   return {reset,observe};
+ }
  function mergeVerifiedRecovery(hits,candidate){
    if(!candidate?.safeToApply||!Array.isArray(candidate.known)||candidate.known.length!==3)return hits.slice();
    const i=candidate.dart-1;
@@ -142,7 +198,7 @@
    let calibrationBoundary=false,calibrationReview=false,reviewApproved=false,lastCompleteEmpty=false;
    // Owner-only SEER is already enforced by the account adapter; only exact-triplet recovery can affect scoring.
    const recoveryTest=true;
-   const recovery=createSingleDartRecovery();let recoveryHint='',verifiedRecovery=null;
+   const recovery=createSingleDartRecovery(),diagnostic=createRemovalDiagnostic();let recoveryHint='',verifiedRecovery=null;
    function rememberMode(mode){
      const s=current();if(!account||!supportsMatch(s))return;
      selectedMode=mode;modeMatch=s.id;
@@ -238,7 +294,7 @@
      identity:()=>bound,finish:()=>finishRemoval('empty_board')
    });
    function watchRemoval(){removalWatch.sync()}
-   function guard(reason,reset=true){recovery.reset();recoveryHint='';verifiedRecovery=null;cancelEdit();lastCompleteEmpty=false;calibrationBoundary=false;calibrationReview=false;reviewApproved=false;closePicker();startupWatch.cancel();startupAllowed=false;clearPending();clearEmpty();boardOccupied=false;sawMiss=false;sawOther=false;removedBy=null;bound=null;overrides=[null,null,null];phase='guard';notice=reason||'';if(reset&&tracker)tracker.remove()}
+   function guard(reason,reset=true){recovery.reset();diagnostic.reset();recoveryHint='';verifiedRecovery=null;cancelEdit();lastCompleteEmpty=false;calibrationBoundary=false;calibrationReview=false;reviewApproved=false;closePicker();startupWatch.cancel();startupAllowed=false;clearPending();clearEmpty();boardOccupied=false;sawMiss=false;sawOther=false;removedBy=null;bound=null;overrides=[null,null,null];phase='guard';notice=reason||'';if(reset&&tracker)tracker.remove()}
    function waitRemoval(reason){closePicker();clearPending();clearEmpty();bound=null;phase='removal';notice=reason||'';tracker?.confirm()}
    function release(){
      if(!tracker||phase!=='removal'||!Core.hasEmptyEvidence(tracker))return;
@@ -267,7 +323,7 @@
    toggle.addEventListener('change',()=>{if(!current()&&!toggle.disabled)setupChoice=toggle.checked;prepareSelected()});
    function resetSetup(){if(current())return;setupChoice=account?.defaultEnabled===true;refreshSetup();prepareSelected()}
    function stop(reason='manual_disconnect'){
-     epoch++;recovery.reset();recoveryHint='';verifiedRecovery=null;cancelEdit();lastCompleteEmpty=false;calibrationBoundary=false;calibrationReview=false;reviewApproved=false;closePicker();startupWatch.cancel();startupAllowed=false;preparing=false;preflightEmptyAt=null;firstStartPending=false;clearPending();clearEmpty();boardOccupied=false;sawMiss=false;sawOther=false;removedBy=null;if(timer!==null){clearInterval(timer);timer=null}
+     epoch++;recovery.reset();diagnostic.reset();recoveryHint='';verifiedRecovery=null;cancelEdit();lastCompleteEmpty=false;calibrationBoundary=false;calibrationReview=false;reviewApproved=false;closePicker();startupWatch.cancel();startupAllowed=false;preparing=false;preflightEmptyAt=null;firstStartPending=false;clearPending();clearEmpty();boardOccupied=false;sawMiss=false;sawOther=false;removedBy=null;if(timer!==null){clearInterval(timer);timer=null}
      if(socket){log(reason);const s=socket;socket=null;Core.closeSocket(s)}
      enabled=false;online=false;phase='off';bound=null;tracker=null;editing=false;overrides=[null,null,null];notice='';manual(true);sync();
    }
@@ -429,7 +485,7 @@
          const freshFrame=!tracker.seen.has(score.throwId);
          const activeVisit=['capture','resolve'].includes(phase)&&!!bound&&(phase==='resolve'||boardOccupied||tracker.darts.size>0||sawOther||sawMiss||(!editing&&overrides.some(Boolean)));
          if(calibrationChanged){
-           recovery.reset();recoveryHint='';verifiedRecovery=null;
+           recovery.reset();diagnostic.reset();recoveryHint='';verifiedRecovery=null;
            if(activeVisit){calibrationBoundary=true;clearPending();tracker.confirm()}
            log('calibration_changed',{previous:previousCalibration,next:score.calibrationId,phase,review:activeVisit&&!Core.completeEmptySnapshot(score)});
          }
@@ -459,6 +515,7 @@
          if(verifiedRecovery){const v=raw()[verifiedRecovery.dart-1];if(v&&v!==verifiedRecovery.hit){log('recovery_conflict',{dart:verifiedRecovery.dart,hit:verifiedRecovery.hit,direct:v});verifiedRecovery=null;recoveryHint=''}}
          log('score',{score,proposal:raw(),phase});
          if(recoveryTest&&phase==='capture'&&bound===context()&&!editing&&!picker&&!calibrationBoundary&&!tracker.awaitEmpty&&!overrides.some(h=>h!==null)){
+           const shadow=diagnostic.observe(score,raw());if(shadow){const {event,...details}=shadow;log(event,details)}
            const observed=recovery.observe(score,raw());
            if(observed){
              const {event,...details}=observed;log(event,details);
@@ -466,7 +523,7 @@
                verifiedRecovery=details;log('recovery_applied',details);recoveryHint=tr('Gjenregistrert pil ','Recovered dart ')+details.dart+' = '+details.hit;
              }
            }
-         }else{recovery.reset();}
+         }else{recovery.reset();diagnostic.reset();}
          if(phase==='guard'&&startupAllowed&&freshFrame){
            log('startup_evidence',{seen:tracker.seen.size,completeEmpty:tracker.startupEmptyAt!==null,emptyStreak:tracker.emptyStreak,awaitEmpty:tracker.awaitEmpty,hasHumanTurn:!!context(),quietMs:Core.timing.startupQuietMs});
            startupWatch.sync();
@@ -501,7 +558,7 @@
    $('saEdit').onclick=()=>{if(!editableLast(current())||picker||phase==='resolve'||phase==='capture'&&(hits().some(Boolean)||boardOccupied))return;$('saDetails').open=true;editing=true;editState=current();editDraft=last.hits.slice();clearPending();clearEmpty();sync()};
    $('saCancelEdit').onclick=()=>{cancelEdit();sync()};
    $('saSaveEdit').onclick=()=>{if(!validEdit()||picker)return;const s=editState,target=last,h=editDraft.slice(),p=proposal(target.rest,[...h,...Array(3-h.length).fill(null)]);if(!p)return;try{if(correct(s,target.index,p,h)){log('visit_corrected',{index:target.index,confirmation:{hits:h,total:p.score}});target.hits=h;cancelEdit();sync()}}catch(e){notice=e.message;sync()}};
-   function exportLog(){if(!account||!records.length)return;const blob=new Blob([JSON.stringify({format:'dartarena-seer-v1',algorithm:'tracking-v2.9.1-single-empty',gameFormat:current()?.format,events:records},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='dartarena-seer-'+(current()?.format||501)+'-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+   function exportLog(){if(!account||!records.length)return;const blob=new Blob([JSON.stringify({format:'dartarena-seer-v1',algorithm:'tracking-v2.9.1-single-empty',recoveryDiagnostic:'v2.10-removal-shadow',gameFormat:current()?.format,events:records},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='dartarena-seer-'+(current()?.format||501)+'-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
    $('saLog').onclick=exportLog;
    // Collapsing only changes presentation, never socket state or scoring.
    panel.addEventListener('keydown',e=>e.stopPropagation());
@@ -529,5 +586,5 @@
    }).catch(()=>{});
    return {sync,prepareSelected,resetSetup,active:()=>enabled,startSelected:()=>{if(toggle.checked){rememberMode('seer');if(!enabled)connect();else sync()}else{if(preparing)stop('setup_cancelled');rememberMode('unused');sync()}},stop};
  }
- return Object.freeze({supportsFormat,supportsMatch,proposal,previewVisit,removedVisit,missEvidence,select,createSingleDartRecovery,mergeVerifiedRecovery,mount});
+ return Object.freeze({supportsFormat,supportsMatch,proposal,previewVisit,removedVisit,missEvidence,select,createSingleDartRecovery,createRemovalDiagnostic,mergeVerifiedRecovery,mount});
 });
