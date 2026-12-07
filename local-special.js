@@ -87,7 +87,7 @@ function renderScores(){
    const visits=state.visits.filter(v=>v.player===p),legVisits=visits.filter(v=>v.leg===state.leg);
    $('specialName'+p).textContent=state.players[p];
    $('specialPlayer'+p).classList.toggle('active',state.status==='playing'&&state.turn===p);
-   $('specialPlayer'+p).style.order=p===state.firstStarter?0:1;
+   $('specialPlayer'+p).style.order=state.game==='cricket'?p:p===state.firstStarter?0:1;
    const game=state.game;
    const value=game==='sixty_one'?state.target[p]:state.scores[p];
    $('specialScore'+p).textContent=formatScore(value);
@@ -158,15 +158,15 @@ function cricketBoard(){
  const glyph=(n,p,t)=>window.DartArenaCricketMarkHistory?.display(historical,p,t,n)??(n>=3?'◯':n===2?'×':n===1?'╱':'–');
  const rows=E.TARGETS.map(t=>{
    const label=t==='B'?'BULL':t,n=counts[t];
-   return '<div class="special-cricket-row">'+
-      '<span class="special-cricket-mark" aria-label="'+esc(state.players[0])+': '+state.marks[0][t]+' merker">'+glyph(state.marks[0][t],0,t)+'</span>'+
+   return '<div class="special-cricket-row'+(state.marks[0][t]>=3&&state.marks[1][t]>=3?' both-closed':'')+'">'+
+      '<span class="special-cricket-mark'+(state.marks[0][t]>=3?' closed':'')+'" aria-label="'+esc(state.players[0])+': '+state.marks[0][t]+' merker">'+glyph(state.marks[0][t],0,t)+'</span>'+
       '<button type="button" class="special-cricket-target'+(n?' has-pending':'')+
       '" data-mark="'+t+'" aria-label="Legg til ett merke på '+label+' (hurtigtast '+({20:'0',19:'9',18:'8',17:'7',16:'6',15:'5',B:'B'})[t]+')">'+label+' <span class="da-key">'+({20:'0',19:'9',18:'8',17:'7',16:'6',15:'5',B:'B'})[t]+'</span>'+
       (n?'<small>+'+n+'</small>':'')+'</button>'+
-      '<span class="special-cricket-mark" aria-label="'+esc(state.players[1])+': '+state.marks[1][t]+' merker">'+glyph(state.marks[1][t],1,t)+'</span>'+
+      '<span class="special-cricket-mark'+(state.marks[1][t]>=3?' closed':'')+'" aria-label="'+esc(state.players[1])+': '+state.marks[1][t]+' merker">'+glyph(state.marks[1][t],1,t)+'</span>'+
       '</div>';
  }).join('');
- return '<div class="special-cricket-vertical" aria-label="Cricket – 20 til 15 og Bull">'+
+ return '<div class="special-cricket-vertical'+(state.status==='playing'?' my-turn-p'+(state.turn+1):'')+'" aria-label="Cricket – 20 til 15 og Bull">'+
    '<div class="special-cricket-head"><span>'+esc(state.players[0])+'</span><strong>FELT</strong><span>'+esc(state.players[1])+'</span></div>'+
    rows+'</div><p class="muted compact special-cricket-hint">Trykk én gang per merke, f.eks. 20 fire ganger = 4 merker. Maks tre piler per tur. Trykk Enter for å registrere.</p>';
 }
