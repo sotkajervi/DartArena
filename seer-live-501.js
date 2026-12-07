@@ -46,7 +46,7 @@
    const restoredMatch=current()?.id||null;
    let selectedMode=null,modeMatch=null,startupMatch=null,startupAllowed=false,preparing=false,preflightEmptyAt=null,firstStartPending=false,setupChoice=false,picker=null;
    // A normal recalibration is not a fault. Never associate physical tracks across calibration epochs.
-   let calibrationBoundary=false,calibrationReview=false,reviewApproved=false;
+   let calibrationBoundary=false,calibrationReview=false,reviewApproved=false,lastCompleteEmpty=false;
    function rememberMode(mode){
      const s=current();if(!account||!supportsMatch(s))return;
      selectedMode=mode;modeMatch=s.id;
@@ -128,7 +128,7 @@
      identity:()=>bound,finish:()=>finishRemoval('empty_board')
    });
    function watchRemoval(){removalWatch.sync()}
-   function guard(reason,reset=true){calibrationBoundary=false;calibrationReview=false;reviewApproved=false;closePicker();startupWatch.cancel();startupAllowed=false;clearPending();clearEmpty();boardOccupied=false;sawMiss=false;sawOther=false;removedBy=null;bound=null;overrides=[null,null,null];phase='guard';notice=reason||'';if(reset&&tracker)tracker.remove()}
+   function guard(reason,reset=true){lastCompleteEmpty=false;calibrationBoundary=false;calibrationReview=false;reviewApproved=false;closePicker();startupWatch.cancel();startupAllowed=false;clearPending();clearEmpty();boardOccupied=false;sawMiss=false;sawOther=false;removedBy=null;bound=null;overrides=[null,null,null];phase='guard';notice=reason||'';if(reset&&tracker)tracker.remove()}
    function waitRemoval(reason){closePicker();clearPending();clearEmpty();bound=null;phase='removal';notice=reason||'';tracker?.confirm()}
    function release(){
      if(!tracker||phase!=='removal'||!Core.hasEmptyEvidence(tracker))return;
@@ -157,7 +157,7 @@
    toggle.addEventListener('change',()=>{if(!current()&&!toggle.disabled)setupChoice=toggle.checked;prepareSelected()});
    function resetSetup(){if(current())return;setupChoice=account?.defaultEnabled===true;refreshSetup();prepareSelected()}
    function stop(reason='manual_disconnect'){
-     epoch++;calibrationBoundary=false;calibrationReview=false;reviewApproved=false;closePicker();startupWatch.cancel();startupAllowed=false;preparing=false;preflightEmptyAt=null;firstStartPending=false;clearPending();clearEmpty();boardOccupied=false;sawMiss=false;sawOther=false;removedBy=null;if(timer!==null){clearInterval(timer);timer=null}
+     epoch++;lastCompleteEmpty=false;calibrationBoundary=false;calibrationReview=false;reviewApproved=false;closePicker();startupWatch.cancel();startupAllowed=false;preparing=false;preflightEmptyAt=null;firstStartPending=false;clearPending();clearEmpty();boardOccupied=false;sawMiss=false;sawOther=false;removedBy=null;if(timer!==null){clearInterval(timer);timer=null}
      if(socket){log(reason);const s=socket;socket=null;Core.closeSocket(s)}
      enabled=false;online=false;phase='off';bound=null;tracker=null;editing=false;overrides=[null,null,null];notice='';manual(true);sync();
    }
@@ -178,7 +178,19 @@
          log('visit_confirmed',{confirmation:{hits:used,total:p.score,credited:p.kind==='bust'?0:p.score,kind:p.kind,proposal:before,assumedMisses:assumed,missOnlyEvidence:onlyMiss,endReason:source},player:c.turn});
          if(current()?.status==='finished'){
             log('darts_removed',{reason:source});stop('match_finished');
-          }else if(source==='manual_end'||source==='manual_zero'){log('darts_removed',{reason:source});guard('',true)}else release();
+           }else if(source==='manual_end'||source==='manual_zero'){
+             // A confirmed manual end plus the latest complete empty snapshot is
+             // sufficient even if the device sends only one empty frame.
+             // Never bypass the guard on an occupied/partial latest snapshot,
+             // or for the separate manual-zero action.
+             const verifiedManualEmpty=source==='manual_end'&&lastCompleteEmpty&&tracker.lastEmpty;
+             log('darts_removed',{reason:source});guard('',true);
+             if(verifiedManualEmpty){
+               tracker.awaitEmpty=false;tracker.emptyStreak=0;tracker.lastEmpty=false;
+               tracker.rearmAfter=0;tracker.manualAfter=0;
+               log('manual_end_auto_rearm',{reason:'confirmed_complete_empty'});
+             }
+           }else release();
        }catch{stop('commit_error');notice=tr('Automatisk registrering stoppet. Bruk manuell scoring.','Automatic scoring stopped. Use manual scoring.')}
        finally{committing=false;sync()}
      },Core.timing.commitQuietMs)};
@@ -310,7 +322,8 @@
            clearPending();clearEmpty();phase='capture';removedBy=null;tracker.closed=calibrationBoundary;reviewApproved=false;
            log('removal_cancelled',{reason:'nonempty_before_commit'});
          }
-         if(phase==='guard'&&!context()&&!tracker.awaitEmpty){tracker.confirm();tracker.receive(score);tracker.remove()}
+         lastCompleteEmpty=Core.completeEmptySnapshot(score);
+          if(phase==='guard'&&!context()&&!tracker.awaitEmpty){tracker.confirm();tracker.receive(score);tracker.remove()}
          else if(['capture','resolve','removal','guard'].includes(phase))tracker.receive(score);
          if(phase==='capture'&&freshFrame&&!tracker.awaitEmpty){
            const evidence=missEvidence(score);
@@ -353,7 +366,7 @@
    $('saEdit').onclick=()=>{if(!last||picker)return;$('saDetails').open=true;editing=true;clearPending();overrides=[...last.hits,...Array(3-last.hits.length).fill(null)];sync()};
    $('saCancelEdit').onclick=()=>{editing=false;overrides=[null,null,null];sync()};
    $('saSaveEdit').onclick=()=>{if(!editing||!last)return;const s=current(),h=overrides.slice(0,last.hits.length),p=proposal(last.rest,[...h,...Array(3-h.length).fill(null)]);if(!p)return;try{if(correct(s,last.index,p,h)){log('visit_corrected',{index:last.index,confirmation:{hits:h,total:p.score}});last.hits=h;editing=false;overrides=[null,null,null];sync()}}catch(e){notice=e.message;sync()}};
-   function exportLog(){if(!account||!records.length)return;const blob=new Blob([JSON.stringify({format:'dartarena-seer-v1',algorithm:'tracking-v2.6-auto-recalibration',gameFormat:current()?.format,events:records},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='dartarena-seer-'+(current()?.format||501)+'-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+   function exportLog(){if(!account||!records.length)return;const blob=new Blob([JSON.stringify({format:'dartarena-seer-v1',algorithm:'tracking-v2.7-manual-end-rearm',gameFormat:current()?.format,events:records},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='dartarena-seer-'+(current()?.format||501)+'-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
    $('saLog').onclick=exportLog;
    // Collapsing only changes presentation, never socket state or scoring.
    panel.addEventListener('keydown',e=>e.stopPropagation());
