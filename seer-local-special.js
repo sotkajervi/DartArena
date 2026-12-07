@@ -11,6 +11,14 @@
    if(!m||m[1]==='T'&&m[2]==='25')throw Error('Ugyldig treff.');
    return {n:Number(m[2]),mult:{S:1,D:2,T:3}[m[1]]};
  }
+ // Shared physical-hit mapping; the host game supplies its actual target.
+ function jdcCode(d,target,isDouble){
+   if(isDouble){
+     const expected=target==='BULL'?25:Number(String(target).replace(/^D/,''));
+     return d.mult===2&&d.n===expected?'H':'M';
+   }
+   return d.n===Number(target)?['M','S','D','T'][d.mult]:'M';
+ }
  const needsOpening=state=>state.stage===1&&!state.entered[state.turn];
  function previewX01(E,state,hits,tracked){
    if(state?.game!=='chicago'||state.status!=='playing'||E.stageMode(state)!=='x01')return null;
@@ -45,9 +53,7 @@
      if(ds.length<expected||ds.slice(expected).some(d=>d.n!==0))throw Error('Registrer alle pilene for JDC-turen.');
      used=expected;
      const target=r<=6?9+r:r-13;
-     const codes=ds.slice(0,expected).map((d,i)=>block?
-       (d.mult===2&&d.n===(r+i===27?25:r+i-6)?'H':'M'):
-       (d.n===target?['M','S','D','T'][d.mult]:'M'));
+     const codes=ds.slice(0,expected).map((d,i)=>jdcCode(d,block?(r+i===27?'BULL':'D'+(r+i-6)):target,block));
      next=E.submit(state,{codes});
    }else{
      if(ds.length!==3)throw Error('Half-It krever tre piler.');
@@ -62,5 +68,5 @@
      try{return plan(E,state,values.slice(0,last+1))}catch{return null}
    });
  }
- return Object.freeze({supports,dart,plan,resolve,previewX01});
+ return Object.freeze({supports,dart,jdcCode,plan,resolve,previewX01});
 });
