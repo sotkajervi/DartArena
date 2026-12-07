@@ -63,6 +63,13 @@
    return score?.calibrationError!==true&&Array.isArray(obs)&&new Set(obs.map(o=>o.Cam)).size===4&&obs.every(o=>Number.isInteger(o.Cam)&&o.Cam>=0&&o.Cam<=3&&o.dx===0&&o.dy===0&&o.score===0);
  }
  function hasEmptyEvidence(tracker){return !!tracker&&tracker.emptyStreak>=timing.emptyFrames}
+ // A complete four-camera empty snapshot can start the existing quiet timer
+ // after three directly resolved physical darts. Missing/uncertain/recovered
+ // darts and partial frames must still follow the normal two-frame rule.
+ function hasRemovalEvidence(tracker,complete,raw,tracked){
+   return !!(complete&&tracker?.lastEmpty&&(hasEmptyEvidence(tracker)||
+     (tracker.emptyStreak===1&&Array.isArray(raw)&&raw.length===3&&raw.every(h=>points(h)>0)&&Array.isArray(tracked)&&tracked.length===3&&tracked.every(Boolean))));
+ }
  // Only a newly created match may use the single-empty-frame startup path.
  function tryStartupRearm(tracker,allowed,at=Date.now()){return !!allowed&&!!tracker&&tracker.startupRearm(at,timing.startupQuietMs)}
  // Independent deadline for the verified initial empty snapshot.
@@ -133,5 +140,5 @@
 
    return $;
  }
- return Object.freeze({timing,points,missEvidence,createTracker,select,resolveVisit,cleanScore,aliaser,hasBoardDart,completeEmptySnapshot,hasEmptyEvidence,tryStartupRearm,createStartupWatch,createRemovalWatch,loadDependencies,createSocket,closeSocket,join,buildCompactPanel});
+ return Object.freeze({timing,points,missEvidence,createTracker,select,resolveVisit,cleanScore,aliaser,hasBoardDart,completeEmptySnapshot,hasEmptyEvidence,hasRemovalEvidence,tryStartupRearm,createStartupWatch,createRemovalWatch,loadDependencies,createSocket,closeSocket,join,buildCompactPanel});
 });

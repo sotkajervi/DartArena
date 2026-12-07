@@ -237,3 +237,14 @@ test('V2.9 refuses a two-dart round even with repeated unanimous singleton obser
  const f=(id,n)=>({throwId:id,calibrationId:'c',calibrationError:false,observations:[0,1,2,3].flatMap(Cam=>Array.from({length:n},(_,i)=>({Cam,darts:i+1,dx:100+i*40,dy:200+i*40,base_score:20,multiplier:1,score:20})))});
  for(const [id,n] of [['a',2],['b',2],['c',1],['d',1],['e',1]])a.equal(r.observe(f(id,n),hits),null);
 });
+
+test('V2.9.1 single empty requires complete four-camera frame and three directly resolved tracked hits',()=>{
+ const Core=require('../seer-core');const t={lastEmpty:true,emptyStreak:1},h=['S20','T5','T20'],tracked=[true,true,true];
+ a.equal(Core.hasRemovalEvidence(t,true,h,tracked),true);
+ a.equal(Core.hasRemovalEvidence(t,false,h,tracked),false);
+ a.equal(Core.hasRemovalEvidence({...t,lastEmpty:false},true,h,tracked),false);
+ a.equal(Core.hasRemovalEvidence(t,true,['S20','T5',null],tracked),false);
+ a.equal(Core.hasRemovalEvidence(t,true,h,[true,true,false]),false);
+ a.equal(Core.hasRemovalEvidence(t,true,['S20','T5','MISS'],tracked),false);
+ a.equal(Core.hasRemovalEvidence({...t,emptyStreak:2},true,['S20',null,null],[true,false,false]),true);
+});

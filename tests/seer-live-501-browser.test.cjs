@@ -61,12 +61,12 @@ test('owner 501 connects with stored ID, auto scores once, removes automatically
   await p.evaluate(()=>window.throwThree());
   a.equal(await p.locator('#saTileHit1').textContent(),'S20');
   await p.waitForTimeout(600);a.equal(await p.locator('#localScore0').textContent(),'501');
-  // A short false empty period must not commit the visit.
-  await p.evaluate(()=>window.empty());await p.waitForTimeout(200);
+  // A single complete but short false empty period must not commit the visit.
+  await p.evaluate(()=>window.empty(1));await p.waitForTimeout(200);
   await p.evaluate(()=>window.throwThree());await p.waitForTimeout(650);
   a.equal(await p.locator('#localScore0').textContent(),'501');
   await p.locator('#saTile1').click();
-  await p.evaluate(()=>window.empty());await p.waitForTimeout(850);
+  await p.evaluate(()=>window.empty(1));await p.waitForTimeout(850);
   a.equal(await p.locator('#localScore0').textContent(),'501');
   a.equal(await p.locator('#saPicker').isVisible(),true);
   await p.locator('#saPicker [data-hit="T20"]').click();
@@ -82,6 +82,9 @@ test('owner 501 connects with stored ID, auto scores once, removes automatically
   // One detected dart and two unobserved misses. No scoring until removal.
   await p.evaluate(()=>window.throwThree(1));
   await p.waitForTimeout(600);a.equal(await p.locator('#localScore1').textContent(),'501');
+  // Incomplete visits must not acquire assumed misses from a single empty frame.
+  await p.evaluate(()=>window.empty(1));await p.waitForTimeout(850);
+  a.equal(await p.locator('#localScore1').textContent(),'501');
   await p.evaluate(()=>window.empty());
   await p.waitForFunction(()=>document.querySelector('#localScore1').textContent==='441');
   a.equal(await p.locator('#saCompactHits').textContent(),'T20 · BOM · BOM');

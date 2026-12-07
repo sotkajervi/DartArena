@@ -25,9 +25,9 @@ test('SEER Pentathlon ordinary owner 1vs1, automatic removal, same picker and ma
   a.equal(await p.locator('#saDetails').getAttribute('open'),null);
   await p.waitForFunction(()=>typeof window.mockScore==='function'&&document.querySelector('#saManual')&&!document.querySelector('#saManual').hidden);
   await p.evaluate(()=>{
-    const send=(id,darts)=>window.mockScore('score',[{id},{calibration_id:'c',has_calibration_error:false},...darts]);
+    let seq=0;const send=(id,darts)=>window.mockScore('score',[{id:id+'-'+(++seq)},{calibration_id:'c',has_calibration_error:false},...darts]);
     const empty=[0,1,2,3].map(Cam=>({Cam,darts:1,dx:0,dy:0,score:0,base_score:0,multiplier:1}));
-    window.sendEmpty=()=>{send('e3',empty);send('e4',empty)};
+    window.sendEmpty=(count=2)=>{for(let i=0;i<count;i++)send('e',empty)};
     window.sendDarts=()=>{const all=[];for(let n=1;n<=3;n++){for(let Cam=0;Cam<4;Cam++)all.push({Cam,darts:n,dx:100*n+Cam*10,dy:100*n,score:60,base_score:20,multiplier:3});send('d'+n,all.slice())}};
   });
   // Hardware may emit no empty frame on connection; use the same X01 Start button.
@@ -41,13 +41,20 @@ test('SEER Pentathlon ordinary owner 1vs1, automatic removal, same picker and ma
   await p.locator('#saTile2').click();await p.locator('#saPicker [data-hit="S20"]').click();
   a.equal(await p.locator('#saTileHit2').textContent(),'S20');
   a.equal(await p.locator('#pentaH2HScore0').textContent(),'501');
-  await p.evaluate(()=>window.sendEmpty());
+  await p.evaluate(()=>window.sendEmpty(1));await p.waitForTimeout(200);
+  await p.evaluate(()=>window.sendDarts());await p.waitForTimeout(700);
+  a.equal(await p.locator('#pentaH2HScore0').textContent(),'501');
+  // Reproduce 95-point bug: one complete empty snapshot, no more frames until next turn.
+  await p.evaluate(()=>window.sendEmpty(1));
   await p.waitForFunction(()=>document.querySelector('#pentaH2HScore0').textContent==='361');
   a.equal(await p.locator('#pentaH2HScore1').textContent(),'501');
   a.equal(await p.locator('#pentaH2HScore0').textContent(),'361');
+  await p.waitForFunction(()=>!document.querySelector('#saTile0').disabled);
+  await p.evaluate(()=>window.sendDarts());await p.evaluate(()=>window.sendEmpty(1));
+  await p.waitForFunction(()=>document.querySelector('#pentaH2HScore1').textContent==='321');
   await p.locator('#saDetails summary').click();await p.locator('#saManual').click();
   await p.locator('#pentaVisit').fill('100');await p.locator('#pentaSubmitVisit').click();
-  await p.waitForFunction(()=>document.querySelector('#pentaH2HScore1').textContent==='401');
+  await p.waitForFunction(()=>document.querySelector('#pentaH2HScore0').textContent==='261');
   a.deepEqual(errors,[]);await p.close();
  }finally{await b.close()}
 });
