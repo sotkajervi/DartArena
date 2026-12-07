@@ -100,7 +100,8 @@ function renderScores(){
    const value=game==='sixty_one'?state.target[p]:state.scores[p];
    $('specialScore'+p).textContent=formatScore(value);
    let darts=legVisits.reduce((sum,v)=>sum+(Array.isArray(v.darts)?v.darts.length:Number.isInteger(v.darts)?v.darts:Array.isArray(v.codes)?v.codes.length:(typeof v.hit==='boolean'?1:3)),0);
-   $('specialDarts'+p).textContent=String(darts);
+   $('specialDarts'+p).textContent=String(game==='sixty_one'?state.attempts[p]:darts);
+   $('specialDarts'+p).nextElementSibling.textContent=game==='sixty_one'?(w.DartArenaI18n?.getLanguage?.()==='en'?'ATTEMPTS':'FORSØK'):(w.DartArenaI18n?.getLanguage?.()==='en'?'DARTS':'PILER');
    let average=0,unit='AVG';
    if(mode()==='cricket'){
      const marks=legVisits.reduce((sum,v)=>sum+Number(v.marks||0),0);
@@ -229,18 +230,12 @@ function halfPad(){
   '<p class="muted compact special-half-classic-hint">Velg treff og trykk Enter for å avslutte turen. Ubrukte piler regnes som MISS. Bare Enter = tre bom.</p>';
 }
 function jdcPad(){
- const r=E.round(state),double=r>=7&&r<=27,expected=neededJdc(),target=r<=6?9+r:r>=28?r-13:null;
- const stage=double?'Doubles '+(r-6)+'–'+(Math.min(27,9+3*Math.floor((r-7)/3))-6):(r<=6?'Shanghai '+target:'Shanghai '+target);
+ const r=E.round(state),double=r>=7&&r<=27;
  const buttons=double?[['M','MISS','0'],['H','TREFF','2']]:[['M','MISS','0'],['S','SINGLE','1'],['D','DOUBLE','2'],['T','TRIPLE','3']];
- return '<div class="special-target"><small>FASE '+(r<=6?1:r<=27?2:3)+' • MÅL '+r+'/33</small><strong>'+esc(stage)+'</strong><span>'+expected+' pil'+(expected===1?'':'er')+' denne turen</span></div>'+
-  '<div class="special-choice-row">'+buttons.map(([code,label,key])=>'<button type="button" class="outline special-choice" data-jdc="'+code+'">'+label+' <span class="da-key">'+key+'</span></button>').join('')+'</div>';
+ return '<div class="special-choice-row special-jdc-actions">'+buttons.map(([code,label,key])=>'<button type="button" class="outline special-choice" data-jdc="'+code+'">'+label+' <span class="da-key">'+key+'</span></button>').join('')+'</div>';
 }
 function sixtyPad(){
- const remaining=Math.max(0,state.minutes*60*1000-(state.paused?state.pausedAt-state.phaseStart:Date.now()-state.phaseStart));
- const clock=Math.floor(remaining/60000)+':'+String(Math.ceil(remaining/1000)%60).padStart(2,'0');
- return '<div class="special-target"><small>'+(state.sudden?'SUDDEN DEATH':'61 • TID IGJEN')+'</small><strong>'+ (state.sudden?'SUDDEN DEATH':clock)+'</strong>'+
-  '<span>Mål: '+state.target[state.turn]+' • Forsøk: '+state.attempts[state.turn]+'</span></div>'+
-  '<div class="special-choice-row"><button type="button" class="primary" data-hit="yes">TREFF <span class="da-key">Enter</span></button>'+
+ return '<div class="special-choice-row special-61-actions"><button type="button" class="primary" data-hit="yes">TREFF <span class="da-key">Enter</span></button>'+
   '<button type="button" class="outline" data-hit="no">BOM <span class="da-key">Backspace</span></button>'+
   '<button type="button" class="outline" data-pause="1">'+(state.paused?'FORTSETT':'PAUSE')+' <span class="da-key">P</span></button></div>';
 }
@@ -256,18 +251,36 @@ function syncSeerLayout(){
  const locked=seerLocked&&!!state&&state.status==='playing'&&!!w.DartArenaSeerSpecial?.supports(state.game);
  document.body.classList.toggle('special-seer-active',locked);
  for(const b of dom.controls.querySelectorAll('button')){
-   if(locked&&!b.hasAttribute('data-exact')&&!b.disabled){b.disabled=true;b.dataset.seerDisabled='true'}
+   if(locked&&!b.hasAttribute('data-exact')&&!b.hasAttribute('data-pause')&&!b.disabled){b.disabled=true;b.dataset.seerDisabled='true'}
    else if(!locked&&b.dataset.seerDisabled==='true'){b.disabled=false;delete b.dataset.seerDisabled}
  }
  $('specialCorrections').inert=locked;
 }
 // Presentation only: the existing engine is the sole source of the target.
-function renderHalfTarget(){
+function renderSpecialTarget(){
  const panel=$('specialHalfTarget');
- const visible=!!state&&state.status==='playing'&&E.stageMode(state)==='half';
+ const kind=state&&E.stageMode(state);
+ const visible=!!state&&state.status==='playing'&&['half','sixty_one','jdc'].includes(kind);
  panel.hidden=!visible;
  if(!visible)return;
  const en=w.DartArenaI18n?.getLanguage?.()==='en',tr=(no,yes)=>en?yes:no;
+ if(kind==='sixty_one'){
+   const remaining=Math.max(0,state.minutes*60*1000-(state.paused?state.pausedAt-state.phaseStart:Date.now()-state.phaseStart));
+   const seconds=Math.ceil(remaining/1000),clock=Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
+   $('specialHalfRound').textContent=state.sudden?'SUDDEN DEATH':(state.paused?tr('PAUSE','PAUSED'):tr('TID IGJEN','TIME LEFT'))+' '+clock;
+   $('specialHalfTargetLabel').textContent=tr('CHECKOUT-MÅL','CHECKOUT TARGET');
+   $('specialHalfTargetValue').textContent=String(state.target[state.turn]);
+   $('specialHalfTargetHint').textContent=tr('Dobbel ut • Forsøk ','Double out • Attempts ')+state.attempts[state.turn];
+   return;
+ }
+ if(kind==='jdc'){
+   const r=E.round(state),expected=neededJdc(),block=r>=7&&r<=27;
+   $('specialHalfRound').textContent=tr('FASE ','PHASE ')+(r<=6?1:r<=27?2:3)+' · '+r+'/33';
+   $('specialHalfTargetLabel').textContent=block?tr('DOBLER','DOUBLES'):'SHANGHAI';
+   $('specialHalfTargetValue').textContent=block?Array.from({length:expected},(_,i)=>r+i===27?'BULL':'D'+(r+i-6)).join(' · '):String(r<=6?9+r:r-13);
+   $('specialHalfTargetHint').textContent=block?tr('Én pil per mål, i rekkefølge','One dart per target, in order'):tr('Tre piler · Shanghai-bonus +100','Three darts · Shanghai bonus +100');
+   return;
+ }
  const rule=E.halfRule(state);
  const labels={double:tr('DOBBEL','DOUBLE'),treble:tr('TRIPPEL','TREBLE'),
    bull:'BULL',different:tr('3 ULIKE FARGER','3 DIFFERENT COLORS'),same:tr('SAMME FARGE','SAME COLOR'),
@@ -282,7 +295,7 @@ function renderHalfTarget(){
  $('specialHalfTargetHint').textContent=hints[rule]??(rule===41?tr('Nøyaktig 41 med tre treff','Exactly 41 with three scoring darts'):tr('Kun dette tallet teller','Only this number counts'));
 }
 function renderPad(){
- renderHalfTarget();
+ renderSpecialTarget();
  if(state.status!=='playing'){dom.controls.replaceChildren();return}
  const game=mode();let contents='';
  if(game==='cricket')contents=cricketBoard();
@@ -335,7 +348,7 @@ function renderPad(){
    }
  }
  $('specialInfo').textContent=game==='half'?'':
- game==='jdc'?'Velg treff eller bom for hver pil i turen.':
+ game==='jdc'?'':
  game==='cricket'?'Lukk 20–15 og Bull, ta poeng ved overskytende merker.':'';
  syncSeerLayout();
 }
@@ -395,8 +408,10 @@ function render(){
  document.body.classList.toggle('local-half-standard-playing',state?.game==='half_standard'&&state?.status==='playing');
  syncHalfHistoryPlacement();
  document.body.classList.toggle('local-half-dartcounter-playing',state?.game==='half_dartcounter'&&state?.status==='playing');
+ document.body.classList.toggle('local-61-playing',state?.game==='sixty_one'&&state?.status==='playing');
+ document.body.classList.toggle('local-jdc-playing',state?.game==='jdc'&&state?.status==='playing');
  document.body.classList.toggle('local-special-finished',state?.status==='finished');
- if(!state){renderHalfTarget();seerPanel?.sync();window.DartArenaLocalResults?.syncSpecial(null,newGame);return;}
+ if(!state){renderSpecialTarget();seerPanel?.sync();window.DartArenaLocalResults?.syncSpecial(null,newGame);return;}
  if(state.game==='cricket'&&!cricketDisclosureInitialized){
    $('specialCorrections').open=!cricketMobile();
    cricketDisclosureInitialized=true;
@@ -510,7 +525,7 @@ $('specialSetupForm').addEventListener('submit',async event=>{
  }catch(e){$('specialSetupError').textContent=e?.message||'Kunne ikke starte kampen.';$('specialSetupError').hidden=false}
 });
 dom.controls.addEventListener('click',event=>{
- const button=event.target.closest('button');if(!button||!state||seerLocked&&!button.hasAttribute('data-exact'))return;
+ const button=event.target.closest('button');if(!button||!state||seerLocked&&!button.hasAttribute('data-exact')&&!button.hasAttribute('data-pause'))return;
  if(button.dataset.ct)push({target:button.dataset.ct,mult:Number(button.dataset.cm)});
  else if(button.dataset.mark)pushCricketMark(button.dataset.mark);
  else if(button.dataset.n)push({n:Number(button.dataset.n),mult:Number(button.dataset.m)});
@@ -607,7 +622,7 @@ async function initSeerSpecial(){
  try{
    const account=await w.DartArenaSeerAccount?.load();
    if(!account?.board)return;
-   for(const src of ['seer-core.js?v=20261207-localshared1','seer-local-special.js?v=20261207-stage1']){
+   for(const src of ['seer-core.js?v=20261207-localshared1','seer-local-special.js?v=20261207-stage2']){
      await new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='./'+src;script.onload=resolve;script.onerror=reject;document.body.append(script)});
    }
    const fresh=await w.DartArenaSeerAccount.load();
@@ -640,7 +655,7 @@ const stored=(()=>{try{return E.restore(JSON.parse(localStorage.getItem(storageK
 if(stored&&stored.game===chosen){state=stored;window.DartArenaLocalNameHistory?.remember(state.players);message='Kamp gjenopprettet fra denne nettleseren.'}
 dom.mode.value=chosen;
 setupVisibility();render();initSeerSpecial();
-document.addEventListener('dartarena:languagechange',renderHalfTarget);
+document.addEventListener('dartarena:languagechange',renderSpecialTarget);
 const halfViewport=w.matchMedia('(max-width: 700px)');
 halfViewport.addEventListener('change',()=>{
  if(state?.game==='half_dartcounter')renderPad();
@@ -651,8 +666,8 @@ halfViewport.addEventListener('change',()=>{
 });
 setInterval(()=>{
  if(!newGamePending&&state?.game==='sixty_one'&&state.status==='playing'){
-   if(!state.paused){const next=E.tick(state);if(next!==state){state=next;store()}}
-   render();
+   if(!state.paused){const next=E.tick(state);if(next!==state){state=next;store();render();return}}
+   renderSpecialTarget();
  }
 },1000);
 })();
