@@ -28,6 +28,19 @@
    if(!hit)return null;
    return [...track.anchors.values()].filter(o=>o.hit===hit).length>=2?hit:null;
  }
+ // The game supplies the terminal rule. A known terminal prefix ends the
+ // visit, but never discard an identified positive hit after that prefix.
+ // In particular, unresolved removal artifacts and explicit trailing MISS
+ // slots are not extra darts once a legal checkout/bust/completion is reached.
+ function earlyResolvedVisit(hits,tracked,plan){
+   if(!Array.isArray(hits)||hits.length!==3||!Array.isArray(tracked)||tracked.length!==3)return null;
+   for(let n=1;n<3;n++){
+     if(hits.slice(0,n).some(h=>points(h)===null)||hits.slice(n).some(h=>h!==null&&h!=='MISS'))continue;
+     const used=hits.slice(0,n),p=plan([...used,...Array(3-n).fill(null)]);
+     if(p?.darts===n)return {p,hits:used,assumed:[],ignoredTrailing:tracked.flatMap((v,i)=>i>=n&&(v||hits[i]==='MISS')?[i+1]:[])};
+   }
+   return null;
+ }
  // Only complete a visit after removal (or an explicit manual end).
  // A missing observation is a presumed miss, not a conflicting camera detection.
  function resolveVisit(hits,tracked,missOnly,plan){
@@ -39,6 +52,9 @@
      const filled=['MISS','MISS','MISS'],p=plan(filled);
      return p?{p,hits:filled,assumed:hits.map((h,i)=>h===null?i+1:null).filter(Boolean)}:null;
    }
+   // A miss-only observation cannot support a conflicting positive checkout.
+   const terminal=!missOnly&&earlyResolvedVisit(hits,tracked,plan);
+   if(terminal)return terminal;
    if(tracked.some((v,i)=>v&&points(hits[i])===null))return null;
    const last=hits.findLastIndex(h=>points(h)!==null);
    const normalized=hits.map((h,i)=>points(h)!==null?h:i<=last?'MISS':null);
@@ -212,11 +228,18 @@
  }
  function hasEmptyEvidence(tracker){return !!tracker&&tracker.emptyStreak>=timing.emptyFrames}
  // A complete four-camera empty snapshot can start the existing quiet timer
- // after three directly resolved physical darts. Missing/uncertain/recovered
- // darts and partial frames must still follow the normal two-frame rule.
- function hasRemovalEvidence(tracker,complete,raw,tracked){
-   return !!(complete&&tracker?.lastEmpty&&(hasEmptyEvidence(tracker)||
-     (tracker.emptyStreak===1&&Array.isArray(raw)&&raw.length===3&&raw.every(h=>points(h)>0)&&Array.isArray(tracked)&&tracked.length===3&&tracked.every(Boolean))));
+ // after three directly resolved or explicitly corrected slots. Unresolved
+ // slots and partial frames must still follow the normal two-frame rule.
+ function hasRemovalEvidence(tracker,complete,raw,tracked,overrides=[]){
+   if(!complete||!tracker?.lastEmpty)return false;
+   if(hasEmptyEvidence(tracker))return true;
+   if(tracker.emptyStreak!==1||!Array.isArray(raw)||raw.length!==3||!Array.isArray(tracked)||tracked.length!==3)return false;
+   if(raw.every(h=>points(h)>0)&&tracked.every(Boolean))return true;
+   // Explicit player corrections are stronger than an uncertain camera slot.
+   // Still require a complete empty snapshot, prior physical tracks, and all
+   // three slots resolved directly or by the user. Never assume missing darts.
+   return Array.isArray(overrides)&&overrides.length===3&&overrides.some(h=>points(h)!==null)&&tracked.some(Boolean)&&
+     raw.every((h,i)=>points(overrides[i])!==null||(tracked[i]&&points(h)!==null));
  }
  // Only a newly created match may use the single-empty-frame startup path.
  function tryStartupRearm(tracker,allowed,at=Date.now()){return !!allowed&&!!tracker&&tracker.startupRearm(at,timing.startupQuietMs)}
@@ -288,5 +311,5 @@
 
    return $;
  }
- return Object.freeze({timing,points,missEvidence,createTracker,select,resolveVisit,cleanScore,aliaser,hasBoardDart,completeEmptySnapshot,hasEmptyEvidence,hasRemovalEvidence,createSingleDartRecovery,createRemovalDiagnostic,mergeVerifiedRecovery,tryStartupRearm,createStartupWatch,createRemovalWatch,loadDependencies,createSocket,closeSocket,join,buildCompactPanel});
+ return Object.freeze({timing,points,missEvidence,createTracker,select,earlyResolvedVisit,resolveVisit,cleanScore,aliaser,hasBoardDart,completeEmptySnapshot,hasEmptyEvidence,hasRemovalEvidence,createSingleDartRecovery,createRemovalDiagnostic,mergeVerifiedRecovery,tryStartupRearm,createStartupWatch,createRemovalWatch,loadDependencies,createSocket,closeSocket,join,buildCompactPanel});
 });

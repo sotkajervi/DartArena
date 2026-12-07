@@ -42,3 +42,15 @@ test('shared removal resolution: X01, Shanghai, Clock and Half-It preserve exist
  s=state('half');s.current.used=[18,18];s.current.halfScores=[20,20];r=S.resolve(Core,E,s,['D25','S25','MISS'],[true,true,true]);a.equal(r.p.next.current.halfScores[0],70);
  r=S.resolve(Core,E,s,[null,null,null],[true,true,true],true);a.equal(r.p.next.current.halfScores[0],10);
 });
+
+test('shared SEER terminal resolution applies consistently to Pentathlon without changing game rules',()=>{
+ let s=state();s.current.remaining[0]=16;
+ let r=S.resolve(Core,E,s,['D8',null,null],[true,true,false]);
+ a.deepEqual(r.hits,['D8']);a.equal(r.p.darts,1);a.equal(r.p.next.status,'review');a.deepEqual(r.ignoredTrailing,[2]);
+ r=S.resolve(Core,E,s,['D8','MISS','MISS'],[true,true,false]);a.deepEqual(r.hits,['D8']);a.equal(r.p.darts,1);
+ a.equal(S.resolve(Core,E,s,['D8','S1',null],[true,true,false]),null);
+ a.equal(S.resolve(Core,E,s,[null,'D8',null],[true,true,false]),null);
+ s=state('clock');s.current.clockTarget[0]=20;r=S.resolve(Core,E,s,['D20',null,null],[true,true,false]);
+ a.deepEqual(r.hits,['D20']);a.equal(r.p.next.current.used[0],1);
+ s=state('half');a.equal(S.resolve(Core,E,s,['S20',null,null],[true,true,false]),null);
+});

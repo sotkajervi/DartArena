@@ -284,3 +284,40 @@ test('SEER recovery is game-independent; X01 compatibility exports share core id
  const core=require('../seer-core');a.equal(S.createRemovalDiagnostic,core.createRemovalDiagnostic);a.equal(S.createSingleDartRecovery,core.createSingleDartRecovery);a.equal(S.mergeVerifiedRecovery,core.mergeVerifiedRecovery);
  const adapter=fs.readFileSync('seer-pentathlon.js','utf8');a.doesNotMatch(adapter,/DartArenaSeerLive501/);a.match(adapter,/Core\.createRemovalDiagnostic\(/);
 });
+
+test('D8 checkout regression: real log seq 181–187, false second track during removal',()=>{
+ const tracker=Core.createTracker(LockTracker,{stablePlurality:true});
+ const frame=(id,tuples)=>({throwId:String(id),calibrationId:'c',calibrationError:false,observations:[...tuples.map(([Cam,darts,dx,dy,score,base_score,multiplier])=>({Cam,darts,dx,dy,score,base_score,multiplier})),...[0,1,2,3].filter(c=>!tuples.some(t=>t[0]===c)).map(Cam=>({Cam,dx:0,dy:0,score:0,base_score:0,multiplier:1}))]});
+ tracker.receive(frame(181,[[0,1,708,226,16,8,2],[1,1,1047,544,16,8,2],[2,1,405,767,16,8,2],[3,1,338,360,16,8,2]]));
+ tracker.receive(frame(182,[[1,1,966,557,8,8,1],[2,1,648,450,25,25,1],[3,1,371,321,-1,-1,1]]));
+ tracker.receive(frame(183,[]));tracker.receive(frame(184,[]));
+ const hits=[1,2,3].map(n=>Core.select(tracker.darts.get(n),V));
+ const tracked=[1,2,3].map(n=>tracker.darts.has(n));
+ a.deepEqual(hits,['D8',null,null]);a.deepEqual(tracked,[true,true,false]);
+ a.equal(Core.hasRemovalEvidence(tracker,true,hits,tracked),true);
+ const result=S.removedVisit(16,hits,tracked);
+ a.deepEqual(result.hits,['D8']);a.equal(result.p.kind,'checkout');a.equal(result.p.darts,1);
+ a.deepEqual(result.ignoredTrailing,[2]);a.deepEqual(result.assumed,[]);
+ a.deepEqual(S.previewVisit(16,hits,tracked),{total:16,rest:0,kind:'checkout'});
+ const corrected=S.removedVisit(16,['D8','MISS','MISS'],tracked);
+ a.deepEqual(corrected.hits,['D8']);a.equal(corrected.p.darts,1);
+});
+test('terminal prefixes ignore trailing unknowns or BOM, not earlier unknowns or known positive hits',()=>{
+ a.deepEqual(S.removedVisit(32,['S16','D8','MISS'],[true,true,false]).hits,['S16','D8']);
+ a.equal(S.removedVisit(16,[null,'D8',null],[true,true,false]),null);
+ a.equal(S.removedVisit(16,['D8','S1',null],[true,true,false]),null);
+ a.equal(S.removedVisit(501,['D8',null,null],[true,true,false]),null);
+ a.equal(S.removedVisit(16,['T20','MISS','MISS'],[true,true,true]).p.kind,'bust');
+ a.deepEqual(S.previewVisit(16,['T20','MISS','MISS'],[true,true,true]),{total:60,rest:16,kind:'bust'});
+});
+test('single complete empty supports explicitly corrected three slots without guessing misses',()=>{
+ const t={lastEmpty:true,emptyStreak:1},raw=['T20','T1',null],tracked=[true,true,true];
+ a.equal(Core.hasRemovalEvidence(t,true,raw,tracked,[null,null,'T20']),true);
+ a.equal(Core.hasRemovalEvidence(t,true,raw,[true,true,false],[null,null,'T20']),true);
+ a.equal(Core.hasRemovalEvidence(t,true,['D8',null,null],[true,true,false],[null,'MISS','MISS']),true);
+ a.equal(Core.hasRemovalEvidence(t,true,raw,tracked,[null,null,null]),false);
+ a.equal(Core.hasRemovalEvidence(t,true,['T20',null,null],[true,true,false],[null,'S1',null]),false);
+ a.equal(Core.hasRemovalEvidence(t,false,raw,tracked,[null,null,'T20']),false);
+ a.equal(Core.hasRemovalEvidence({...t,lastEmpty:false},true,raw,tracked,[null,null,'T20']),false);
+ a.equal(Core.hasRemovalEvidence(t,true,[null,null,null],[false,false,false],['MISS','MISS','MISS']),false);
+});
