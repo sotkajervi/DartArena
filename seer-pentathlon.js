@@ -78,7 +78,7 @@
    dialog.addEventListener('click',e=>{
      const b=e.target.closest('[data-hit]');if(!b||!picker)return;
      if(!active()||picker.bound!==bound){closePicker();sync();return}
-     if(Core.points(b.dataset.hit)!==null)overrides[picker.i]=b.dataset.hit;
+     if(Core.points(b.dataset.hit)!==null){overrides[picker.i]=b.dataset.hit;record('correction_selected',{dart:picker.i+1,hit:b.dataset.hit,phase});clearPending()}
      closePicker();sync();
    });
    function guard(reason='',verified=false){
@@ -86,7 +86,7 @@
      if(visit){visit.remove();visit.emptyStreak=0;visit.lastEmpty=false;visit.startupEmptyAt=null;if(verified){visit.awaitEmpty=false;visit.rearmAfter=0;visit.manualAfter=0}}
      lastCompleteEmpty=false;
    }
-   const removalEvidence=()=>Core.hasRemovalEvidence(visit,lastCompleteEmpty,proposal(),tracked());
+   const removalEvidence=()=>Core.hasRemovalEvidence(visit,lastCompleteEmpty,proposal(),tracked(),overrides);
    function finishRemoval(){
      if(!active()||phase!=='capture'||!removalEvidence())return;
      phase='resolve';visit.confirm();record('visit_end_detected',{proposal:proposal(),tracked:tracked(),reason:'empty_board'});sync();
@@ -99,6 +99,7 @@
      try{
        if(!commit(c.state,used))throw Error('Turn changed');
        for(let i=0;i<used.length;i++)if(overrides[i]!==null&&used[i]!==auto[i])record('correction',{stage:c.stage,player:c.player,correction:{dart:i+1,hit:used[i],throwId:visit.lastId}});
+       if(result.ignoredTrailing?.length)record('unused_darts_ignored',{stage:c.stage,player:c.player,slots:result.ignoredTrailing,used:used.length});
        record('visit_confirmed',{stage:c.stage,player:c.player,confirmation:{hits:used,total:used.reduce((n,h)=>n+Core.points(h),0),credited:result.p.score,proposal:auto,assumedMisses:result.assumed||[],endReason:reason}});
        if(verified)record('darts_removed',{reason});
        guard('',verified);
