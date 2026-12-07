@@ -436,3 +436,9 @@
 .da-penta .penta-export-options button:hover,
 .da-penta .penta-export-options button:focus-visible{background:#103840;outline:1px solid #00eaf4}
 .da-penta .penta-export-options button small{font-weight:550;font-size:11px;color:#90b6bc}
+
+/* SEER shares the X01 compact component. Keep manual entry available on disconnect. */
+.da-penta #pentaSeerMount{min-width:0;margin:4px 0 6px}
+.da-penta #pentaSeerMount #saConnection{font-size:12px}
+.da-penta #pentaSeerMount #saTotal{font-size:15px;min-width:36px;text-align:right;color:#00eaf4}
+.da-penta.penta-seer-active #pentaX01Form,.da-penta.penta-seer-active #pentaMobileKeypad,.da-penta.penta-seer-active .penta-jdc-entry .penta-jdc-help,.da-penta.penta-seer-active .penta-jdc-entry .penta-jdc-choices,.da-penta.penta-seer-active .penta-jdc-entry .special-half-controls,.da-penta.penta-seer-active .penta-jdc-entry .penta-jdc-pending,.da-penta.penta-seer-active .penta-jdc-entry .penta-jdc-actions{display:none!important}
