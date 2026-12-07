@@ -15,7 +15,7 @@ test('Same SEER panel in Cricket and both Half-It games, Owner-only, automatic s
    });
    await p.goto('http://dartarena.test/local-special.html?game='+game);
    await p.locator('#specialSetupName1').fill('A');await p.locator('#specialSetupName2').fill('B');
-   await p.locator('#specialLegs').selectOption('1');await p.locator('#specialStarter').selectOption('0');
+   if(game!=='jdc')await p.locator('#specialLegs').selectOption('1');await p.locator('#specialStarter').selectOption('0');
    await p.locator('#specialSetupForm button[type="submit"]').click();
    await p.locator('#specialGame').waitFor();
    return {p,errors};
