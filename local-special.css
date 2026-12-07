@@ -374,6 +374,11 @@
 
 /* Local Cricket uses the online Cricket scorecard palette and row states.
    Keep the existing local controls and SEER panel; no video or room changes. */
+/* Online Cricket sits on the opaque shared .card gradient. */
+.local-special-page.local-cricket-playing #specialGame .local-board{
+ background:linear-gradient(145deg,#0d191c,#091315);
+ border-radius:12px;
+}
 .local-special-page.local-cricket-playing #specialGame .local-player{
  position:relative;border:1px solid rgba(255,255,255,.09);border-radius:12px;
  background:rgba(255,255,255,.025);padding:10px 12px;
