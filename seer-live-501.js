@@ -39,8 +39,8 @@
  function removedVisit(rest,hits,tracked,missOnly=false){return Core.resolveVisit(hits,tracked,missOnly,h=>proposal(rest,h))}
  // Experimental, read-only removal diagnostics. Never writes into the tracker or scoring.
  function createSingleDartRecovery(){
-   let history=[],calibration=null,previous=null,reported=false;
-   const reset=()=>{history=[];calibration=null;previous=null;reported=false};
+   let history=[],calibration=null,previous=null,reported=false,verifiedReported=false,strictPrevious=null;
+   const reset=()=>{history=[];calibration=null;previous=null;reported=false;verifiedReported=false;strictPrevious=null};
    const distance=(a,b)=>Math.hypot(a.dx-b.dx,a.dy-b.dy);
    const base=h=>Number(h.slice(1));
    function cameras(score){
@@ -60,14 +60,14 @@
    function observe(score,hits){
      if(calibration!==score.calibrationId){reset();calibration=score.calibrationId}
      if(score.calibrationError){reset();return null}
-     if(reported)return null;
+     if(verifiedReported)return null;
      const missing=hits.findIndex(h=>h==null),known=hits.filter(h=>h!=null);
      if(known.length===3||known.some(h=>!(points(h)>0))){reset();return null}
      const groups=cameras(score);
-     if(!groups){previous=null;return null}
+     if(!groups){previous=null;strictPrevious=null;return null}
      const prior=history.slice();
      history.push({id:score.throwId,groups});if(history.length>24)history.shift();
-     if(known.length!==2){previous=null;return null}
+     if(known.length!==2){previous=null;strictPrevious=null;return null}
      const candidates=[...new Set(known)];
      function support(hit){
        // Distinct earlier tips in two cameras, and a three-tip frame in two
@@ -85,11 +85,32 @@
      }
      const occupied=[...groups].filter(([,g])=>g.length===1);
      if([...groups.values()].some(g=>g.length>1||!clean(g))||occupied.length<3){
-       previous=null;
+       previous=null;strictPrevious=null;
        return null;
      }
      const hit=occupied[0][1][0].hit;
-     if(!candidates.includes(hit)||occupied.some(([,g])=>g[0].hit!==hit)){previous=null;return null}
+     if(!hit||occupied.some(([,g])=>g[0].hit!==hit)){previous=null;strictPrevious=null;return null}
+     // V2.9: exact three-hit multiset across distinct historical frames/cameras.
+     // This also supports a third dart with a different ring or segment.
+     // Never infer a missing dart from singleton consensus alone.
+     const expected=[...known,hit].sort().join('|'),supportCams=new Set(),matchedCams=new Set(),frameIds=new Set();
+     for(const f of prior){
+       if(f.id===score.throwId)continue;
+       for(const [cam,g] of f.groups){
+         if(g.length!==3||!clean(g)||g.map(o=>o.hit).sort().join('|')!==expected)continue;
+         supportCams.add(cam);frameIds.add(f.id);
+         const current=groups.get(cam);
+         if(current?.length===1&&g.some(o=>o.hit===hit&&distance(o,current[0])<=20))matchedCams.add(cam);
+       }
+     }
+     const strictStable=strictPrevious&&strictPrevious.hit===hit&&strictPrevious.key===hits.join('|')&&strictPrevious.throwId!==score.throwId&&occupied.filter(([cam,g])=>strictPrevious.positions.has(cam)&&distance(strictPrevious.positions.get(cam),g[0])<=10).length>=3;
+     strictPrevious={hit,key:hits.join('|'),throwId:score.throwId,positions:new Map(occupied.map(([cam,g])=>[cam,g[0]]))};
+     if(supportCams.size>=2&&matchedCams.size>=2&&frameIds.size>=2&&(occupied.length===4||strictStable)){
+       verifiedReported=true;
+       return {event:'recovery_candidate',safeToApply:true,dart:missing+1,hit,cameras:occupied.length,known:hits.slice(),evidenceFrames:[...frameIds],evidenceCameras:[...matchedCams],throwId:score.throwId,mode:'verified_exact_triplet'};
+     }
+     // Keep V2.8's looser base-segment evidence for diagnostics only.
+     if(reported||!candidates.includes(hit)){previous=null;return null}
      const evidence=support(hit);
      if(!evidence){previous=null;return null}
      const matched=occupied.filter(([cam,g])=>evidence.positions.get(cam)?.some(o=>distance(o,g[0])<=20));
@@ -102,6 +123,13 @@
    }
    return {reset,observe};
  }
+ function mergeVerifiedRecovery(hits,candidate){
+   if(!candidate?.safeToApply||!Array.isArray(candidate.known)||candidate.known.length!==3)return hits.slice();
+   const i=candidate.dart-1;
+   if(i<0||i>2||candidate.known[i]!==null||hits[i]!==null||points(candidate.hit)<=0)return hits.slice();
+   if(hits.some((h,j)=>j!==i&&h!==candidate.known[j]))return hits.slice();
+   return hits.map((h,j)=>j===i?candidate.hit:h);
+ }
  function mount({setup,panel,format,context,current,manual,engine,submit,correct}){
    const $=id=>document.getElementById(id),toggle=$('seer501Toggle'),hint=$('seer501SetupHint');
    const en=window.DartArenaI18n?.getLanguage?.()==='en',tr=(no,yes)=>en?yes:no;
@@ -112,9 +140,9 @@
    let selectedMode=null,modeMatch=null,startupMatch=null,startupAllowed=false,preparing=false,preflightEmptyAt=null,firstStartPending=false,setupChoice=false,picker=null,editDraft=null,editState=null;
    // A normal recalibration is not a fault. Never associate physical tracks across calibration epochs.
    let calibrationBoundary=false,calibrationReview=false,reviewApproved=false,lastCompleteEmpty=false;
-   // Owner-only SEER is already enforced by the account adapter; enable shadow diagnostics in normal local 1001.
+   // Owner-only SEER is already enforced by the account adapter; only exact-triplet recovery can affect scoring.
    const recoveryTest=true;
-   const recovery=createSingleDartRecovery();let recoveryHint='';
+   const recovery=createSingleDartRecovery();let recoveryHint='',verifiedRecovery=null;
    function rememberMode(mode){
      const s=current();if(!account||!supportsMatch(s))return;
      selectedMode=mode;modeMatch=s.id;
@@ -189,7 +217,7 @@
    }
    const alias=aliases.alias;
    const raw=()=>tracker?[1,2,3].map(n=>tracker.darts.has(n)?select(tracker.darts.get(n),SeerVisit):null):[null,null,null];
-   const hits=()=>raw().map((h,i)=>overrides[i]===null?h:overrides[i]||null);
+   const hits=()=>mergeVerifiedRecovery(raw().map((h,i)=>overrides[i]===null?h:overrides[i]||null),verifiedRecovery);
    function log(event,extra={}){records.push({seq:records.length+1,at:new Date().toISOString(),event,source:'live',board:'board-'+boardRun,...extra})}
    function clearPending(){if(pending){clearTimeout(pending.timer);pending=null}}
    function clearEmpty(){removalWatch.cancel()}
@@ -209,7 +237,7 @@
      identity:()=>bound,finish:()=>finishRemoval('empty_board')
    });
    function watchRemoval(){removalWatch.sync()}
-   function guard(reason,reset=true){recovery.reset();recoveryHint='';cancelEdit();lastCompleteEmpty=false;calibrationBoundary=false;calibrationReview=false;reviewApproved=false;closePicker();startupWatch.cancel();startupAllowed=false;clearPending();clearEmpty();boardOccupied=false;sawMiss=false;sawOther=false;removedBy=null;bound=null;overrides=[null,null,null];phase='guard';notice=reason||'';if(reset&&tracker)tracker.remove()}
+   function guard(reason,reset=true){recovery.reset();recoveryHint='';verifiedRecovery=null;cancelEdit();lastCompleteEmpty=false;calibrationBoundary=false;calibrationReview=false;reviewApproved=false;closePicker();startupWatch.cancel();startupAllowed=false;clearPending();clearEmpty();boardOccupied=false;sawMiss=false;sawOther=false;removedBy=null;bound=null;overrides=[null,null,null];phase='guard';notice=reason||'';if(reset&&tracker)tracker.remove()}
    function waitRemoval(reason){closePicker();clearPending();clearEmpty();bound=null;phase='removal';notice=reason||'';tracker?.confirm()}
    function release(){
      if(!tracker||phase!=='removal'||!Core.hasEmptyEvidence(tracker))return;
@@ -238,7 +266,7 @@
    toggle.addEventListener('change',()=>{if(!current()&&!toggle.disabled)setupChoice=toggle.checked;prepareSelected()});
    function resetSetup(){if(current())return;setupChoice=account?.defaultEnabled===true;refreshSetup();prepareSelected()}
    function stop(reason='manual_disconnect'){
-     epoch++;recovery.reset();recoveryHint='';cancelEdit();lastCompleteEmpty=false;calibrationBoundary=false;calibrationReview=false;reviewApproved=false;closePicker();startupWatch.cancel();startupAllowed=false;preparing=false;preflightEmptyAt=null;firstStartPending=false;clearPending();clearEmpty();boardOccupied=false;sawMiss=false;sawOther=false;removedBy=null;if(timer!==null){clearInterval(timer);timer=null}
+     epoch++;recovery.reset();recoveryHint='';verifiedRecovery=null;cancelEdit();lastCompleteEmpty=false;calibrationBoundary=false;calibrationReview=false;reviewApproved=false;closePicker();startupWatch.cancel();startupAllowed=false;preparing=false;preflightEmptyAt=null;firstStartPending=false;clearPending();clearEmpty();boardOccupied=false;sawMiss=false;sawOther=false;removedBy=null;if(timer!==null){clearInterval(timer);timer=null}
      if(socket){log(reason);const s=socket;socket=null;Core.closeSocket(s)}
      enabled=false;online=false;phase='off';bound=null;tracker=null;editing=false;overrides=[null,null,null];notice='';manual(true);sync();
    }
@@ -255,7 +283,7 @@
        try{
          if(!submit(c,p,used))throw Error('Turn changed');
          last={index:current().visits.length-1,hits:used,rest:c.scores[c.turn],match:c.id,player:c.turn};
-         for(let i=0;i<used.length;i++)if(before[i]!==used[i]&&!assumed.includes(i+1))log('correction',{correction:{dart:i+1,hit:used[i],throwId:tracker.lastId}});
+         for(let i=0;i<used.length;i++)if(overrides[i]!==null&&before[i]!==used[i]&&!assumed.includes(i+1))log('correction',{correction:{dart:i+1,hit:used[i],throwId:tracker.lastId}});
          log('visit_confirmed',{confirmation:{hits:used,total:p.score,credited:p.kind==='bust'?0:p.score,kind:p.kind,proposal:before,assumedMisses:assumed,missOnlyEvidence:onlyMiss,endReason:source},player:c.turn});
          if(current()?.status==='finished'){
             log('darts_removed',{reason:source});stop('match_finished');
@@ -334,7 +362,7 @@
      $('saRearm').hidden=!canRearm;
      $('saRearm').textContent=initialStart?'Start!':tr('Skiven er tom – fortsett','Board empty – continue');
      if(initialStart)$('saStatus').textContent=tr('Sørg for at skiven er tom før du starter.','Make sure the board is empty before starting.');
-      if(recoveryTest&&Number(s?.format)===1001)$('saStatus').textContent+=' · '+(recoveryHint||tr('Uttakstest aktiv (kun logg)','Removal test active (log only)'));
+      if(recoveryTest&&recoveryHint)$('saStatus').textContent+=' · '+recoveryHint;
      const old=last&&s?.id===last.match?s.visits[last.index]:null;
      const editable=editableLast(s);
      $('saEdit').hidden=!editable||editing||!!picker||phase==='resolve'||phase==='capture'&&(hits().some(Boolean)||boardOccupied);
@@ -394,7 +422,7 @@
          const freshFrame=!tracker.seen.has(score.throwId);
          const activeVisit=['capture','resolve'].includes(phase)&&!!bound&&(phase==='resolve'||boardOccupied||tracker.darts.size>0||sawOther||sawMiss||(!editing&&overrides.some(Boolean)));
          if(calibrationChanged){
-           recovery.reset();recoveryHint='';
+           recovery.reset();recoveryHint='';verifiedRecovery=null;
            if(activeVisit){calibrationBoundary=true;clearPending();tracker.confirm()}
            log('calibration_changed',{previous:previousCalibration,next:score.calibrationId,phase,review:activeVisit&&!Core.completeEmptySnapshot(score)});
          }
@@ -421,14 +449,17 @@
            if(evidence.cameras>=2)sawMiss=true;
            if(hasBoardDart()||evidence.cameras>=2)boardOccupied=true;
          }
+         if(verifiedRecovery){const v=raw()[verifiedRecovery.dart-1];if(v&&v!==verifiedRecovery.hit){log('recovery_conflict',{dart:verifiedRecovery.dart,hit:verifiedRecovery.hit,direct:v});verifiedRecovery=null;recoveryHint=''}}
          log('score',{score,proposal:raw(),phase});
-         if(recoveryTest&&Number(current()?.format)===1001&&phase==='capture'&&bound===context()&&!editing&&!picker&&!calibrationBoundary&&!tracker.awaitEmpty&&!overrides.some(h=>h!==null)){
+         if(recoveryTest&&phase==='capture'&&bound===context()&&!editing&&!picker&&!calibrationBoundary&&!tracker.awaitEmpty&&!overrides.some(h=>h!==null)){
            const observed=recovery.observe(score,raw());
            if(observed){
              const {event,...details}=observed;log(event,details);
-             if(event==='recovery_candidate')recoveryHint=tr('TEST: mulig gjenregistrering av pil ','TEST: possible recovery of dart ')+details.dart+' = '+details.hit;
+             if(event==='recovery_candidate'&&details.safeToApply){
+               verifiedRecovery=details;log('recovery_applied',details);recoveryHint=tr('Gjenregistrert pil ','Recovered dart ')+details.dart+' = '+details.hit;
+             }
            }
-         }else{recovery.reset();recoveryHint='';}
+         }else{recovery.reset();}
          if(phase==='guard'&&startupAllowed&&freshFrame){
            log('startup_evidence',{seen:tracker.seen.size,completeEmpty:tracker.startupEmptyAt!==null,emptyStreak:tracker.emptyStreak,awaitEmpty:tracker.awaitEmpty,hasHumanTurn:!!context(),quietMs:Core.timing.startupQuietMs});
            startupWatch.sync();
@@ -463,7 +494,7 @@
    $('saEdit').onclick=()=>{if(!editableLast(current())||picker||phase==='resolve'||phase==='capture'&&(hits().some(Boolean)||boardOccupied))return;$('saDetails').open=true;editing=true;editState=current();editDraft=last.hits.slice();clearPending();clearEmpty();sync()};
    $('saCancelEdit').onclick=()=>{cancelEdit();sync()};
    $('saSaveEdit').onclick=()=>{if(!validEdit()||picker)return;const s=editState,target=last,h=editDraft.slice(),p=proposal(target.rest,[...h,...Array(3-h.length).fill(null)]);if(!p)return;try{if(correct(s,target.index,p,h)){log('visit_corrected',{index:target.index,confirmation:{hits:h,total:p.score}});target.hits=h;cancelEdit();sync()}}catch(e){notice=e.message;sync()}};
-   function exportLog(){if(!account||!records.length)return;const blob=new Blob([JSON.stringify({format:'dartarena-seer-v1',algorithm:Number(current()?.format)===1001?'tracking-v2.8-recovery-shadow':'tracking-v2.7-manual-end-rearm',gameFormat:current()?.format,events:records},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='dartarena-seer-'+(current()?.format||501)+'-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+   function exportLog(){if(!account||!records.length)return;const blob=new Blob([JSON.stringify({format:'dartarena-seer-v1',algorithm:'tracking-v2.9-verified-recovery',gameFormat:current()?.format,events:records},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='dartarena-seer-'+(current()?.format||501)+'-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
    $('saLog').onclick=exportLog;
    // Collapsing only changes presentation, never socket state or scoring.
    panel.addEventListener('keydown',e=>e.stopPropagation());
@@ -491,5 +522,5 @@
    }).catch(()=>{});
    return {sync,prepareSelected,resetSetup,active:()=>enabled,startSelected:()=>{if(toggle.checked){rememberMode('seer');if(!enabled)connect();else sync()}else{if(preparing)stop('setup_cancelled');rememberMode('unused');sync()}},stop};
  }
- return Object.freeze({supportsFormat,supportsMatch,proposal,previewVisit,removedVisit,missEvidence,select,createSingleDartRecovery,mount});
+ return Object.freeze({supportsFormat,supportsMatch,proposal,previewVisit,removedVisit,missEvidence,select,createSingleDartRecovery,mergeVerifiedRecovery,mount});
 });

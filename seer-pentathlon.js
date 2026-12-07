@@ -55,11 +55,11 @@
    // Same X01 component; rules and turn binding remain owned by Pentathlon.
    $('saDarts').hidden=true;
    for(let i=0;i<3;i++)$('saTile'+i).onclick=()=>openPicker(i);
-   let owner=true,socket=null,connecting=false,connected=false,timer=null,visit=null,phase='guard',bound=null,overrides=[null,null,null],records=[],aliases=Core.aliaser(),boardIndex=0,board=null,authEpoch=0,committing=false,notice='',picker=null,pending=null,occupied=false,sawMiss=false,sawOther=false,lastCompleteEmpty=false,lastPing=0,autoAttempted=false,recoveryHint='',firstStartPending=false,startupAllowed=false;
+   let owner=true,socket=null,connecting=false,connected=false,timer=null,visit=null,phase='guard',bound=null,overrides=[null,null,null],records=[],aliases=Core.aliaser(),boardIndex=0,board=null,authEpoch=0,committing=false,notice='',picker=null,pending=null,occupied=false,sawMiss=false,sawOther=false,lastCompleteEmpty=false,lastPing=0,autoAttempted=false,recoveryHint='',verifiedRecovery=null,firstStartPending=false,startupAllowed=false;
    const recovery=Recovery.createSingleDartRecovery();
    const proposal=()=>visit?[1,2,3].map(n=>Core.select(visit.darts.get(n),SeerVisit)):[null,null,null];
    const tracked=()=>[1,2,3].map(n=>!!visit?.darts.has(n));
-   const hits=()=>proposal().map((h,i)=>overrides[i]??h);
+   const hits=()=>Recovery.mergeVerifiedRecovery(proposal().map((h,i)=>overrides[i]??h),verifiedRecovery);
    const active=()=>{const c=context();return owner&&connected&&['capture','resolve'].includes(phase)&&!!c&&c.state===bound&&!committing};
    function record(event,extra={}){
      const c=context();records.push({seq:records.length+1,at:new Date().toISOString(),event,source:'live',board,stage:c?.stage??null,player:c?.player??null,...extra});$('saLog').disabled=!records.length;
@@ -82,7 +82,7 @@
      closePicker();sync();
    });
    function guard(reason='',verified=false){
-     closePicker();clearPending();removalWatch.cancel();recovery.reset();recoveryHint='';phase='guard';bound=null;overrides=[null,null,null];occupied=false;startupAllowed=false;sawMiss=false;sawOther=false;notice=reason;
+     closePicker();clearPending();removalWatch.cancel();recovery.reset();recoveryHint='';verifiedRecovery=null;phase='guard';bound=null;overrides=[null,null,null];occupied=false;startupAllowed=false;sawMiss=false;sawOther=false;notice=reason;
      if(visit){visit.remove();visit.emptyStreak=0;visit.lastEmpty=false;visit.startupEmptyAt=null;if(verified){visit.awaitEmpty=false;visit.rearmAfter=0;visit.manualAfter=0}}
      lastCompleteEmpty=false;
    }
@@ -195,9 +195,10 @@
            if(Core.hasBoardDart(visit)||e.cameras>=2)occupied=true;
            if(!picker&&!overrides.some(h=>h!==null)){
              const candidate=recovery.observe(score,proposal());
-             if(candidate){const {event,...details}=candidate;record(event,details);if(event==='recovery_candidate')recoveryHint=tr('TEST: mulig gjenregistrering ','TEST: possible recovery ')+details.hit}
+             if(candidate){const {event,...details}=candidate;record(event,details);if(event==='recovery_candidate'&&details.safeToApply){verifiedRecovery=details;record('recovery_applied',details);recoveryHint=tr('Gjenregistrert pil ','Recovered dart ')+details.dart+' = '+details.hit}}
            }else recovery.reset();
          }
+         if(verifiedRecovery){const v=proposal()[verifiedRecovery.dart-1];if(v&&v!==verifiedRecovery.hit){record('recovery_conflict',{dart:verifiedRecovery.dart,hit:verifiedRecovery.hit,direct:v});verifiedRecovery=null;recoveryHint=''}}
          record('score',{score,proposal:proposal(),phase});sync();
        });
        timer=setInterval(sync,Core.timing.pollMs);s.connect();sync();
@@ -221,7 +222,7 @@
    };
    $('saLog').onclick=()=>{
      if(!owner||!records.length)return;
-     const blob=new Blob([JSON.stringify({format:'dartarena-seer-pentathlon-v1',algorithm:'tracking-v2.8-pentathlon-shadow',events:records},null,2)],{type:'application/json'});
+     const blob=new Blob([JSON.stringify({format:'dartarena-seer-pentathlon-v1',algorithm:'tracking-v2.9-verified-recovery',events:records},null,2)],{type:'application/json'});
      const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='dartarena-seer-pentathlon-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
    };
    element.addEventListener('keydown',e=>e.stopPropagation());
