@@ -1,0 +1,22 @@
+/* Solo training uses the existing ScoringArena local special player and target cards.
+   Only the single-column arrangement and mutually exclusive manual input are new. */
+body.seer-solo-page .local-h2h-shell{width:min(1180px,94vw);max-width:1180px}
+body.seer-solo-page #specialGame .local-board{grid-template-columns:minmax(0,1fr)}
+body.seer-solo-page #specialGame .local-player h2{min-height:0}
+body.seer-solo-page .solo-half-hero,body.seer-solo-page .solo-history-card,body.seer-solo-page .jdc-wrap{max-width:none}
+body.seer-solo-page .jdc-grid{grid-template-columns:minmax(0,1fr);gap:10px}
+body.seer-solo-page #specialHalfTargetValue :is(#soloTarget,#targetValue){font:inherit;color:inherit}
+body.seer-solo-page #specialHalfTarget .sixty-one-clock{font-size:clamp(20px,3vw,32px);text-align:left}
+body.seer-solo-page #specialGame .sixty-one-clock-sound{margin-top:0}
+body.seer-solo-page #soloSeerMount{margin:6px 0}
+body.seer-solo-page .solo-help{margin:6px 0;font-size:12px}
+body.seer-solo-page #soloDarts{margin-top:8px}
+body.seer-solo-page .solo-seer-manual{min-width:0}
+body.seer-solo-page.solo-seer-active :is(#soloDarts,#soloPad,.half-actions,#soloExactRoundMiss,.sixty-one-main-actions,#shanghaiActions,#doubleActions){display:none!important}
+body.seer-solo-page #soloExactRoundMiss{grid-column:1/-1}
+body.seer-solo-page .local-entry-card{min-width:0}
+@media(max-width:700px){
+ body.seer-solo-page .local-h2h-shell{width:94vw}
+ body.seer-solo-page #specialGame .local-player .local-score-band .local-score{font-size:clamp(40px,10vw,56px)}
+ body.seer-solo-page .jdc-head{flex-direction:row;align-items:flex-start}
+}
