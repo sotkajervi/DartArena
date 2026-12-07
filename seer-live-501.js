@@ -37,6 +37,73 @@
    return {total,rest:remaining,kind:'score'};
  }
  function removedVisit(rest,hits,tracked,missOnly=false){return Core.resolveVisit(hits,tracked,missOnly,h=>proposal(rest,h))}
+ // Experimental, read-only removal diagnostics. Never writes into the tracker or scoring.
+ function createSingleDartRecovery(){
+   let evidence=null,previous=null,reported=false;
+   const reset=()=>{evidence=null;previous=null;reported=false};
+   const distance=(a,b)=>Math.hypot(a.dx-b.dx,a.dy-b.dy);
+   function cameras(score){
+     if(!score?.calibrationId||score.calibrationError||!Array.isArray(score.observations))return null;
+     const groups=new Map();
+     for(const o of score.observations){
+       if(!Number.isInteger(o.Cam)||o.Cam<0||o.Cam>3||!Number.isFinite(o.dx)||!Number.isFinite(o.dy))return null;
+       if(!groups.has(o.Cam))groups.set(o.Cam,[]);
+       if(!o.dx&&!o.dy){if(o.score!==0)return null;continue}
+       const h=o.score===50&&o.base_score===50&&o.multiplier===1?'D25':
+         ({1:'S',2:'D',3:'T'}[o.multiplier]||'')+o.base_score;
+       if(!(points(h)>0)||points(h)!==o.score)return null;
+       groups.get(o.Cam).push({...o,hit:h});
+     }
+     if(groups.size!==4||[...groups.values()].some(g=>g.length>3||g.some((o,i)=>g.slice(i+1).some(b=>distance(o,b)<=10))))return null;
+     return groups;
+   }
+   function observe(score,hits,anchors){
+     if(reported)return null;
+     const missing=hits.findIndex(h=>h==null),known=hits.map((hit,i)=>({hit,i})).filter(x=>x.hit!=null);
+     if(missing<0||known.length!==2||known.some(x=>!(points(x.hit)>0))){reset();return null}
+     if(evidence&&(evidence.calibration!==score.calibrationId||evidence.key!==hits.join('|')))reset();
+     const groups=cameras(score);
+     if(!groups){previous=null;return null}
+     // Only accept a duplicate segment when at least two independent cameras
+     // saw three distinct tips, including both known physical tracks.
+     const votes=new Map();
+     for(const [cam,g] of groups){
+       if(g.length!==3)continue;
+       const matched=known.map(x=>{
+         const anchor=anchors[x.i]?.get(cam);
+         const found=anchor?g.filter(o=>o.hit===x.hit&&distance(o,anchor)<=10):[];
+         return found.length===1?found[0]:null;
+       });
+       if(matched.some(x=>!x)||matched[0]===matched[1])continue;
+       const extra=g.find(o=>!matched.includes(o));
+       if(!known.some(x=>x.hit===extra.hit))continue;
+       if(!votes.has(extra.hit))votes.set(extra.hit,new Map());
+       votes.get(extra.hit).set(cam,g.filter(o=>o.hit===extra.hit));
+     }
+     const supported=[...votes].filter(([,v])=>v.size>=2);
+     if(supported.length===1){
+       const [hit,positions]=supported[0];
+       evidence={hit,positions,missing,key:hits.join('|'),calibration:score.calibrationId,throwId:score.throwId};
+       previous=null;
+       return {event:'recovery_evidence',dart:missing+1,hit,cameras:positions.size,throwId:score.throwId};
+     }
+     if(supported.length>1){reset();return null}
+     if(!evidence)return null;
+     // All four cameras must be accounted for, with no camera showing two
+     // occupied tips. A lone tip may be either of the two identical hits.
+     if([...groups.values()].some(g=>g.length>1)){previous=null;return null}
+     const occupied=[...groups].filter(([,g])=>g.length===1);
+     if(occupied.length<3||occupied.some(([,g])=>g[0].hit!==evidence.hit)){previous=null;return null}
+     const matched=occupied.filter(([cam,g])=>evidence.positions.get(cam)?.some(o=>distance(o,g[0])<=10));
+     if(matched.length<2){previous=null;return null}
+     const stable=previous&&previous.throwId!==score.throwId&&occupied.filter(([cam,g])=>previous.positions.has(cam)&&distance(previous.positions.get(cam),g[0])<=10).length>=3;
+     previous={throwId:score.throwId,positions:new Map(occupied.map(([cam,g])=>[cam,g[0]]))};
+     if(!stable)return {event:'recovery_single_seen',dart:missing+1,hit:evidence.hit,cameras:occupied.length,throwId:score.throwId};
+     reported=true;
+     return {event:'recovery_candidate',dart:missing+1,hit:evidence.hit,cameras:occupied.length,evidenceThrowId:evidence.throwId,throwId:score.throwId};
+   }
+   return {reset,observe};
+ }
  function mount({setup,panel,format,context,current,manual,engine,submit,correct}){
    const $=id=>document.getElementById(id),toggle=$('seer501Toggle'),hint=$('seer501SetupHint');
    const en=window.DartArenaI18n?.getLanguage?.()==='en',tr=(no,yes)=>en?yes:no;
@@ -47,6 +114,8 @@
    let selectedMode=null,modeMatch=null,startupMatch=null,startupAllowed=false,preparing=false,preflightEmptyAt=null,firstStartPending=false,setupChoice=false,picker=null,editDraft=null,editState=null;
    // A normal recalibration is not a fault. Never associate physical tracks across calibration epochs.
    let calibrationBoundary=false,calibrationReview=false,reviewApproved=false,lastCompleteEmpty=false;
+   const recoveryTest=new URLSearchParams(window.location.search).get('seerRecoveryTest')==='1';
+   const recovery=createSingleDartRecovery();let recoveryHint='';
    function rememberMode(mode){
      const s=current();if(!account||!supportsMatch(s))return;
      selectedMode=mode;modeMatch=s.id;
@@ -141,7 +210,7 @@
      identity:()=>bound,finish:()=>finishRemoval('empty_board')
    });
    function watchRemoval(){removalWatch.sync()}
-   function guard(reason,reset=true){cancelEdit();lastCompleteEmpty=false;calibrationBoundary=false;calibrationReview=false;reviewApproved=false;closePicker();startupWatch.cancel();startupAllowed=false;clearPending();clearEmpty();boardOccupied=false;sawMiss=false;sawOther=false;removedBy=null;bound=null;overrides=[null,null,null];phase='guard';notice=reason||'';if(reset&&tracker)tracker.remove()}
+   function guard(reason,reset=true){recovery.reset();recoveryHint='';cancelEdit();lastCompleteEmpty=false;calibrationBoundary=false;calibrationReview=false;reviewApproved=false;closePicker();startupWatch.cancel();startupAllowed=false;clearPending();clearEmpty();boardOccupied=false;sawMiss=false;sawOther=false;removedBy=null;bound=null;overrides=[null,null,null];phase='guard';notice=reason||'';if(reset&&tracker)tracker.remove()}
    function waitRemoval(reason){closePicker();clearPending();clearEmpty();bound=null;phase='removal';notice=reason||'';tracker?.confirm()}
    function release(){
      if(!tracker||phase!=='removal'||!Core.hasEmptyEvidence(tracker))return;
@@ -170,7 +239,7 @@
    toggle.addEventListener('change',()=>{if(!current()&&!toggle.disabled)setupChoice=toggle.checked;prepareSelected()});
    function resetSetup(){if(current())return;setupChoice=account?.defaultEnabled===true;refreshSetup();prepareSelected()}
    function stop(reason='manual_disconnect'){
-     epoch++;cancelEdit();lastCompleteEmpty=false;calibrationBoundary=false;calibrationReview=false;reviewApproved=false;closePicker();startupWatch.cancel();startupAllowed=false;preparing=false;preflightEmptyAt=null;firstStartPending=false;clearPending();clearEmpty();boardOccupied=false;sawMiss=false;sawOther=false;removedBy=null;if(timer!==null){clearInterval(timer);timer=null}
+     epoch++;recovery.reset();recoveryHint='';cancelEdit();lastCompleteEmpty=false;calibrationBoundary=false;calibrationReview=false;reviewApproved=false;closePicker();startupWatch.cancel();startupAllowed=false;preparing=false;preflightEmptyAt=null;firstStartPending=false;clearPending();clearEmpty();boardOccupied=false;sawMiss=false;sawOther=false;removedBy=null;if(timer!==null){clearInterval(timer);timer=null}
      if(socket){log(reason);const s=socket;socket=null;Core.closeSocket(s)}
      enabled=false;online=false;phase='off';bound=null;tracker=null;editing=false;overrides=[null,null,null];notice='';manual(true);sync();
    }
@@ -266,6 +335,7 @@
      $('saRearm').hidden=!canRearm;
      $('saRearm').textContent=initialStart?'Start!':tr('Skiven er tom – fortsett','Board empty – continue');
      if(initialStart)$('saStatus').textContent=tr('Sørg for at skiven er tom før du starter.','Make sure the board is empty before starting.');
+      if(recoveryTest&&Number(s?.format)===1001)$('saStatus').textContent+=' · '+(recoveryHint||tr('Uttakstest aktiv (kun logg)','Removal test active (log only)'));
      const old=last&&s?.id===last.match?s.visits[last.index]:null;
      const editable=editableLast(s);
      $('saEdit').hidden=!editable||editing||!!picker||phase==='resolve'||phase==='capture'&&(hits().some(Boolean)||boardOccupied);
@@ -325,6 +395,7 @@
          const freshFrame=!tracker.seen.has(score.throwId);
          const activeVisit=['capture','resolve'].includes(phase)&&!!bound&&(phase==='resolve'||boardOccupied||tracker.darts.size>0||sawOther||sawMiss||(!editing&&overrides.some(Boolean)));
          if(calibrationChanged){
+           recovery.reset();recoveryHint='';
            if(activeVisit){calibrationBoundary=true;clearPending();tracker.confirm()}
            log('calibration_changed',{previous:previousCalibration,next:score.calibrationId,phase,review:activeVisit&&!Core.completeEmptySnapshot(score)});
          }
@@ -352,6 +423,13 @@
            if(hasBoardDart()||evidence.cameras>=2)boardOccupied=true;
          }
          log('score',{score,proposal:raw(),phase});
+         if(recoveryTest&&Number(current()?.format)===1001&&phase==='capture'&&bound===context()&&!editing&&!picker&&!calibrationBoundary&&!tracker.awaitEmpty&&!overrides.some(h=>h!==null)){
+           const observed=recovery.observe(score,raw(),[1,2,3].map(n=>tracker.darts.get(n)?.anchors));
+           if(observed){
+             const {event,...details}=observed;log(event,details);
+             if(event==='recovery_candidate')recoveryHint=tr('TEST: mulig gjenregistrering av pil ','TEST: possible recovery of dart ')+details.dart+' = '+details.hit;
+           }
+         }else{recovery.reset();recoveryHint='';}
          if(phase==='guard'&&startupAllowed&&freshFrame){
            log('startup_evidence',{seen:tracker.seen.size,completeEmpty:tracker.startupEmptyAt!==null,emptyStreak:tracker.emptyStreak,awaitEmpty:tracker.awaitEmpty,hasHumanTurn:!!context(),quietMs:Core.timing.startupQuietMs});
            startupWatch.sync();
@@ -386,7 +464,7 @@
    $('saEdit').onclick=()=>{if(!editableLast(current())||picker||phase==='resolve'||phase==='capture'&&(hits().some(Boolean)||boardOccupied))return;$('saDetails').open=true;editing=true;editState=current();editDraft=last.hits.slice();clearPending();clearEmpty();sync()};
    $('saCancelEdit').onclick=()=>{cancelEdit();sync()};
    $('saSaveEdit').onclick=()=>{if(!validEdit()||picker)return;const s=editState,target=last,h=editDraft.slice(),p=proposal(target.rest,[...h,...Array(3-h.length).fill(null)]);if(!p)return;try{if(correct(s,target.index,p,h)){log('visit_corrected',{index:target.index,confirmation:{hits:h,total:p.score}});target.hits=h;cancelEdit();sync()}}catch(e){notice=e.message;sync()}};
-   function exportLog(){if(!account||!records.length)return;const blob=new Blob([JSON.stringify({format:'dartarena-seer-v1',algorithm:'tracking-v2.7-manual-end-rearm',gameFormat:current()?.format,events:records},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='dartarena-seer-'+(current()?.format||501)+'-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+   function exportLog(){if(!account||!records.length)return;const blob=new Blob([JSON.stringify({format:'dartarena-seer-v1',algorithm:recoveryTest?'tracking-v2.8-recovery-shadow':'tracking-v2.7-manual-end-rearm',gameFormat:current()?.format,events:records},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='dartarena-seer-'+(current()?.format||501)+'-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
    $('saLog').onclick=exportLog;
    // Collapsing only changes presentation, never socket state or scoring.
    panel.addEventListener('keydown',e=>e.stopPropagation());
@@ -414,5 +492,5 @@
    }).catch(()=>{});
    return {sync,prepareSelected,resetSetup,active:()=>enabled,startSelected:()=>{if(toggle.checked){rememberMode('seer');if(!enabled)connect();else sync()}else{if(preparing)stop('setup_cancelled');rememberMode('unused');sync()}},stop};
  }
- return Object.freeze({supportsFormat,supportsMatch,proposal,previewVisit,removedVisit,missEvidence,select,mount});
+ return Object.freeze({supportsFormat,supportsMatch,proposal,previewVisit,removedVisit,missEvidence,select,createSingleDartRecovery,mount});
 });
