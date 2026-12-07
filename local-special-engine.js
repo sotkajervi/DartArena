@@ -172,19 +172,17 @@ function submit(state,payload){
        else s.suddenFirst=null}
    }
  }else if(kind==='x01'){
-   const value=Number(payload?.score),raw=String(payload?.score??'');
-   need(raw.trim()!==''&&Number.isInteger(value)&&value>=0&&value<=180&&
-      ![163,166,169,172,173,175,176,178,179].includes(value),'Ugyldig score.');
-   const remaining=s.scores[p],bust=value>remaining||remaining-value===1;
-   const checkout=!bust&&value===remaining;
-   if(s.stage===1&&!s.entered[p]&&value>0&&!bust)need(payload.doubleIn===true,'301 DIDO krever bekreftet dobbel-in.');
-   if(checkout)need(Number.isInteger(payload.darts)&&payload.darts>=1&&payload.darts<=3&&
-      root.DartArenaLocalH2HEngine?.validCheckout(value,payload.darts),
-      'Bekreft en gyldig dobbel-ut (1–3 piler).');
-   let points=bust?0:value;
-   s.scores[p]-=points;
-   if(s.stage===1&&!bust&&value>0)s.entered[p]=true;
-   Object.assign(entry,{score:points,attempt:value,bust,checkout,darts:checkout?payload.darts:3});
+   // Chicago retains its own stage progression but uses the existing local 1v1 X01 scoring rules.
+   const X=root.DartArenaLocalH2HEngine;
+   need(X,'X01-spillmotoren er ikke tilgjengelig.');
+   const x={version:2,status:'playing',format:s.stage===1?301:501,mode:'legs',bestOf:1,
+     doubleIn:s.stage===1,entered:s.entered.slice(),scores:s.scores.slice(),turn:p,players:s.players.slice(),
+     currentSet:1,leg:1,legs:[0,0],sets:[0,0],visits:[],undo:[]};
+   const resolved=X.submit(x,payload?.score??'',{bust:payload?.bust===true,
+     doubleInConfirmed:payload?.doubleIn===true,doubleConfirmed:payload?.doubleConfirmed===true||Number.isInteger(payload?.darts),darts:payload?.darts});
+   const v=resolved.visits[0],checkout=v.checkout;
+   s.scores=resolved.scores;s.entered=resolved.entered;
+   Object.assign(entry,{score:v.score,attempt:v.attempt,bust:v.bust,checkout,darts:v.darts,doubleInConfirmed:v.doubleInConfirmed});
    s.visits.push(entry);
    if(checkout){
      s.legs[p]++;
