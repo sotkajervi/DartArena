@@ -47,7 +47,7 @@
    });
  }
  function mount({element,db,account,engine,context,commit,layout}){
-   const Core=window.DartArenaSeerCore,Recovery=window.DartArenaSeerLive501;
+   const Core=window.DartArenaSeerCore;
    const en=window.DartArenaI18n?.getLanguage?.()==='en',tr=(no,yes)=>en?yes:no;
    const $=Core.buildCompactPanel(element,tr);
    element.setAttribute('data-no-i18n','');
@@ -56,10 +56,10 @@
    $('saDarts').hidden=true;
    for(let i=0;i<3;i++)$('saTile'+i).onclick=()=>openPicker(i);
    let owner=true,socket=null,connecting=false,connected=false,timer=null,visit=null,phase='guard',bound=null,overrides=[null,null,null],records=[],aliases=Core.aliaser(),boardIndex=0,board=null,authEpoch=0,committing=false,notice='',picker=null,pending=null,occupied=false,sawMiss=false,sawOther=false,lastCompleteEmpty=false,lastPing=0,autoAttempted=false,recoveryHint='',verifiedRecovery=null,firstStartPending=false,startupAllowed=false;
-   const recovery=Recovery.createSingleDartRecovery(),diagnostic=Recovery.createRemovalDiagnostic();
+   const recovery=Core.createSingleDartRecovery(),diagnostic=Core.createRemovalDiagnostic();
    const proposal=()=>visit?[1,2,3].map(n=>Core.select(visit.darts.get(n),SeerVisit)):[null,null,null];
    const tracked=()=>[1,2,3].map(n=>!!visit?.darts.has(n));
-   const hits=()=>Recovery.mergeVerifiedRecovery(proposal().map((h,i)=>overrides[i]??h),verifiedRecovery);
+   const hits=()=>Core.mergeVerifiedRecovery(proposal().map((h,i)=>overrides[i]??h),verifiedRecovery);
    const active=()=>{const c=context();return owner&&connected&&['capture','resolve'].includes(phase)&&!!c&&c.state===bound&&!committing};
    function record(event,extra={}){
      const c=context();records.push({seq:records.length+1,at:new Date().toISOString(),event,source:'live',board,stage:c?.stage??null,player:c?.player??null,...extra});$('saLog').disabled=!records.length;
