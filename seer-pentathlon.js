@@ -68,7 +68,7 @@
    }
    let owner=true,socket=null,connecting=false,connected=false,timer=null,visit=null,phase='guard',bound=null,overrides=[null,null,null],records=[],aliases=Core.aliaser(),boardIndex=0,board=null,authEpoch=0,committing=false,notice='',picker=null,pending=null,occupied=false,sawMiss=false,sawOther=false,lastCompleteEmpty=false,lastPing=0,autoAttempted=false,recoveryHint='';
    const recovery=Recovery.createSingleDartRecovery();
-   const proposal=()=>[1,2,3].map(n=>Core.select(visit?.darts.get(n),SeerVisit));
+   const proposal=()=>visit?[1,2,3].map(n=>Core.select(visit.darts.get(n),SeerVisit)):[null,null,null];
    const tracked=()=>[1,2,3].map(n=>!!visit?.darts.has(n));
    const hits=()=>proposal().map((h,i)=>overrides[i]??h);
    const active=()=>{const c=context();return owner&&connected&&['capture','resolve'].includes(phase)&&!!c&&c.state===bound&&!committing};
@@ -184,7 +184,7 @@
          if(phase==='resolve'&&!empty){clearPending();phase='capture';visit.closed=false}
          // A verified empty board can arm a new human turn, but never capture
          // throws while a review/modal/manual entry or an AI turn is active.
-         if(phase==='guard'&&!context()){visit.confirm();visit.receive(score);visit.remove();visit.closed=false}
+         if(phase==='guard'&&!context()){visit.confirm();visit.receive(score);visit.remove();visit.closed=false;if(!empty){visit.emptyStreak=0;visit.lastEmpty=false;visit.startupEmptyAt=null}}
          else visit.receive(score);
          lastCompleteEmpty=empty;
          if(phase==='capture'){
