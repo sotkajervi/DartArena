@@ -209,3 +209,31 @@ test('actual Dec 7 log seq 83–89: one surviving S20 snapshot, historical ring 
    else{a.equal(result.event,'recovery_candidate');a.equal(result.hit,'S20');a.equal(result.dart,2);a.equal(result.mode,'unanimous_single_frame');a.equal(result.evidenceThrowId,'84');a.equal(result.threeTipThrowId,'86')}
  }
 });
+
+test('V2.9 actual Pentathlon round 48: distinct T20 recovery after two S20s, four-camera singleton',()=>{
+ const hits=['S20','S20',null],r=S.createSingleDartRecovery();
+ const frames=[
+ ['470',[[[770,544,20,3],[842,580,20,1],[828,549,20,1],[869,522,5,1]],[[407,595,20,1],[364,603,20,1],[415,553,20,3]],[[490,356,20,3],[447,344,20,1],[448,356,20,1]],[[840,334,20,1],[816,358,20,3],[810,339,20,1]]]],
+ ['471',[[[770,544,20,3],[842,580,20,1],[828,549,20,1],[868,522,5,1]],[],[[490,356,20,3],[448,345,20,1],[448,356,20,1]],[[840,334,20,1],[810,340,20,1],[814,361,20,3]]]],
+ ['473',[[[770,544,20,3]],[],[[490,356,20,3]],[[814,359,20,3]]]],
+ ['474',[[[770,544,20,3]],[[415,554,20,3]],[[489,356,20,3]],[[815,358,20,3]]]]
+ ];
+ const score=([id,groups])=>({throwId:id,calibrationId:'c',calibrationError:false,observations:groups.flatMap((g,Cam)=>(g.length?g:[[0,0,0,1]]).map(([dx,dy,base_score,multiplier],i)=>({Cam,darts:i+1,dx,dy,base_score,multiplier,score:base_score*multiplier})))});
+ for(const f of frames.slice(0,-1))a.equal(r.observe(score(f),hits),null);
+ const candidate=r.observe(score(frames[3]),hits);
+ a.equal(candidate.safeToApply,true);a.equal(candidate.mode,'verified_exact_triplet');a.equal(candidate.hit,'T20');a.equal(candidate.dart,3);
+ a.deepEqual(S.mergeVerifiedRecovery(hits,candidate),['S20','S20','T20']);
+ a.deepEqual(S.mergeVerifiedRecovery(['S20','S20','S5'],candidate),['S20','S20','S5']);
+ a.deepEqual(S.mergeVerifiedRecovery(['T20','S20',null],candidate),['T20','S20',null]);
+ a.deepEqual(S.mergeVerifiedRecovery(hits,{...candidate,safeToApply:false}),hits);
+ a.deepEqual(hits,['S20','S20',null]);
+ const unsafe=S.createSingleDartRecovery();unsafe.observe(score(frames[0]),hits);
+ a.equal(unsafe.observe(score(frames[3]),hits),null,'one earlier full frame is insufficient');
+ const changed=S.createSingleDartRecovery();changed.observe(score(frames[0]),hits);changed.observe(score(frames[1]),hits);
+ a.equal(changed.observe({...score(frames[3]),calibrationId:'new'},hits),null,'no cross-calibration recovery');
+});
+test('V2.9 refuses a two-dart round even with repeated unanimous singleton observations',()=>{
+ const r=S.createSingleDartRecovery(),hits=['S20','S20',null];
+ const f=(id,n)=>({throwId:id,calibrationId:'c',calibrationError:false,observations:[0,1,2,3].flatMap(Cam=>Array.from({length:n},(_,i)=>({Cam,darts:i+1,dx:100+i*40,dy:200+i*40,base_score:20,multiplier:1,score:20})))});
+ for(const [id,n] of [['a',2],['b',2],['c',1],['d',1],['e',1]])a.equal(r.observe(f(id,n),hits),null);
+});
