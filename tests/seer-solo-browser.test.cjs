@@ -57,6 +57,12 @@ test('Solo training uses one existing ScoringArena card and owner-only shared SE
    const {p,errors}=await open('61.html');
    a.equal(await p.locator('#hitBtn').isVisible(),false);a.equal(await p.locator('#pauseBtn').isVisible(),true);
    a.equal(await p.locator('#saLiveTotal').isVisible(),false);
+   // The real themed dialog must offer cancel and never score a cancelled visit.
+   await p.locator('#saZero').click();await p.locator('.da-dialog-card').waitFor();
+   a.equal(await p.locator('.da-dialog-title').textContent(),'Bekreft bom');
+   await p.locator('.da-dialog-cancel').click();
+   await p.locator('.da-dialog-card').waitFor({state:'detached'});
+   a.equal(await p.locator('#soloAttemptCount').textContent(),'0');
    await visit(p,[[7,3],[20,2]],'soloAttemptCount',1);
    a.equal(await p.locator('#targetValue').textContent(),'66');a.equal(await p.locator('#sessionHighOut').textContent(),'61');
    await p.locator('#pauseBtn').click();
@@ -93,15 +99,18 @@ test('Solo training uses one existing ScoringArena card and owner-only shared SE
    await visit(p,[[1,1],[2,1],[3,1]],'soloDartCount',6);a.equal(await p.locator('#soloScore').textContent(),'10');
    for(let round=3;round<=7;round++)await visit(p,[[1,1],[2,1],[3,1]],'soloDartCount',round*3);
    a.equal(await p.locator('#soloTarget').textContent(),'Eksakt score');
-   const targetBtn=p.locator('#exactChoiceWrap button[data-target]').first();
-   const target=Number(await targetBtn.getAttribute('data-target'));await targetBtn.click();
+   const choices=p.locator('#exactChoiceWrap button[data-target]');
+   a.equal(await choices.count(),3);a.equal(await p.locator('#exactChoiceWrap button.active').count(),0);
+   const target=Number(await choices.nth(2).getAttribute('data-target'));
+   a.equal(await choices.nth(0).isDisabled(),true);a.equal(await choices.nth(2).isDisabled(),true);
+   // No choice click, extra empty frame, or manual rearm at the transition.
    const opts=Array.from({length:20},(_,i)=>i+1).flatMap(n=>[1,2,3].map(m=>[n,m])).concat([[25,1],[25,2]]);
    let ds=null;outer:for(const x of opts)for(const y of opts)for(const z of opts)if(x[0]*x[1]+y[0]*y[1]+z[0]*z[1]===target){ds=[x,y,z];break outer}
-   a.ok(ds,'selected exact target must be reachable');
-   await p.evaluate(()=>window.soloEmpty());await ready(p);
+   a.ok(ds,'third offered exact target must be reachable');
+   await ready(p);
    const before=Number(await p.locator('#soloScore').textContent());
    await p.evaluate(d=>window.soloThrow(d),ds);
-   a.equal(await targetBtn.isDisabled(),true);
+   a.equal(await p.locator('#saLiveTotal').textContent(),target+' P');
    await p.evaluate(()=>window.soloEmpty());await p.waitForFunction(()=>document.querySelector('#soloDartCount').textContent==='24');
    a.equal(Number(await p.locator('#soloScore').textContent()),before+target);
    await p.locator('#saDetails summary').click();await p.locator('#saManual').click();
