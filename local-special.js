@@ -261,7 +261,28 @@ function syncSeerLayout(){
  }
  $('specialCorrections').inert=locked;
 }
+// Presentation only: the existing engine is the sole source of the target.
+function renderHalfTarget(){
+ const panel=$('specialHalfTarget');
+ const visible=!!state&&state.status==='playing'&&E.stageMode(state)==='half';
+ panel.hidden=!visible;
+ if(!visible)return;
+ const en=w.DartArenaI18n?.getLanguage?.()==='en',tr=(no,yes)=>en?yes:no;
+ const rule=E.halfRule(state);
+ const labels={double:tr('DOBBEL','DOUBLE'),treble:tr('TRIPPEL','TREBLE'),
+   bull:'BULL',different:tr('3 ULIKE FARGER','3 DIFFERENT COLORS'),same:tr('SAMME FARGE','SAME COLOR'),
+   exact:state.exactChoice===121?'121+':String(state.exactChoice)};
+ const hints={double:tr('Alle dobler teller','All doubles count'),treble:tr('Alle tripler teller','All trebles count'),
+   bull:tr('25 og 50 teller','25 and 50 count'),different:tr('Tre piler i tre forskjellige farger','Three darts in three different colors'),
+   same:tr('Tre piler i samme farge','Three darts in the same color'),
+   exact:state.exactChoice===121?tr('Minst 121 poeng','At least 121 points'):tr('Treff nøyaktig poengsummen','Score exactly this total')};
+ $('specialHalfRound').textContent=tr('RUNDE ','ROUND ')+E.round(state)+'/12';
+ $('specialHalfTargetLabel').textContent=tr('MÅL','TARGET');
+ $('specialHalfTargetValue').textContent=labels[rule]??String(rule);
+ $('specialHalfTargetHint').textContent=hints[rule]??(rule===41?tr('Nøyaktig 41 med tre treff','Exactly 41 with three scoring darts'):tr('Kun dette tallet teller','Only this number counts'));
+}
 function renderPad(){
+ renderHalfTarget();
  if(state.status!=='playing'){dom.controls.replaceChildren();return}
  const game=mode();let contents='';
  if(game==='cricket')contents=cricketBoard();
@@ -313,7 +334,7 @@ function renderPad(){
    }
    }
  }
- $('specialInfo').textContent=game==='half'?'Runde '+Math.min(12,E.round(state))+'/12 • Mål: '+String(E.halfRule(state)).toUpperCase():
+ $('specialInfo').textContent=game==='half'?'':
  game==='jdc'?'Velg treff eller bom for hver pil i turen.':
  game==='cricket'?'Lukk 20–15 og Bull, ta poeng ved overskytende merker.':'';
  syncSeerLayout();
@@ -375,7 +396,7 @@ function render(){
  syncHalfHistoryPlacement();
  document.body.classList.toggle('local-half-dartcounter-playing',state?.game==='half_dartcounter'&&state?.status==='playing');
  document.body.classList.toggle('local-special-finished',state?.status==='finished');
- if(!state){seerPanel?.sync();window.DartArenaLocalResults?.syncSpecial(null,newGame);return;}
+ if(!state){renderHalfTarget();seerPanel?.sync();window.DartArenaLocalResults?.syncSpecial(null,newGame);return;}
  if(state.game==='cricket'&&!cricketDisclosureInitialized){
    $('specialCorrections').open=!cricketMobile();
    cricketDisclosureInitialized=true;
@@ -601,6 +622,7 @@ const stored=(()=>{try{return E.restore(JSON.parse(localStorage.getItem(storageK
 if(stored&&stored.game===chosen){state=stored;window.DartArenaLocalNameHistory?.remember(state.players);message='Kamp gjenopprettet fra denne nettleseren.'}
 dom.mode.value=chosen;
 setupVisibility();render();initSeerSpecial();
+document.addEventListener('dartarena:languagechange',renderHalfTarget);
 const halfViewport=w.matchMedia('(max-width: 700px)');
 halfViewport.addEventListener('change',()=>{
  if(state?.game==='half_dartcounter')renderPad();
