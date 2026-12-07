@@ -5,8 +5,22 @@
  'use strict';
  const {points,missEvidence,select}=Core;
  const supportsFormat=format=>[170,301,501,1001].includes(Number(format));
- const supportsMatch=s=>!!s&&supportsFormat(s.format)&&!s.doubleIn;
- function proposal(rest,hits){
+ const supportsMatch=s=>!!s&&supportsFormat(s.format)&&(!s.doubleIn||Number(s.format)===301);
+ const needsDoubleIn=s=>s?.doubleIn===true&&s.entered?.[s.turn]!==true;
+ function countedHits(hits,needsOpening=false){
+   let opened=!needsOpening,doubleIn=false;
+   const effective=hits.map(h=>{
+     if(opened||h==null)return h;
+     if(h.startsWith('D')){opened=true;doubleIn=true;return h}
+     return 'MISS';
+   });
+   return {effective,doubleIn};
+ }
+ function needsOpeningBefore(s,index){
+   const v=s?.visits?.[index];
+   return !!v&&s.doubleIn===true&&!s.visits.slice(0,index).some(x=>x.player===v.player&&x.leg===v.leg&&(x.set||1)===(v.set||1)&&x.doubleInConfirmed===true);
+ }
+ function scoreProposal(rest,hits){
    if(!Number.isInteger(rest)||rest<2||!Array.isArray(hits)||hits.length!==3)return null;
    let score=0;
    for(let i=0;i<3;i++){
@@ -20,10 +34,18 @@
    }
    return {score,kind:'score',darts:3,options:{}};
  }
+ function proposal(rest,hits,opening=false){
+   if(!Array.isArray(hits)||hits.length!==3||hits.some(h=>h!=null&&points(h)===null))return null;
+   const {effective,doubleIn}=countedHits(hits,opening),p=scoreProposal(rest,effective);
+   // Never treat a positive physical dart after a terminal hit as an empty slot.
+   if(!p||hits.slice(p.darts).some(h=>h!==null&&h!=='MISS'))return null;
+   return doubleIn?{...p,options:{...p.options,doubleInConfirmed:true}}:p;
+ }
  // Pure, provisional display; never commit from this calculation.
- function previewVisit(rest,hits,tracked){
-   const terminal=Core.earlyResolvedVisit(hits,tracked,h=>proposal(rest,h));
+ function previewVisit(rest,hits,tracked,opening=false){
+   const terminal=Core.earlyResolvedVisit(hits,tracked,h=>proposal(rest,h,opening));
    if(terminal)return {total:terminal.p.score,rest:terminal.p.kind==='bust'?rest:0,kind:terminal.p.kind};
+   hits=countedHits(hits,opening).effective;
    const total=hits.reduce((n,h)=>n+(points(h)??0),0);
    const last=hits.findLastIndex(h=>points(h)!==null);
    if(tracked.some((v,i)=>v&&points(hits[i])===null)||hits.some((h,i)=>i<last&&points(h)===null))return {total,rest:null,kind:'unknown'};
@@ -38,14 +60,13 @@
    }
    return {total,rest:remaining,kind:'score'};
  }
- function removedVisit(rest,hits,tracked,missOnly=false){return Core.resolveVisit(hits,tracked,missOnly,h=>proposal(rest,h))}
+ function removedVisit(rest,hits,tracked,missOnly=false,opening=false){return Core.resolveVisit(hits,tracked,missOnly,h=>proposal(rest,h,opening))}
  // Experimental, read-only removal diagnostics. Never writes into the tracker or scoring.
- function mount({setup,panel,format,context,current,manual,engine,submit,correct}){
+ function mount({setup,panel,format,context,current,manual,engine,submit,correct,modeKey='dartarena-seer-local-501-mode-v1',autoStartDefault=false,showManualPanel=()=>false}){
    const $=id=>document.getElementById(id),toggle=$('seer501Toggle'),hint=$('seer501SetupHint');
    const en=window.DartArenaI18n?.getLanguage?.()==='en',tr=(no,yes)=>en?yes:no;
    let account=null,socket=null,epoch=0,enabled=false,online=false,tracker=null,phase='off',bound=null,overrides=[null,null,null],timer=null,pending=null,committing=false,records=[],aliases=Core.aliaser(),boardRun=0,last=null,editing=false,notice='',lastPing=0,boardOccupied=false,removedBy=null,sawMiss=false,sawOther=false;
    // Match-scoped preference is separate from score/undo snapshots and never contains Board ID.
-   const modeKey='dartarena-seer-local-501-mode-v1';
    const restoredMatch=current()?.id||null;
    let selectedMode=null,modeMatch=null,startupMatch=null,startupAllowed=false,preparing=false,preflightEmptyAt=null,firstStartPending=false,setupChoice=false,picker=null,editDraft=null,editState=null;
    // A normal recalibration is not a fault. Never associate physical tracks across calibration epochs.
@@ -117,7 +138,7 @@
        const el=$('saRest'+i);if(el){el.hidden=!active||c.turn!==i;if(el.hidden)el.textContent=''}
      }
      if(!active)return;
-     const h=hits(),t=tracked(),view=previewVisit(c.scores[c.turn],h,t);
+     const h=hits(),t=tracked(),view=previewVisit(c.scores[c.turn],h,t,needsDoubleIn(c));
      for(let i=0;i<3;i++){
        const b=$('saTile'+i),label=h[i]==='MISS'?tr('BOM','MISS'):h[i]==='D25'?'BULL':h[i]==='S25'?'25':h[i]|| (t[i]?'?':'–');
        $('saTileHit'+i).textContent=label;b.dataset.uncertain=String(t[i]&&!h[i]);b.dataset.corrected=String(overrides[i]!==null);b.setAttribute('aria-label',tr('Korriger pil ','Correct dart ')+(i+1)+': '+label);
@@ -183,7 +204,7 @@
    }
    const cleanScore=input=>Core.cleanScore(input,alias);
    function schedule(){
-     const c=context(),h=hits(),result=c&&phase==='resolve'&&c===bound&&!editing&&!picker?removedVisit(c.scores[c.turn],h,tracked(),missOnly()):null;
+     const c=context(),h=hits(),result=c&&phase==='resolve'&&c===bound&&!editing&&!picker?removedVisit(c.scores[c.turn],h,tracked(),missOnly(),needsDoubleIn(c)):null;
      if(!online||!enabled||!result||committing||(calibrationReview&&!reviewApproved)){clearPending();return}
      const {p,hits:used,assumed,ignoredTrailing=[]}=result,key=h.join('|')+'|'+p.kind+'|'+p.score;
      if(pending?.key===key&&pending.state===c)return;
@@ -241,7 +262,7 @@
        if(last?.match!==s.id)last=null;
      }
      const remembered=selectedMode==='seer'||selectedMode==='manual';
-     panel.hidden=!account||!supportsMatch(s)||(!enabled&&!toggle.checked&&!records.length&&!remembered&&!(restoredMatch===s.id&&selectedMode===null&&account.board));
+     panel.hidden=!account||!supportsMatch(s)||(!showManualPanel()&&!enabled&&!toggle.checked&&!records.length&&!remembered&&!(restoredMatch===s.id&&selectedMode===null&&account.board));
      if(panel.hidden){cancelEdit();closePicker();renderLive(null);if(enabled&&!s)stop();return}
      if(enabled){
        if(!committing&&['capture','resolve'].includes(phase)&&c!==bound){waitRemoval(tr('Turen er endret. Venter på tom skive.','Turn changed. Waiting for empty board.'));release()}
@@ -270,10 +291,10 @@
        $('saEditTileHit'+i).textContent=label;b.dataset.corrected=String(editing&&v!==last.hits[i]);
        b.setAttribute('aria-label',tr('Korriger pil ','Correct dart ')+(i+1)+': '+label)
      }
-     const p=!editing&&c&&['capture','resolve'].includes(phase)?proposal(c.scores[c.turn],hits()):null;
+     const p=!editing&&c&&['capture','resolve'].includes(phase)?proposal(c.scores[c.turn],hits(),needsDoubleIn(c)):null;
      const compact=display.map(h=>h==='MISS'?tr('BOM','MISS'):h==='D25'?'BULL':h||'–').join(' · ');
      if($('saCompactHits').textContent!==compact)$('saCompactHits').textContent=compact;
-     $('saTotal').textContent=p?(p.kind==='bust'?'BUST':p.score+' P'):display.some(Boolean)?display.reduce((n,h)=>n+(points(h)||0),0)+' P':'–';
+     $('saTotal').textContent=p?(p.kind==='bust'?'BUST':p.score+' P'):display.some(Boolean)?(editing?countedHits(display,needsOpeningBefore(s,last.index)).effective:liveDisplay&&c?countedHits(display,needsDoubleIn(c)).effective:countedHits(display,needsOpeningBefore(s,last?.index)).effective).reduce((n,h)=>n+(points(h)||0),0)+' P':'–';
      const canRearm=!!(enabled&&online&&phase==='guard'&&c&&tracker?.canManualRearm());
      const initialStart=canRearm&&firstStartPending;
      $('saFooter').classList.toggle('seer-initial-start',initialStart);
@@ -289,7 +310,7 @@
      const reviewReady=calibrationReview&&phase==='resolve';
      $('saEnd').hidden=!(enabled&&online&&(phase==='capture'||reviewReady)&&!!c&&c===bound&&!editing);
      $('saEnd').textContent=reviewReady?tr('Bekreft runden','Confirm visit'):tr('Avslutt runden','End visit');
-     $('saEnd').disabled=reviewReady&&(!c||!removedVisit(c.scores[c.turn],hits(),tracked(),missOnly()));
+     $('saEnd').disabled=reviewReady&&(!c||!removedVisit(c.scores[c.turn],hits(),tracked(),missOnly(),needsDoubleIn(c)));
      $('saManual').hidden=!enabled;$('saResume').hidden=enabled||!account?.board||s?.status!=='playing';
      $('saLog').disabled=!records.length;
      if(enabled&&online&&lastPing&&Date.now()-lastPing>Core.timing.heartbeatTimeoutMs){stop('heartbeat_timeout');notice=tr('SEER svarer ikke. Manuell scoring aktiv.','SEER not responding. Manual scoring active.');return sync()}
@@ -393,7 +414,7 @@
    $('saRearm').onclick=()=>{if(!enabled||!context()||phase!=='guard'||!tracker?.canManualRearm())return;const initial=firstStartPending;if(!initial&&!window.confirm(tr('Er skiven helt tom?','Is the board completely empty?')))return;if(tracker.manualRearm()){preparing=false;preflightEmptyAt=null;tracker.closed=false;startupWatch.cancel();startupAllowed=false;log('manual_rearm',{reason:initial?'start_button':'board_clear_button'});sync()}};
    $('saEnd').onclick=()=>{
      if(enabled&&online&&calibrationReview&&phase==='resolve'&&context()&&context()===bound&&!editing&&!picker){
-       const result=removedVisit(bound.scores[bound.turn],hits(),tracked(),missOnly());if(!result)return;
+       const result=removedVisit(bound.scores[bound.turn],hits(),tracked(),missOnly(),needsDoubleIn(bound));if(!result)return;
        const label=result.hits.map(h=>h==='MISS'?tr('BOM','MISS'):h).join(' · ');
        if(!window.confirm(tr('Kontroller alle kast: ','Verify every dart: ')+label+' = '+result.p.score+tr(' poeng. Er dette korrekt og er skiven tom?',' points. Is this correct and is the board empty?')))return;
        reviewApproved=true;log('calibration_review_confirmed',{hits:result.hits,total:result.p.score});sync();return;
@@ -413,7 +434,7 @@
    $('saResume').onclick=()=>connect();
    $('saEdit').onclick=()=>{if(!editableLast(current())||picker||phase==='resolve'||phase==='capture'&&(hits().some(Boolean)||boardOccupied))return;$('saDetails').open=true;editing=true;editState=current();editDraft=last.hits.slice();clearPending();clearEmpty();sync()};
    $('saCancelEdit').onclick=()=>{cancelEdit();sync()};
-   $('saSaveEdit').onclick=()=>{if(!validEdit()||picker)return;const s=editState,target=last,h=editDraft.slice(),p=proposal(target.rest,[...h,...Array(3-h.length).fill(null)]);if(!p)return;try{if(correct(s,target.index,p,h)){log('visit_corrected',{index:target.index,confirmation:{hits:h,total:p.score}});target.hits=h;cancelEdit();sync()}}catch(e){notice=e.message;sync()}};
+   $('saSaveEdit').onclick=()=>{if(!validEdit()||picker)return;const s=editState,target=last,h=editDraft.slice(),p=proposal(target.rest,[...h,...Array(3-h.length).fill(null)],needsOpeningBefore(s,target.index));if(!p)return;try{if(correct(s,target.index,p,h)){log('visit_corrected',{index:target.index,confirmation:{hits:h,total:p.score}});target.hits=h;cancelEdit();sync()}}catch(e){notice=e.message;sync()}};
    function exportLog(){if(!account||!records.length)return;const blob=new Blob([JSON.stringify({format:'dartarena-seer-v1',algorithm:'tracking-v2.9.2-visit-finalization',recoveryDiagnostic:'v2.10-removal-shadow',hitDiagnostic:'v2.11-evidence-shadow',gameFormat:current()?.format,events:records},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='dartarena-seer-'+(current()?.format||501)+'-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
    $('saLog').onclick=exportLog;
    // Collapsing only changes presentation, never socket state or scoring.
@@ -438,9 +459,10 @@
        }
      });
      if(a?.board&&s?.id===restoredMatch&&supportsMatch(s)&&s.status!=='finished'&&selectedMode==='seer')connect();
+     else if(a?.board&&autoStartDefault&&supportsMatch(s)&&s.status!=='finished'&&selectedMode===null&&a.defaultEnabled===true&&(s.id!==restoredMatch||s.visits.length===0))connect();
      else if(!s)prepareSelected();
    }).catch(()=>{});
    return {sync,prepareSelected,resetSetup,active:()=>enabled,startSelected:()=>{if(toggle.checked){rememberMode('seer');if(!enabled)connect();else sync()}else{if(preparing)stop('setup_cancelled');rememberMode('unused');sync()}},stop};
  }
- return Object.freeze({supportsFormat,supportsMatch,proposal,previewVisit,removedVisit,missEvidence,select,createSingleDartRecovery:Core.createSingleDartRecovery,createRemovalDiagnostic:Core.createRemovalDiagnostic,mergeVerifiedRecovery:Core.mergeVerifiedRecovery,mount});
+ return Object.freeze({supportsFormat,supportsMatch,needsDoubleIn,countedHits,needsOpeningBefore,proposal,previewVisit,removedVisit,missEvidence,select,createSingleDartRecovery:Core.createSingleDartRecovery,createRemovalDiagnostic:Core.createRemovalDiagnostic,mergeVerifiedRecovery:Core.mergeVerifiedRecovery,mount});
 });

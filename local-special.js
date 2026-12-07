@@ -633,7 +633,7 @@ async function initSeerSpecial(){
  try{
    const account=await w.DartArenaSeerAccount?.load();
    if(!account?.board)return;
-   for(const src of ['seer-core.js?v=20261207-chicagorest1','seer-live-501.js?v=20261207-localshared1','seer-local-special.js?v=20261207-chicagorest1']){
+   for(const src of ['seer-core.js?v=20261207-chicagorest1','seer-live-501.js?v=20261207-didorival1','seer-local-special.js?v=20261207-didorival1']){
      await new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='./'+src;script.onload=resolve;script.onerror=reject;document.body.append(script)});
    }
    const fresh=await w.DartArenaSeerAccount.load();
