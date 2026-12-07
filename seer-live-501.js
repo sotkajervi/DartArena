@@ -23,7 +23,7 @@
  // Pure, provisional display; never commit from this calculation.
  function previewVisit(rest,hits,tracked){
    const terminal=Core.earlyResolvedVisit(hits,tracked,h=>proposal(rest,h));
-   if(terminal)return {total:terminal.p.score,rest:rest-terminal.p.score,kind:terminal.p.kind};
+   if(terminal)return {total:terminal.p.score,rest:terminal.p.kind==='bust'?rest:0,kind:terminal.p.kind};
    const total=hits.reduce((n,h)=>n+(points(h)??0),0);
    const last=hits.findLastIndex(h=>points(h)!==null);
    if(tracked.some((v,i)=>v&&points(hits[i])===null)||hits.some((h,i)=>i<last&&points(h)===null))return {total,rest:null,kind:'unknown'};
