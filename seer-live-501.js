@@ -140,7 +140,7 @@
    let selectedMode=null,modeMatch=null,startupMatch=null,startupAllowed=false,preparing=false,preflightEmptyAt=null,firstStartPending=false,setupChoice=false,picker=null,editDraft=null,editState=null;
    // A normal recalibration is not a fault. Never associate physical tracks across calibration epochs.
    let calibrationBoundary=false,calibrationReview=false,reviewApproved=false,lastCompleteEmpty=false;
-   // Owner-only SEER is already enforced by the account adapter; enable shadow diagnostics in normal local 1001.
+   // Owner-only SEER is already enforced by the account adapter; only exact-triplet recovery can affect scoring.
    const recoveryTest=true;
    const recovery=createSingleDartRecovery();let recoveryHint='',verifiedRecovery=null;
    function rememberMode(mode){
@@ -283,7 +283,7 @@
        try{
          if(!submit(c,p,used))throw Error('Turn changed');
          last={index:current().visits.length-1,hits:used,rest:c.scores[c.turn],match:c.id,player:c.turn};
-         for(let i=0;i<used.length;i++)if(before[i]!==used[i]&&!assumed.includes(i+1))log('correction',{correction:{dart:i+1,hit:used[i],throwId:tracker.lastId}});
+         for(let i=0;i<used.length;i++)if(overrides[i]!==null&&before[i]!==used[i]&&!assumed.includes(i+1))log('correction',{correction:{dart:i+1,hit:used[i],throwId:tracker.lastId}});
          log('visit_confirmed',{confirmation:{hits:used,total:p.score,credited:p.kind==='bust'?0:p.score,kind:p.kind,proposal:before,assumedMisses:assumed,missOnlyEvidence:onlyMiss,endReason:source},player:c.turn});
          if(current()?.status==='finished'){
             log('darts_removed',{reason:source});stop('match_finished');
@@ -449,6 +449,7 @@
            if(evidence.cameras>=2)sawMiss=true;
            if(hasBoardDart()||evidence.cameras>=2)boardOccupied=true;
          }
+         if(verifiedRecovery){const v=raw()[verifiedRecovery.dart-1];if(v&&v!==verifiedRecovery.hit){log('recovery_conflict',{dart:verifiedRecovery.dart,hit:verifiedRecovery.hit,direct:v});verifiedRecovery=null;recoveryHint=''}}
          log('score',{score,proposal:raw(),phase});
          if(recoveryTest&&phase==='capture'&&bound===context()&&!editing&&!picker&&!calibrationBoundary&&!tracker.awaitEmpty&&!overrides.some(h=>h!==null)){
            const observed=recovery.observe(score,raw());
