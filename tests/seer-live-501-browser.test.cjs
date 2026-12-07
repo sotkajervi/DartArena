@@ -373,7 +373,7 @@ test('DIDO and AI Rival share owner SEER, including human-only capture',async()=
   await p.waitForFunction(()=>/SEER klar|SEER ready/.test(document.querySelector('#seer501SetupHint').textContent));
   await p.locator('#localName1').fill('A');if(!rival)await p.locator('#localName2').fill('B');
   await p.locator('#localStarter').selectOption('0');await p.locator('#localSetupForm button[type="submit"]').click();
-  await p.waitForFunction(()=>!document.querySelector('#saTile0').disabled);
+  await p.waitForFunction(()=>!document.querySelector('#saDart0').disabled);
   await p.evaluate(()=>window.didoThrow([[20,3],[20,2],[20,3]]));
   a.equal(await p.locator('#saRest0').textContent(),'Rest: 201');a.equal(await p.locator('#localScore0').textContent(),'301');
   const key=rival?'dartarena-ai-rival-301-state-v1':'dartarena-local-h2h-state-v1';
@@ -385,12 +385,12 @@ test('DIDO and AI Rival share owner SEER, including human-only capture',async()=
    await p.waitForFunction(k=>JSON.parse(localStorage.getItem(k))?.visits.length===2,key);
    const bot=await p.evaluate(k=>JSON.parse(localStorage.getItem(k)),key);
    a.equal(bot.visits[1].player,1);a.equal(bot.visits[1].seerHits,undefined);a.equal(bot.scores[1],261);a.equal(bot.scores[0],201);
-   await p.evaluate(()=>window.didoEmpty());await p.waitForFunction(()=>!document.querySelector('#saTile0').disabled);
+   await p.evaluate(()=>window.didoEmpty());await p.waitForFunction(()=>!document.querySelector('#saDart0').disabled);
    await p.evaluate(()=>window.didoThrow([[20,1],[20,1],[20,1]]));a.equal(await p.locator('#saRest0').textContent(),'Rest: 141');
    await p.evaluate(()=>window.didoEmpty());await p.waitForFunction(k=>JSON.parse(localStorage.getItem(k))?.visits.length>=3,key);
    const second=await p.evaluate(k=>JSON.parse(localStorage.getItem(k)),key);a.equal(second.visits[2].player,0);a.equal(second.scores[0],141);
   }else{
-   await p.waitForFunction(()=>!document.querySelector('#saTile0').disabled);
+   await p.waitForFunction(()=>!document.querySelector('#saDart0').disabled);
    await p.evaluate(()=>window.didoThrow([[20,3],[20,3],[20,3]]));a.equal(await p.locator('#saRest1').textContent(),'Rest: 301');
    await p.evaluate(()=>window.didoEmpty());await p.waitForFunction(k=>JSON.parse(localStorage.getItem(k))?.visits.length===2,key);
    a.equal(await p.locator('#localScore1').textContent(),'301');
