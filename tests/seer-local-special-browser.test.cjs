@@ -18,7 +18,7 @@ test('Same SEER panel in Cricket and both Half-It games, Owner-only, automatic s
    a.equal(await p.locator('#specialMode').isDisabled(),true);
    a.equal(await p.locator('#specialMode').inputValue(),game);
    await p.locator('#specialSetupName1').fill('A');await p.locator('#specialSetupName2').fill('B');
-   if(game!=='jdc')await p.locator('#specialLegs').selectOption('1');await p.locator('#specialStarter').selectOption('0');
+   if(!['jdc','chicago'].includes(game))await p.locator('#specialLegs').selectOption('1');await p.locator('#specialStarter').selectOption('0');
    await p.locator('#specialSetupForm button[type="submit"]').click();
    await p.locator('#specialGame').waitFor();
    return {p,errors};
@@ -37,6 +37,13 @@ test('Same SEER panel in Cricket and both Half-It games, Owner-only, automatic s
    a.equal(await p.locator('#saTotal').isVisible(),false);
    a.equal(await p.locator('#saLiveDarts').isVisible(),true);
    a.equal(await p.locator('#specialSubmit').isVisible(),false);
+   if(game.startsWith('half_')){
+     a.equal(await p.locator('#specialHalfTarget').isVisible(),true);
+     a.equal(await p.locator('#specialHalfTargetValue').textContent(),String(base));
+     a.equal(await p.locator('#specialHalfRound').textContent(),'RUNDE 1/12');
+     a.ok(await p.locator('#specialHalfTargetValue').evaluate(e=>parseFloat(getComputedStyle(e).fontSize)>=30));
+     a.match(await p.locator('#specialGame .local-board').evaluate(e=>getComputedStyle(e).backgroundImage),/linear-gradient\(145deg, rgb\(13, 25, 28\), rgb\(9, 19, 21\)\)/);
+   }
    if(game==='cricket'){
      a.equal(await p.locator('.special-cricket-vertical.my-turn-p1').isVisible(),true);
      a.equal(await p.locator('[data-mark="20"]').isDisabled(),true);
@@ -66,6 +73,21 @@ test('Same SEER panel in Cricket and both Half-It games, Owner-only, automatic s
    if(game==='cricket'){await p.locator('[data-mark="20"]').click();await p.locator('#specialSubmit').click()}
    else{await p.locator('#specialMiss').click();await p.locator('#specialSubmit').click()}
    await p.waitForFunction(()=>document.querySelector('#specialDarts1').textContent==='3');
+   if(game.startsWith('half_')){
+     const targets=game==='half_standard'?['14','DOBBEL','15','16','TRIPPEL','17','18','41','19','20','BULL']:['DOBBEL','19','TRIPPEL','18','3 ULIKE FARGER','17','EXACT','16','SAMME FARGE','15','BULL'];
+     for(let i=0;i<targets.length;i++){
+       if(targets[i]==='EXACT'){
+         const choice=p.locator('[data-exact="121"]');await choice.click();
+         a.equal(await p.locator('#specialHalfTargetValue').textContent(),'121+');
+       }else a.equal(await p.locator('#specialHalfTargetValue').textContent(),targets[i]);
+       a.equal(await p.locator('#specialHalfRound').textContent(),'RUNDE '+(i+2)+'/12');
+       if(i===targets.length-1)break;
+       for(let player=0;player<2;player++){
+         if(targets[i]==='41')await p.locator('[data-half41="bust"]').click();
+         else await p.locator('#specialSubmit').click();
+       }
+     }
+   }
    a.deepEqual(errors,[]);await p.close();
   }
  }finally{await browser.close()}
