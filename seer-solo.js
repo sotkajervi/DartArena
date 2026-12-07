@@ -18,7 +18,7 @@
    }
    const ds=values.slice(0,last+1).map(Special.dart);
    if(spec.kind==='half'){
-     if(ds.length!==3||spec.exactRequired&&!spec.exactTarget&&ds.some(d=>d.n!==0))return null;
+     if(ds.length!==3)return null;
      const result=spec.evaluate(ds);
      return {darts:3,score:result.success?result.points:0,physical:ds};
    }
@@ -33,7 +33,7 @@
  function resolve(spec,hits,tracked,missOnly){
    return Core.resolveVisit(hits,tracked,missOnly,values=>plan(spec,values));
  }
- function attach({context,commit,layout,renderPreview,logPrefix}){
+ function attach({context,commit,layout,renderPreview,logPrefix,showTotal=()=>false}){
    let panel=null,locked=false,closed=false;
    const sync=()=>panel?.sync();
    const reset=()=>panel?.reset();
@@ -58,7 +58,7 @@
            layout?.(locked);
          },
          renderPreview,
-         logFormat:'dartarena-seer-solo-v1',logPrefix,showTotal:()=>false});
+         logFormat:'dartarena-seer-solo-v1',logPrefix,showTotal});
        sync();
      }catch(error){locked=false;document.body.classList.remove('solo-seer-active');layout?.(false);mount.hidden=true;console.warn('Solo SEER unavailable',error)}
    }
