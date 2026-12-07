@@ -13,7 +13,7 @@
      const h=hits[i],value=points(h);if(value===null)return null;
      score+=value;rest-=value;
      if(rest<0||rest===1||rest===0){
-       if(hits.slice(i+1).some(Boolean))return null;
+       if(hits.slice(i+1).some(h=>h!==null&&h!=='MISS'))return null;
        const checkout=rest===0&&h[0]==='D';
        return {score,kind:checkout?'checkout':'bust',darts:i+1,options:checkout?{doubleConfirmed:true,darts:i+1}:{bust:true}};
      }
@@ -22,6 +22,8 @@
  }
  // Pure, provisional display; never commit from this calculation.
  function previewVisit(rest,hits,tracked){
+   const terminal=Core.earlyResolvedVisit(hits,tracked,h=>proposal(rest,h));
+   if(terminal)return {total:terminal.p.score,rest:rest-terminal.p.score,kind:terminal.p.kind};
    const total=hits.reduce((n,h)=>n+(points(h)??0),0);
    const last=hits.findLastIndex(h=>points(h)!==null);
    if(tracked.some((v,i)=>v&&points(hits[i])===null)||hits.some((h,i)=>i<last&&points(h)===null))return {total,rest:null,kind:'unknown'};
@@ -106,7 +108,7 @@
      const b=e.target.closest('[data-hit]');if(!b||!picker)return;
      if(picker.previous?(!validEdit()||picker.state!==editState):(!liveEditable()||picker.state!==bound)){closePicker();sync();return}
      const i=picker.index,h=b.dataset.hit;if(points(h)===null)return;
-     if(picker.previous)editDraft[i]=h;else{overrides[i]=h;reviewApproved=false;clearPending()}closePicker();sync();
+     if(picker.previous)editDraft[i]=h;else{overrides[i]=h;log('correction_selected',{dart:i+1,hit:h,phase});reviewApproved=false;clearPending()}closePicker();sync();
    });
    function renderLive(c){
      const active=liveEditable()&&!!c;
@@ -131,7 +133,7 @@
    function clearEmpty(){removalWatch.cancel()}
    function tracked(){return [1,2,3].map(n=>!!tracker?.darts.has(n))}
    function hasBoardDart(){return Core.hasBoardDart(tracker)}
-   const removalEvidence=()=>Core.hasRemovalEvidence(tracker,lastCompleteEmpty,calibrationBoundary?[]:raw(),tracked());
+   const removalEvidence=()=>Core.hasRemovalEvidence(tracker,lastCompleteEmpty,calibrationBoundary?[]:raw(),tracked(),calibrationBoundary?[]:overrides);
    const missOnly=()=>sawMiss&&!sawOther;
    function canZero(){return !calibrationReview&&enabled&&online&&phase==='capture'&&!!context()&&context()===bound&&!editing&&!sawOther&&!hits().some(h=>points(h)>0)}
    function finishRemoval(source){
@@ -183,7 +185,7 @@
    function schedule(){
      const c=context(),h=hits(),result=c&&phase==='resolve'&&c===bound&&!editing&&!picker?removedVisit(c.scores[c.turn],h,tracked(),missOnly()):null;
      if(!online||!enabled||!result||committing||(calibrationReview&&!reviewApproved)){clearPending();return}
-     const {p,hits:used,assumed}=result,key=h.join('|')+'|'+p.kind+'|'+p.score;
+     const {p,hits:used,assumed,ignoredTrailing=[]}=result,key=h.join('|')+'|'+p.kind+'|'+p.score;
      if(pending?.key===key&&pending.state===c)return;
      clearPending();pending={key,state:c,timer:setTimeout(()=>{
        pending=null;if(!enabled||!online||editing||picker||(calibrationReview&&!reviewApproved)||phase!=='resolve'||context()!==c||bound!==c||hits().join('|')!==h.join('|')||(removedBy==='empty_board'&&!removalEvidence()))return;
@@ -193,6 +195,7 @@
          if(!submit(c,p,used))throw Error('Turn changed');
          last={index:current().visits.length-1,hits:used,rest:c.scores[c.turn],match:c.id,player:c.turn};
          for(let i=0;i<used.length;i++)if(overrides[i]!==null&&before[i]!==used[i]&&!assumed.includes(i+1))log('correction',{correction:{dart:i+1,hit:used[i],throwId:tracker.lastId}});
+         if(ignoredTrailing.length)log('unused_darts_ignored',{slots:ignoredTrailing,kind:p.kind,used:used.length});
          log('visit_confirmed',{confirmation:{hits:used,total:p.score,credited:p.kind==='bust'?0:p.score,kind:p.kind,proposal:before,assumedMisses:assumed,missOnlyEvidence:onlyMiss,endReason:source},player:c.turn});
          if(current()?.status==='finished'){
             log('darts_removed',{reason:source});stop('match_finished');
