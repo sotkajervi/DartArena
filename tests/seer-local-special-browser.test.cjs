@@ -34,7 +34,13 @@ test('Same SEER panel in Cricket and both Half-It games, Owner-only, automatic s
    a.equal(await p.locator('#saTotal').isVisible(),false);
    a.equal(await p.locator('#saLiveDarts').isVisible(),true);
    a.equal(await p.locator('#specialSubmit').isVisible(),false);
-   if(game==='cricket'){a.equal(await p.locator('.special-cricket-vertical').isVisible(),true);a.equal(await p.locator('[data-mark="20"]').isDisabled(),true)}
+   if(game==='cricket'){
+     a.equal(await p.locator('.special-cricket-vertical.my-turn-p1').isVisible(),true);
+     a.equal(await p.locator('[data-mark="20"]').isDisabled(),true);
+     a.equal(await p.locator('video').count(),0);
+     const colors=await p.locator('.special-cricket-row').first().evaluate(row=>({mark:getComputedStyle(row.firstElementChild).color,active:getComputedStyle(row.firstElementChild).backgroundColor,inactive:getComputedStyle(row.lastElementChild).backgroundColor}));
+     a.equal(colors.mark,'rgb(0, 234, 244)');a.notEqual(colors.active,colors.inactive);
+   }
    await p.evaluate(base=>{
      let i=0;const send=obs=>window.mockScore('score',[{id:'throw-'+(++i)},{calibration_id:'c',has_calibration_error:false},...obs]);
      const darts=[];
@@ -45,6 +51,11 @@ test('Same SEER panel in Cricket and both Half-It games, Owner-only, automatic s
    await p.evaluate(()=>window.sendEmpty());
    await p.waitForFunction(x=>document.querySelector('#specialScore0').textContent===x,expected);
    a.equal(await p.locator('#specialDarts0').textContent(),'3');
+   if(game==='cricket'){
+     a.equal(await p.locator('.special-cricket-vertical.my-turn-p2').count(),1);
+     a.equal(await p.locator('.special-cricket-row').first().locator('.special-cricket-mark.closed').count(),1);
+     a.equal(await p.locator('.special-cricket-row').first().locator('.special-cricket-mark.closed').evaluate(e=>getComputedStyle(e).color)==='rgb(0, 234, 244)',false);
+   }
    await p.locator('#saDetails summary').click();await p.locator('#saManual').click();
    a.equal(await p.locator('#specialSubmit').isVisible(),true);
    if(game==='cricket'){await p.locator('[data-mark="20"]').click();await p.locator('#specialSubmit').click()}
