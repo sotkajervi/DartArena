@@ -1,5 +1,5 @@
 const {test}=require('node:test'),a=require('node:assert/strict'),fs=require('node:fs'),{chromium}=require('playwright');
-test('Same SEER panel across five local games, Owner-only, automatic scoring and manual fallback',async()=>{
+test('Same SEER panel across six local games, Owner-only, automatic scoring and manual fallback',async()=>{
  const browser=await chromium.launch({headless:true});
  try{
   async function open(game,allowed=true){
@@ -23,7 +23,7 @@ test('Same SEER panel across five local games, Owner-only, automatic scoring and
    await p.locator('#specialGame').waitFor();
    return {p,errors};
   }
-  for(const [game,allowed] of [['cricket',false],['jdc',false],['sixty_one',false],['chicago',true]]){
+  for(const [game,allowed] of [['cricket',false],['jdc',false],['sixty_one',false],['chicago',false]]){
    const {p,errors}=await open(game,allowed);await p.waitForTimeout(200);
    a.equal(await p.locator('#specialSeerMount').isVisible(),false);
    if(!allowed)a.equal(await p.locator('script[src*="seer-core.js"]').count(),0);
@@ -163,5 +163,64 @@ test('Same SEER panel across five local games, Owner-only, automatic scoring and
     }
     a.deepEqual(errors,[]);await p.close();
   }
+  // Chicago follows the same panel through 301 DIDO, Cricket and 501 SIDO.
+  {
+    const {p,errors}=await open('chicago');
+    await p.locator('#specialSeerMount #saDetails').waitFor();
+    await p.locator('#saRearm').waitFor({timeout:7000});await p.locator('#saRearm').click();
+    await p.waitForFunction(()=>!document.querySelector('#saTile0').disabled);
+    a.equal(await p.locator('body.local-chicago-x01-playing').count(),1);
+    a.equal(await p.locator('#specialGameName').textContent(),'301 DIDO');
+    a.match(await p.locator('#specialInfo').textContent(),/DOUBLE IN/);
+    a.equal(await p.locator('#specialX01').isVisible(),false);
+    a.equal(await p.locator('#saTotal').isVisible(),false);
+    await p.evaluate(()=>{
+      window.originalChicagoPanel=document.querySelector('#saDetails');
+      let i=0;
+      const send=obs=>window.mockScore('score',[{id:'chicago-'+(++i)},{calibration_id:'c',has_calibration_error:false},...obs]);
+      window.chicagoThrow=darts=>{
+        const obs=[];
+        darts.forEach(([base,mult],index)=>{
+          for(let Cam=0;Cam<4;Cam++)obs.push({Cam,darts:index+1,dx:100*(index+1)+Cam*10,dy:100*(index+1),score:base*mult,base_score:base,multiplier:mult});
+          send(obs.slice());
+        });
+      };
+      window.chicagoEmpty=()=>send([0,1,2,3].map(Cam=>({Cam,darts:1,dx:0,dy:0,score:0,base_score:0,multiplier:1})));
+    });
+    await p.evaluate(()=>{window.chicagoThrow([[20,3],[20,2],[20,3]]);window.chicagoEmpty();window.chicagoEmpty()});
+    await p.waitForFunction(()=>document.querySelector('#specialScore0').textContent==='201');
+    await p.locator('#saDetails summary').click();await p.locator('#saManual').click();
+    a.equal(await p.locator('#specialX01').isVisible(),true);
+    async function score(value,checkout=false){
+      await p.locator('#specialX01').fill(String(value));
+      await p.locator('#specialX01Submit').click();
+      if(checkout)await p.locator('[data-checkout="3"]').click();
+    }
+    await score(0);await score(100);await score(0);await score(101,true);
+    a.equal(await p.locator('#specialGameName').textContent(),'Cricket');
+    a.equal(await p.locator('.special-cricket-vertical.my-turn-p2').isVisible(),true);
+    a.equal(await p.locator('body.local-cricket-playing').count(),1);
+    a.equal(await p.locator('#specialDarts0').textContent(),'0');
+    a.equal(await p.locator('#specialAvg0').textContent(),'0.00');
+    for(const target of ['20','19','18','17','16','15','B']){
+      for(let i=0;i<3;i++)await p.locator('[data-mark="'+target+'"]').click();
+      await p.locator('#specialSubmit').click();
+      if(target!=='B'){await p.locator('#specialMiss').click();await p.locator('#specialSubmit').click()}
+    }
+    a.equal(await p.locator('#specialGameName').textContent(),'501 SIDO');
+    a.equal(await p.locator('body.local-cricket-playing').count(),0);
+    a.equal(await p.locator('body.local-chicago-x01-playing').count(),1);
+    a.equal(await p.locator('#specialScore0').textContent(),'501');
+    a.equal(await p.locator('#specialDarts0').textContent(),'0');
+    a.equal(await p.locator('#specialAvg0').textContent(),'0.00');
+    a.equal(await p.evaluate(()=>window.originalChicagoPanel===document.querySelector('#saDetails')),true);
+    await p.locator('#saResume').click();await p.locator('#saRearm').waitFor({timeout:7000});await p.locator('#saRearm').click();
+    await p.waitForFunction(()=>!document.querySelector('#saTile0').disabled);
+    await p.evaluate(()=>{window.chicagoThrow([[20,3],[20,3],[20,3]]);window.chicagoEmpty();window.chicagoEmpty()});
+    await p.waitForFunction(()=>document.querySelector('#specialScore0').textContent==='321');
+    a.equal(await p.locator('#specialDarts0').textContent(),'3');
+    a.deepEqual(errors,[]);await p.close();
+  }
+
  }finally{await browser.close()}
 });

@@ -1,10 +1,10 @@
 // Game adapter only. All camera tracking, removal, diagnostics and UI are shared in SEER Core.
 (function(root,factory){
- const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;
+ const api=factory(typeof module==='object'&&module.exports?require('./seer-live-501.js'):root.DartArenaSeerLive501);if(typeof module==='object'&&module.exports)module.exports=api;
  if(root)root.DartArenaSeerSpecial=api;
-})(typeof window==='object'?window:null,function(){
+})(typeof window==='object'?window:null,function(X01){
  'use strict';
- const supports=game=>['cricket','half_standard','half_dartcounter','sixty_one','jdc'].includes(game);
+ const supports=game=>['cricket','half_standard','half_dartcounter','sixty_one','jdc','chicago'].includes(game);
  function dart(hit){
    if(hit==='MISS')return {n:0,mult:0};
    const m=/^([SDT])([1-9]|1[0-9]|20|25)$/.exec(hit||'');
@@ -18,7 +18,21 @@
    if(kind==='cricket'){
      const darts=ds.map(d=>d.n===25?{target:'B',mult:d.mult}:d.n>=15&&d.n<=20?{target:String(d.n),mult:d.mult}:{target:'MISS',mult:0});
      next=E.submit(state,{darts});
-     if(hits.length<3&&next.status==='playing')throw Error('Tre piler kreves med mindre leget er avsluttet.');
+     if(hits.length<3&&next.status==='playing'&&next.stage===state.stage)throw Error('Tre piler kreves med mindre leget er avsluttet.');
+   }else if(kind==='x01'){
+     // Double-in is a game rule, not a different tracking algorithm.
+     // Only the opening double and subsequent darts contribute to X01.
+     let entered=state.stage!==1||state.entered[state.turn],doubleIn=false;
+     const effective=hits.map(h=>{
+       if(entered)return h;
+       if(h.startsWith('D')){entered=true;doubleIn=true;return h}
+       return 'MISS';
+     });
+     const proposal=X01?.proposal(state.scores[state.turn],[...effective,...Array(3-effective.length).fill(null)]);
+     if(!proposal)throw Error('Ingen gyldig X01-tur.');
+     used=proposal.darts;
+     next=E.submit(state,{score:proposal.score,bust:proposal.kind==='bust',doubleIn,
+       doubleConfirmed:proposal.kind==='checkout',darts:proposal.kind==='checkout'?used:undefined});
    }else if(kind==='sixty_one'){
      let remaining=state.target[state.turn],hit=false,terminal=false;
      for(let i=0;i<ds.length;i++){
@@ -42,7 +56,7 @@
      if(ds.length!==3)throw Error('Half-It krever tre piler.');
      next=E.submit(state,{darts:ds,exactChoice:state.exactChoice});
    }
-   return {next,score:next.visits.at(-1).points,darts:used};
+   return {next,score:kind==='x01'?next.visits.at(-1).score:next.visits.at(-1).points,darts:used};
  }
  function resolve(Core,E,state,hits,tracked,missOnly=false){
    return Core.resolveVisit(hits,tracked,missOnly,values=>{

@@ -1,6 +1,6 @@
 const {test}=require('node:test'),a=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const Core=require('../seer-core'),S=require('../seer-local-special');
-const sandbox={window:{}};vm.runInNewContext(fs.readFileSync('local-special-engine.js','utf8'),sandbox);
+const sandbox={window:{}};vm.runInNewContext(fs.readFileSync('local-h2h-engine.js','utf8'),sandbox);vm.runInNewContext(fs.readFileSync('local-special-engine.js','utf8'),sandbox);
 const E=sandbox.window.DartArenaLocalSpecial,init=game=>E.init({game,name1:'A',name2:'B',bestOf:1,starter:0});
 const round=(s,hits,tracked=[true,true,true])=>S.resolve(Core,E,s,hits,tracked);
 test('Cricket uses real dart order, ignores non-cricket segments and records bulls correctly',()=>{
@@ -27,10 +27,9 @@ test('Half-It DartCounter exact choice and color rules remain in existing engine
  s.round[0]=10;r=round(s,['S20','S18','S13']);a.equal(r.p.next.scores[0],51);
  a.equal(round(s,['T20',null,'S19']),null);
 });
-test('only the five authorized games are supported; no independent camera implementation',()=>{
- for(const g of ['cricket','half_standard','half_dartcounter','sixty_one','jdc'])a.equal(S.supports(g),true);
- a.equal(S.supports('chicago'),false);
- a.equal(round(init('chicago'),['S20','S20','S20']),null);
+test('all six authorized games are supported; no independent camera implementation',()=>{
+ for(const g of ['cricket','half_standard','half_dartcounter','sixty_one','jdc','chicago'])a.equal(S.supports(g),true);
+ a.equal(S.supports('unknown'),false);
  const js=fs.readFileSync('local-special.js','utf8'),html=fs.readFileSync('local-special.html','utf8');
  a.match(js,/Core\.mountVisitPanel\(/);a.match(js,/DartArenaSeerAccount\?\.load\(/);a.match(html,/id="specialSeerMount" hidden/);
  a.doesNotMatch(js,/new SeerTrackingV2|createSocket\(/);
@@ -96,5 +95,33 @@ test('Local JDC visits every Shanghai target and all doubles for both players, w
      a.equal(visits.length,19);a.equal(visits.reduce((n,v)=>n+v.codes.length,0),57);
    }
    const undone=E.undo(s);a.equal(undone.status,'playing');a.equal(E.round(undone),33);
+ }
+});
+
+test('Chicago uses existing X01 ordered scoring and DIDO opening rule, including bull and bust',()=>{
+ const s=init('chicago');
+ let r=round(s,['T20','S20','T20']);a.equal(r.p.next.scores[0],301);a.equal(r.p.next.entered[0],false);
+ r=round(s,['T20','D20','T20']);a.equal(r.p.next.scores[0],201);a.equal(r.p.next.entered[0],true);a.equal(r.p.score,100);
+ r=round(s,['S20','S20','D25']);a.equal(r.p.next.scores[0],251);
+ a.equal(round(s,['S20',null,'D20']),null);
+ s.scores[0]=61;s.entered[0]=true;
+ r=round(s,['T7','D20',null],[true,true,true]);a.equal(r.p.darts,2);a.equal(r.p.next.stage,2);a.equal(r.p.next.legs[0],1);a.equal(r.p.next.turn,1);a.deepEqual(Array.from(r.p.next.scores),[0,0]);
+ r=round(s,['T20',null,null],[true,false,false]);a.equal(r.p.next.visits[0].bust,true);a.equal(r.p.next.scores[0],61);a.equal(r.p.darts,1);
+ r=round(s,['T19','S4',null],[true,true,false]);a.equal(r.p.next.visits[0].bust,true);a.equal(r.p.next.scores[0],61);
+});
+test('Chicago uses existing Cricket adapter, retains early finish and switches to SIDO or ends 2–0',()=>{
+ for(const sweep of [true,false]){
+   let s=init('chicago');s.scores[0]=40;s.entered[0]=true;
+   s=round(s,['D20',null,null],[true,false,false]).p.next;a.equal(s.stage,2);
+   const winner=sweep?0:1;s.turn=winner;
+   for(const t of E.TARGETS)s.marks[winner][t]=3;s.marks[winner]['20']=2;
+   const r=round(s,['S20',null,null],[true,true,false]);a.equal(r.p.darts,1);
+   s=r.p.next;
+   if(sweep){a.equal(s.status,'finished');a.equal(s.winner,0);a.deepEqual(Array.from(s.legs),[2,0]);continue}
+   a.equal(s.stage,3);a.equal(s.turn,0);a.deepEqual(Array.from(s.scores),[501,501]);
+   s=round(s,['T20','T20','T20']).p.next;a.equal(s.scores[0],321);
+   s.turn=0;s.scores[0]=50;
+   s=round(s,['D25',null,null],[true,false,false]).p.next;a.equal(s.status,'finished');a.equal(s.winner,0);a.deepEqual(Array.from(s.legs),[2,1]);
+   const undo=E.undo(s);a.equal(undo.stage,3);a.equal(undo.scores[0],50);
  }
 });
