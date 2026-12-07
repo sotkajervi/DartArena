@@ -248,3 +248,34 @@ test('V2.9.1 single empty requires complete four-camera frame and three directly
  a.equal(Core.hasRemovalEvidence(t,true,['S20','T5','MISS'],tracked),false);
  a.equal(Core.hasRemovalEvidence({...t,emptyStreak:2},true,['S20',null,null],[true,false,false]),true);
 });
+
+test('V2.10 shadow replay of actual 180-point visit: noisy triplets, stable four-camera T20',()=>{
+ const d=S.createRemovalDiagnostic(),hits=['T20','T20',null];
+ const frames=[
+  [314,[[[773,550,20,3],[800,506,5,3],[810,524,20,3],[773,546,20,3]],[[424,547,20,1],[446,574,20,3],[378,525,1,3],[409,554,20,3]],[[464,369,20,3],[492,356,20,3]],[[788,348,20,3],[822,359,20,3],[818,355,20,3]]]],
+  [315,[[[800,506,5,3],[772,550,20,3],[810,525,20,3]],[[378,526,1,3],[444,573,20,3],[423,546,20,1],[407,552,20,3]],[[491,356,20,3],[464,370,20,3]],[[788,347,20,3],[822,358,20,3],[818,354,20,3]]]],
+  [320,[[[772,550,20,3]],[[410,554,20,3]],[[491,355,20,3]],[[820,359,20,3]]]],
+  [321,[[[772,550,20,3]],[[410,554,20,3]],[[492,356,20,3]],[[821,359,20,3]]]]
+ ];
+ const frame=([id,groups])=>({throwId:String(id),calibrationId:'c',calibrationError:false,observations:groups.flatMap((g,Cam)=>(g.length?g:[[0,0,0,1]]).map(([dx,dy,base_score,multiplier])=>({Cam,dx,dy,base_score,multiplier,score:base_score*multiplier})))});
+ for(const f of frames.slice(0,-1))a.equal(d.observe(frame(f),hits),null);
+ const result=d.observe(frame(frames[3]),hits);
+ a.equal(result.event,'recovery_v210_candidate');a.deepEqual(result.missing,[3]);a.deepEqual(result.possibleHits,['T20']);a.equal(result.safeToApply,false);a.deepEqual(S.mergeVerifiedRecovery(hits,result),hits);
+ a.equal(d.observe(frame(frames[3]),hits),null);
+ const reset=S.createRemovalDiagnostic();reset.observe(frame(frames[0]),hits);reset.observe(frame(frames[1]),hits);reset.observe(frame(frames[2]),hits);
+ a.equal(reset.observe({...frame(frames[3]),calibrationId:'changed'},hits),null);
+});
+test('V2.10 shadow requires spatially stable majority and historical physical evidence; two unknown hits remain unordered',()=>{
+ const frame=(id,groups,cal='c')=>({throwId:String(id),calibrationId:cal,calibrationError:false,observations:groups.flatMap((g,Cam)=>(g.length?g:[[0,0,0,1]]).map(([dx,dy,base_score,multiplier])=>({Cam,dx,dy,base_score,multiplier,score:base_score*multiplier})))});
+ const all=(g)=>[g,g,g,g];
+ const full=all([[100,100,20,1],[200,200,19,1],[300,300,18,1]]);
+ const pair=[[[200,200,19,1],[300,300,18,1]],[[300,300,18,1],[200,200,19,1]],[[200,200,19,1],[300,300,18,1]],[[200,200,7,1],[300,300,18,1]]];
+ const h=['S20',null,null],d=S.createRemovalDiagnostic();
+ a.equal(d.observe(frame(1,full),h),null);a.equal(d.observe(frame(2,pair),h),null);
+ const v=d.observe(frame(3,pair),h);
+ a.deepEqual(v.possibleHits,['S18','S19']);a.deepEqual(v.missing,[2,3]);a.equal(v.ordered,false);a.equal(v.safeToApply,false);
+ a.deepEqual(S.mergeVerifiedRecovery(h,v),h);
+ const emptyHistory=S.createRemovalDiagnostic();emptyHistory.observe(frame(1,pair),h);a.equal(emptyHistory.observe(frame(2,pair),h),null);
+ const twoDarts=S.createRemovalDiagnostic();twoDarts.observe(frame(1,all([[100,100,20,1],[200,200,19,1]])),h);twoDarts.observe(frame(2,pair),h);a.equal(twoDarts.observe(frame(3,pair),h),null);
+ const movement=S.createRemovalDiagnostic();movement.observe(frame(1,full),h);movement.observe(frame(2,pair),h);a.equal(movement.observe(frame(3,pair.map(g=>g.map(([x,y,n,m])=>[x+40,y,n,m]))),h),null);
+});
