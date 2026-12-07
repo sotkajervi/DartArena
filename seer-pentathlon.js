@@ -198,6 +198,7 @@
              if(candidate){const {event,...details}=candidate;record(event,details);if(event==='recovery_candidate'&&details.safeToApply){verifiedRecovery=details;record('recovery_applied',details);recoveryHint=tr('Gjenregistrert pil ','Recovered dart ')+details.dart+' = '+details.hit}}
            }else recovery.reset();
          }
+         if(verifiedRecovery){const v=proposal()[verifiedRecovery.dart-1];if(v&&v!==verifiedRecovery.hit){record('recovery_conflict',{dart:verifiedRecovery.dart,hit:verifiedRecovery.hit,direct:v});verifiedRecovery=null;recoveryHint=''}}
          record('score',{score,proposal:proposal(),phase});sync();
        });
        timer=setInterval(sync,Core.timing.pollMs);s.connect();sync();
