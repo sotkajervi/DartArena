@@ -20,26 +20,32 @@ test('SEER Pentathlon ordinary owner 1vs1, automatic removal, same picker and ma
    return {p,errors};
   }
   for(const optIn of [false,true]){const {p,errors}=await open(false,optIn);await p.waitForTimeout(150);a.equal(await p.locator('#pentaSeerMount').isVisible(),false);a.equal(await p.locator('script[src*="seer-pentathlon.js"]').count(),0);a.deepEqual(errors,[]);await p.close()}
-  const {p,errors}=await open(true,false);await p.locator('#psConnect').waitFor();
-  await p.waitForFunction(()=>typeof window.mockScore==='function'&&document.querySelector('#psDisconnect')&&!document.querySelector('#psDisconnect').disabled);
+  const {p,errors}=await open(true,false);await p.locator('#pentaSeerMount #saDetails').waitFor();
+  a.equal(await p.locator('#pentaX01Controls #pentaSeerMount').count(),1);
+  a.equal(await p.locator('#saDetails').getAttribute('open'),null);
+  await p.waitForFunction(()=>typeof window.mockScore==='function'&&document.querySelector('#saManual')&&!document.querySelector('#saManual').hidden);
   await p.evaluate(()=>{
     const send=(id,darts)=>window.mockScore('score',[{id},{calibration_id:'c',has_calibration_error:false},...darts]);
     const empty=[0,1,2,3].map(Cam=>({Cam,darts:1,dx:0,dy:0,score:0,base_score:0,multiplier:1}));
-    send('e1',empty);send('e2',empty);window.sendEmpty=()=>{send('e3',empty);send('e4',empty)};
+    window.sendEmpty=()=>{send('e3',empty);send('e4',empty)};
     window.sendDarts=()=>{const all=[];for(let n=1;n<=3;n++){for(let Cam=0;Cam<4;Cam++)all.push({Cam,darts:n,dx:100*n+Cam*10,dy:100*n,score:60,base_score:20,multiplier:3});send('d'+n,all.slice())}};
   });
-  await p.waitForFunction(()=>!document.querySelector('#psDart0').disabled);
+  // Hardware may emit no empty frame on connection; use the same X01 Start button.
+  await p.locator('#saRearm').waitFor({timeout:6000});a.equal(await p.locator('#saRearm').textContent(),'Start!');
+  await p.locator('#saRearm').click();
+  await p.waitForFunction(()=>!document.querySelector('#saTile0').disabled);
+  a.equal(await p.locator('#pentaX01Form').isVisible(),false);
   await p.evaluate(()=>window.sendDarts());
-  await p.waitForFunction(()=>!document.querySelector('#psConfirm').disabled);
+  await p.waitForFunction(()=>!document.querySelector('#saEnd').disabled);
   a.equal(await p.locator('#pentaH2HScore0').textContent(),'501');
-  await p.locator('#psDart2').click();await p.locator('#saPicker [data-hit="S20"]').click();
-  a.equal(await p.locator('#psHit2').textContent(),'S20');
+  await p.locator('#saTile2').click();await p.locator('#saPicker [data-hit="S20"]').click();
+  a.equal(await p.locator('#saTileHit2').textContent(),'S20');
   a.equal(await p.locator('#pentaH2HScore0').textContent(),'501');
   await p.evaluate(()=>window.sendEmpty());
   await p.waitForFunction(()=>document.querySelector('#pentaH2HScore0').textContent==='361');
   a.equal(await p.locator('#pentaH2HScore1').textContent(),'501');
-  a.equal(await p.locator('#psConfirm').isDisabled(),true);
-  await p.locator('#psDisconnect').click();
+  a.equal(await p.locator('#pentaH2HScore0').textContent(),'361');
+  await p.locator('#saDetails summary').click();await p.locator('#saManual').click();
   await p.locator('#pentaVisit').fill('100');await p.locator('#pentaSubmitVisit').click();
   await p.waitForFunction(()=>document.querySelector('#pentaH2HScore1').textContent==='401');
   a.deepEqual(errors,[]);await p.close();
