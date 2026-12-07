@@ -146,16 +146,20 @@ test('Same SEER panel across five local games, Owner-only, automatic scoring and
       a.equal(await p.locator('#specialScore1').textContent(),'60');
       a.equal(await p.locator('#specialHalfTargetValue').textContent(),'66');
     }else{
-      // Follow the existing engine's actual round counter, not an assumed number of visits.
-      // The current engine advances Shanghai's round counter by three per visit.
-      // Its legacy Shanghai progression is out of scope for this integration.
-      for(const expectedTarget of ['10','13','13']){
+      // The first player's SEER visit at Shanghai 10 is already registered.
+      // Complete all remaining targets and confirm the UI follows the engine.
+      const targets=['10',...Array.from({length:5},(_,i)=>[String(11+i),String(11+i)]).flat(),
+        ...Array.from({length:7},(_,i)=>{const target=[0,1,2].map(j=>3*i+j===20?'BULL':'D'+(3*i+j+1)).join(' · ');return [target,target]}).flat(),
+        ...Array.from({length:6},(_,i)=>[String(15+i),String(15+i)]).flat()];
+      for(const expectedTarget of targets){
         a.equal(await p.locator('#specialHalfTargetValue').textContent(),expectedTarget);
+        if(expectedTarget.includes(' · '))a.equal(await p.locator('#specialHalfTargetLabel').textContent(),'DOBLER');
         for(let dart=0;dart<3;dart++)await p.locator('[data-jdc="M"]').click();
         await p.locator('#specialSubmit').click();
       }
-      a.equal(await p.locator('#specialHalfTargetValue').textContent(),'D1 · D2 · D3');
-      a.equal(await p.locator('#specialHalfTargetLabel').textContent(),'DOBLER');
+      const final=await p.evaluate(()=>JSON.parse(localStorage.getItem('dartarena-local-special-v1:jdc')));
+      a.equal(final.status,'finished');a.deepEqual(final.round,[34,34]);
+      a.equal(final.visits.length,38);a.deepEqual(final.scores,[160,0]);
     }
     a.deepEqual(errors,[]);await p.close();
   }
