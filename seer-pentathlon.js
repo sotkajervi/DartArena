@@ -153,7 +153,7 @@
      if(socket||connecting)record(reason);
      authEpoch++;const previous=socket;socket=null;connecting=false;connected=false;Core.closeSocket(previous);
      if(timer!==null){clearInterval(timer);timer=null}
-     guard('');visit=null;firstStartPending=false;sync();
+     guard('');visit=null;firstStartPending=false;layout?.(false);sync();
    }
    async function connect(){
      if(!owner||socket||connecting||!account?.board)return;
@@ -183,8 +183,12 @@
          if(phase==='resolve'&&!empty){clearPending();phase='capture';visit.closed=false}
          // A verified empty board can arm a new human turn, but never capture
          // throws while a review/modal/manual entry or an AI turn is active.
-         if(phase==='guard'&&!context()&&!visit.awaitEmpty){visit.confirm();visit.receive(score);visit.remove();visit.closed=false;visit.emptyStreak=0;visit.lastEmpty=false;visit.startupEmptyAt=null}
-         else visit.receive(score);
+         if(phase==='guard'&&!context()){
+           // Never create a track during a Ghost/Rival turn or blocked context.
+           // Preserve verified empty evidence across the handoff to the human turn.
+           visit.confirm();visit.receive(score);visit.closed=false;
+           if(!empty){visit.remove();visit.emptyStreak=0;visit.lastEmpty=false;visit.startupEmptyAt=null}
+         }else visit.receive(score);
          lastCompleteEmpty=empty;
          if(phase==='capture'){
            const e=Core.missEvidence(score);if(e.other)sawOther=true;if(e.cameras>=2)sawMiss=true;
