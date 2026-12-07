@@ -31,9 +31,9 @@ function store(gameToDelete){
   }catch(e){fail('Kunne ikke lagre kampen lokalt.')}
 }
 function resetPending(){pending=[];selectedMult=1;editingIndex=null;dom.checkout.hidden=true}
-function cricketMobile(){return state?.game==='cricket'&&!!w.matchMedia?.('(max-width: 700px)')?.matches}
+function cricketMobile(){return !!state&&mode()==='cricket'&&!!w.matchMedia?.('(max-width: 700px)')?.matches}
 function mobileSpecialStats(){
- return (state?.game==='cricket'||(state?.game==='half_standard'&&state?.status==='playing'))&&
+ return ((state&&mode()==='cricket')||(state?.game==='half_standard'&&state?.status==='playing'))&&
   !!w.matchMedia?.('(max-width: 700px)')?.matches;
 }
 // The mobile Standard Half-It scoring screen prioritizes the scorepad.
@@ -92,10 +92,10 @@ function setupVisibility(){
 }
 function renderScores(){
  for(let p=0;p<2;p++){
-   const visits=state.visits.filter(v=>v.player===p),legVisits=visits.filter(v=>v.leg===state.leg);
+   const visits=state.visits.filter(v=>v.player===p&&(state.game!=='chicago'||v.stage===state.stage)),legVisits=visits.filter(v=>v.leg===state.leg);
    $('specialName'+p).textContent=state.players[p];
    $('specialPlayer'+p).classList.toggle('active',state.status==='playing'&&state.turn===p);
-   $('specialPlayer'+p).style.order=state.game==='cricket'?p:p===state.firstStarter?0:1;
+   $('specialPlayer'+p).style.order=mode()==='cricket'?p:p===(state.game==='chicago'&&state.stage===2?1-state.firstStarter:state.firstStarter)?0:1;
    const game=state.game;
    const value=game==='sixty_one'?state.target[p]:state.scores[p];
    $('specialScore'+p).textContent=formatScore(value);
@@ -123,7 +123,7 @@ function renderScores(){
 }
 function stats(){
  const cards=[];
- const overall=state.visits;
+ const overall=state.game==='chicago'?state.visits.filter(v=>v.stage===state.stage):state.visits;
  function card(title,values){
    return '<div class="special-stats-cell"><span>'+esc(title)+'</span><strong>'+
      esc(String(values[0]))+'</strong><strong>'+esc(String(values[1]))+'</strong></div>';
@@ -240,12 +240,12 @@ function sixtyPad(){
   '<button type="button" class="outline" data-pause="1">'+(state.paused?'FORTSETT':'PAUSE')+' <span class="da-key">P</span></button></div>';
 }
 function chicagoPad(){
- const is301=state.stage===1,remaining=state.scores[state.turn];
- return '<div class="special-target"><small>CHICAGO • GAME '+state.stage+'/3</small><strong>'+ (state.stage===1?'301 DOUBLE IN / DOUBLE OUT':'501 SINGLE IN / DOUBLE OUT')+'</strong></div>'+
-  '<div class="special-x01-input"><input id="specialX01" type="text" inputmode="numeric" maxlength="3" pattern="[0-9]{1,3}" autocomplete="off" placeholder="0–180">'+
-  '<button class="primary" id="specialX01Submit" type="button">Registrer / Enter</button></div>'+
-  (is301&&!state.entered[state.turn]?'<label class="special-double-in"><input id="specialDoubleIn" type="checkbox"> Første tellende pil traff dobbel (DOUBLE IN)</label>':'')+
-  '<p class="muted compact">'+remaining+' igjen • Gyldig dobbel-ut med 1–3 piler bekreftes ved checkout.</p>';
+ const is301=state.stage===1;
+ return '<div class="local-score-form special-chicago-input"><label for="specialX01">Score for tre piler</label>'+
+  '<div class="local-entry-controls"><input id="specialX01" type="text" inputmode="numeric" maxlength="3" pattern="[0-9]{1,3}" autocomplete="off" placeholder="0–180" aria-label="Score for tre piler">'+
+  '<button class="primary" id="specialX01Submit" type="button">Registrer / Enter</button><button class="outline" id="specialX01Bust" type="button">BUST</button></div></div>'+
+  "<div id=\"specialMobileKeypad\" class=\"local-mobile-keypad\" role=\"group\" aria-label=\"Talltastatur for score\">\n        <button type=\"button\" data-keypad-digit=\"1\">1</button>\n        <button type=\"button\" data-keypad-digit=\"2\">2</button>\n        <button type=\"button\" data-keypad-digit=\"3\">3</button>\n        <button type=\"button\" data-keypad-digit=\"4\">4</button>\n        <button type=\"button\" data-keypad-digit=\"5\">5</button>\n        <button type=\"button\" data-keypad-digit=\"6\">6</button>\n        <button type=\"button\" data-keypad-digit=\"7\">7</button>\n        <button type=\"button\" data-keypad-digit=\"8\">8</button>\n        <button type=\"button\" data-keypad-digit=\"9\">9</button>\n        <button type=\"button\" data-keypad-action=\"delete\" aria-label=\"Slett siste siffer\">⌫</button>\n        <button type=\"button\" data-keypad-digit=\"0\">0</button>\n        <button type=\"button\" data-keypad-action=\"enter\" class=\"local-keypad-enter\" aria-label=\"Registrer scoren\">Enter</button>\n      </div>"+
+  (is301&&!state.entered[state.turn]?'<label class="special-double-in"><input id="specialDoubleIn" type="checkbox"> Første tellende pil traff dobbel (DOUBLE IN)</label>':'');
 }
 function syncSeerLayout(){
  const locked=seerLocked&&!!state&&state.status==='playing'&&!!w.DartArenaSeerSpecial?.supports(state.game);
@@ -404,7 +404,10 @@ function renderHistory(){
 }
 function render(){
  dom.setup.hidden=!!state;dom.game.hidden=!state;
- document.body.classList.toggle('local-cricket-playing',state?.game==='cricket');
+ const cricketStage=!!state&&mode()==='cricket';
+ document.body.classList.toggle('local-cricket-playing',cricketStage);
+ document.body.classList.toggle('local-chicago-x01-playing',state?.game==='chicago'&&mode()==='x01');
+ if(!cricketStage&&document.body.classList.contains('special-cricket-stats-open'))closeCricketStats();
  document.body.classList.toggle('local-half-standard-playing',state?.game==='half_standard'&&state?.status==='playing');
  syncHalfHistoryPlacement();
  document.body.classList.toggle('local-half-dartcounter-playing',state?.game==='half_dartcounter'&&state?.status==='playing');
@@ -412,14 +415,14 @@ function render(){
  document.body.classList.toggle('local-jdc-playing',state?.game==='jdc'&&state?.status==='playing');
  document.body.classList.toggle('local-special-finished',state?.status==='finished');
  if(!state){renderSpecialTarget();seerPanel?.sync();window.DartArenaLocalResults?.syncSpecial(null,newGame);return;}
- if(state.game==='cricket'&&!cricketDisclosureInitialized){
+ if(cricketStage&&!cricketDisclosureInitialized){
    $('specialCorrections').open=!cricketMobile();
    cricketDisclosureInitialized=true;
  }
  $('localSpecialHeading').textContent=config[state.game]||'Lokale spill';
  $('specialGameName').textContent=E.stageName(state);
  $('specialStage').textContent=state.game==='chicago'?'Game '+state.stage+'/3':'Leg '+state.leg;
- $('specialFormat').textContent=state.game==='jdc'?'33 mål':state.game==='sixty_one'?state.minutes+' min/leg':'Best av '+state.bestOf;
+ $('specialFormat').textContent=state.game==='chicago'?'Best av 3 spill':state.game==='jdc'?'33 mål':state.game==='sixty_one'?state.minutes+' min/leg':'Best av '+state.bestOf;
  renderScores();stats();renderPad();renderCorrections();renderHistory();
  $('specialUndo').disabled=!state.undo?.length;
  $('specialBetween').hidden=state.status!=='between';
@@ -435,7 +438,7 @@ function render(){
  if(mode()==='sixty_one'){
    dom.submit.hidden=true;dom.miss.hidden=true;dom.remove.hidden=true;dom.selected.parentElement.hidden=true;
  }
- const x=$('specialX01');if(x&&state.status==='playing'&&!newGamePending)x.focus({preventScroll:true});
+ const x=$('specialX01');if(x&&state.status==='playing'&&!newGamePending&&!seerLocked)x.focus({preventScroll:true});
  if(state.status==='finished'&&document.body.classList.contains('special-cricket-stats-open'))closeCricketStats();
  window.DartArenaLocalResults?.syncSpecial(state,newGame);
  seerPanel?.sync();
@@ -536,6 +539,13 @@ dom.controls.addEventListener('click',event=>{
   else if(button.dataset.hit)submit61(button.dataset.hit==='yes');
  else if(button.dataset.pause)commit(()=>E.pause(state),state.paused?'Fortsett':'Pause');
  else if(button.id==='specialX01Submit')x01score();
+ else if(button.id==='specialX01Bust')commit(()=>E.submit(state,{score:0,bust:true}),'BUST');
+ else if(button.dataset.keypadDigit!==undefined||button.dataset.keypadAction){
+   const input=$('specialX01');if(!input)return;
+   if(button.dataset.keypadAction==='enter')x01score();
+   else if(button.dataset.keypadAction==='delete')input.value=input.value.slice(0,-1);
+   else if(input.value.length<3)input.value+=button.dataset.keypadDigit;
+ }
 });
 dom.choice.addEventListener('click',e=>{if(e.target.dataset.checkout)finalizeCheckout(Number(e.target.dataset.checkout))});
 $('specialCheckoutCancel').addEventListener('click',()=>{dom.checkout.hidden=true;$('specialX01')?.focus()});
@@ -622,7 +632,7 @@ async function initSeerSpecial(){
  try{
    const account=await w.DartArenaSeerAccount?.load();
    if(!account?.board)return;
-   for(const src of ['seer-core.js?v=20261207-localshared1','seer-local-special.js?v=20261207-stage2']){
+   for(const src of ['seer-core.js?v=20261207-localshared1','seer-live-501.js?v=20261207-localshared1','seer-local-special.js?v=20261207-chicago1']){
      await new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='./'+src;script.onload=resolve;script.onerror=reject;document.body.append(script)});
    }
    const fresh=await w.DartArenaSeerAccount.load();
@@ -631,12 +641,12 @@ async function initSeerSpecial(){
    const supported=()=>!!state&&A.supports(state.game);
    const context=()=>{
      if(!supported()||state.status!=='playing'||state.paused||coinBusy||pending.length||editingIndex!==null||!dom.checkout.hidden)return null;
-     return {state,player:state.turn,stage:state.game,name:state.players[state.turn]};
+     return {state,player:state.turn,stage:state.game==='chicago'?'chicago-'+state.stage:state.game,name:state.players[state.turn]};
    };
    seerPanel=Core.mountVisitPanel({element:mount,db:fresh.db,account:fresh,context,
      resolveResult:(c,hits,tracked,missOnly)=>A.resolve(Core,E,c.state,hits,tracked,missOnly),
      logFormat:'dartarena-seer-local-special-v1',logPrefix:'dartarena-seer-local-special',
-     showTotal:()=>false,
+     showTotal:c=>!!c&&c.state.game==='chicago'&&E.stageMode(c.state)==='x01'&&(c.state.stage===3||c.state.entered[c.player]),
      layout(enabled){
        mount.hidden=!supported();
        seerLocked=!!enabled&&supported()&&state.status==='playing';
