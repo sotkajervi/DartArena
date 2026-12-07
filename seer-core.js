@@ -219,6 +219,82 @@
    }
    return {reset,observe};
  }
+
+ // V2.11 shadow: stable residual tips, and new uncertain tracks coinciding
+ // with loss of established hits. Never mutates a tracker or changes scoring.
+ function createHitEvidenceDiagnostic(){
+   let history=[],previous=null,calibration=null,reported=new Set();
+   function reset(){history=[];previous=null;calibration=null;reported.clear()}
+   const distance=(a,b)=>Math.hypot(a.dx-b.dx,a.dy-b.dy);
+   function assign(g,known,used=[]){
+     if(!known.length)return true;
+     return g.some(o=>o.hit===known[0]&&used.every(q=>distance(o,q)>10)&&assign(g,known.slice(1),[...used,o]));
+   }
+   function observe(score,hits,tracked){
+     if(!score?.throwId||!score.calibrationId||score.calibrationError||!Array.isArray(score.observations)||hits?.length!==3||tracked?.length!==3){reset();return []}
+     if(calibration!==score.calibrationId){reset();calibration=score.calibrationId}
+     if(history.some(f=>f.id===score.throwId))return [];
+     const groups=new Map();
+     for(const o of score.observations){
+       if(!Number.isInteger(o.Cam)||o.Cam<0||o.Cam>3||!Number.isFinite(o.dx)||!Number.isFinite(o.dy)){reset();return []}
+       if(!groups.has(o.Cam))groups.set(o.Cam,[]);
+       if(!o.dx&&!o.dy){if(o.score!==0){reset();return []}continue}
+       const hit=o.score===50&&o.base_score===50?'D25':({1:'S',2:'D',3:'T'}[o.multiplier]||'')+o.base_score;
+       if(groups.get(o.Cam).length>=12){reset();return []}
+       groups.get(o.Cam).push({...o,hit:points(hit)>0&&points(hit)===o.score?hit:null});
+     }
+     if(groups.size!==4){reset();return []}
+     const known=hits.filter(h=>h!==null),key=hits.join('|'),result=[];
+     const counts=[0,1,2,3].map(cam=>{
+       const g=groups.get(cam);
+       if(!known.length||known.some(h=>!(points(h)>0)))return 0;
+       if(assign(g,known))return known.length;
+       return known.some(h=>g.some(o=>o.hit===h))?1:0;
+     });
+     if(previous?.key===key&&known.length&&known.length<3&&previous.counts.filter(n=>n>0).length>=3){
+       const lost=previous.counts.reduce((n,v,i)=>n+Math.max(0,v-counts[i]),0);
+       const newSlots=tracked.flatMap((v,i)=>v&&!previous.tracked[i]&&hits[i]===null?[i+1]:[]);
+       const tag='dropout|'+key+'|'+newSlots.join(',');
+       if(lost>=2&&newSlots.length&&!reported.has(tag)){
+         reported.add(tag);result.push({event:'hit_v211_dropout',safeToApply:false,slots:newSlots,known:hits.slice(),lostViews:lost,priorCounts:previous.counts.slice(),currentCounts:counts.slice(),evidenceFrames:[previous.id,score.throwId],throwId:score.throwId});
+       }
+     }
+     const support=new Map(),votes=new Map();
+     // Only study a different hit when both existing hits have physical,
+     // separated witnesses in the same camera frame. A clustered identical
+     // third hit needs separate evidence and is deliberately excluded.
+     if(known.length===2&&known.every(h=>points(h)>0)){
+       for(const [cam,g] of groups){
+         const residual=g.filter(o=>o.hit&&!known.includes(o.hit)&&g.filter(q=>known.includes(q.hit)).every(q=>distance(o,q)>10));
+         const full=residual.filter(o=>assign(g,known,[o]));
+         support.set(cam,full);
+         for(const o of residual){
+           if(residual.filter(q=>q.hit===o.hit).length!==1)continue;
+           if(!full.includes(o)&&!history.some(f=>f.key===key&&f.support.get(cam)?.some(q=>q.hit===o.hit&&distance(q,o)<=12)))continue;
+           if(!votes.has(o.hit))votes.set(o.hit,new Map());
+           votes.get(o.hit).set(cam,o);
+         }
+       }
+     }
+     const frame={id:score.throwId,key,tracked:tracked.slice(),counts,support,votes};
+     const candidates=[...votes].filter(([,v])=>v.size>=3);
+     if(candidates.length===1&&previous?.key===key){
+       const [hit,v]=candidates[0],old=previous.votes.get(hit);
+       const stable=[...v].filter(([cam,o])=>old?.has(cam)&&distance(o,old.get(cam))<=12);
+       const evidenceFrames=new Set(),evidenceCameras=new Set();
+       for(const f of [...history,frame])if(f.key===key)for(const [cam,o] of stable){
+         if(f.support.get(cam)?.some(q=>q.hit===hit&&distance(q,o)<=12)){evidenceFrames.add(f.id);evidenceCameras.add(cam)}
+       }
+       const dart=hits.indexOf(null)+1,tag='residual|'+key+'|'+hit;
+       if(stable.length>=3&&evidenceFrames.size>=2&&evidenceCameras.size>=2&&!reported.has(tag)){
+         reported.add(tag);result.push({event:'hit_v211_candidate',safeToApply:false,mode:'stable_residual',dart,hit,known:hits.slice(),stableCameras:stable.map(([cam])=>cam),evidenceCameras:[...evidenceCameras],evidenceFrames:[...evidenceFrames],throwId:score.throwId});
+       }
+     }
+     history.push(frame);if(history.length>32)history.shift();previous=frame;
+     return result;
+   }
+   return {reset,observe};
+ }
  function mergeVerifiedRecovery(hits,candidate){
    if(!candidate?.safeToApply||!Array.isArray(candidate.known)||candidate.known.length!==3)return hits.slice();
    const i=candidate.dart-1;
@@ -311,5 +387,5 @@
 
    return $;
  }
- return Object.freeze({timing,points,missEvidence,createTracker,select,earlyResolvedVisit,resolveVisit,cleanScore,aliaser,hasBoardDart,completeEmptySnapshot,hasEmptyEvidence,hasRemovalEvidence,createSingleDartRecovery,createRemovalDiagnostic,mergeVerifiedRecovery,tryStartupRearm,createStartupWatch,createRemovalWatch,loadDependencies,createSocket,closeSocket,join,buildCompactPanel});
+ return Object.freeze({timing,points,missEvidence,createTracker,select,earlyResolvedVisit,resolveVisit,cleanScore,aliaser,hasBoardDart,completeEmptySnapshot,hasEmptyEvidence,hasRemovalEvidence,createSingleDartRecovery,createRemovalDiagnostic,createHitEvidenceDiagnostic,mergeVerifiedRecovery,tryStartupRearm,createStartupWatch,createRemovalWatch,loadDependencies,createSocket,closeSocket,join,buildCompactPanel});
 });
