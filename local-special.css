@@ -363,3 +363,11 @@
  }
  .local-special-page .special-half-controls .special-choice{min-height:45px;font-size:15px}
 }
+
+/* Integration only: same SEER panel; keep the Cricket scoreboard and Half-It exact target selector. */
+.special-seer-active .special-entry .special-darts,
+.special-seer-active .special-entry .special-actions,
+.special-seer-active .special-cricket-hint,
+.special-seer-active .special-half-classic-hint,
+.special-seer-active .special-half-controls .special-numbers,
+.special-seer-active .special-half-controls .special-choice-row:not(:has([data-exact])){display:none!important}
