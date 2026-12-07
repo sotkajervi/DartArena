@@ -223,6 +223,7 @@
    function clearEmpty(){removalWatch.cancel()}
    function tracked(){return [1,2,3].map(n=>!!tracker?.darts.has(n))}
    function hasBoardDart(){return Core.hasBoardDart(tracker)}
+   const removalEvidence=()=>Core.hasRemovalEvidence(tracker,lastCompleteEmpty,calibrationBoundary?[]:raw(),tracked());
    const missOnly=()=>sawMiss&&!sawOther;
    function canZero(){return !calibrationReview&&enabled&&online&&phase==='capture'&&!!context()&&context()===bound&&!editing&&!sawOther&&!hits().some(h=>points(h)>0)}
    function finishRemoval(source){
@@ -233,7 +234,7 @@
      sync();
    }
    const removalWatch=Core.createRemovalWatch({
-     eligible:()=>enabled&&online&&phase==='capture'&&!editing&&boardOccupied&&Core.hasEmptyEvidence(tracker)&&context()===bound,
+     eligible:()=>enabled&&online&&phase==='capture'&&!editing&&boardOccupied&&removalEvidence()&&context()===bound,
      identity:()=>bound,finish:()=>finishRemoval('empty_board')
    });
    function watchRemoval(){removalWatch.sync()}
@@ -277,8 +278,8 @@
      const {p,hits:used,assumed}=result,key=h.join('|')+'|'+p.kind+'|'+p.score;
      if(pending?.key===key&&pending.state===c)return;
      clearPending();pending={key,state:c,timer:setTimeout(()=>{
-       pending=null;if(!enabled||!online||editing||picker||(calibrationReview&&!reviewApproved)||phase!=='resolve'||context()!==c||bound!==c||hits().join('|')!==h.join('|')||(removedBy==='empty_board'&&!Core.hasEmptyEvidence(tracker)))return;
-       const before=raw(),source=removedBy,onlyMiss=missOnly();
+       pending=null;if(!enabled||!online||editing||picker||(calibrationReview&&!reviewApproved)||phase!=='resolve'||context()!==c||bound!==c||hits().join('|')!==h.join('|')||(removedBy==='empty_board'&&!removalEvidence()))return;
+       const before=raw(),source=removedBy,onlyMiss=missOnly(),singleVerified=source==='empty_board'&&removalEvidence()&&!Core.hasEmptyEvidence(tracker);
        committing=true;waitRemoval('');
        try{
          if(!submit(c,p,used))throw Error('Turn changed');
@@ -299,6 +300,11 @@
                tracker.rearmAfter=0;tracker.manualAfter=0;
                log('manual_end_auto_rearm',{reason:'confirmed_complete_empty'});
              }
+           }else if(singleVerified){
+             log('darts_removed',{reason:'verified_single_empty'});guard('',true);
+             tracker.awaitEmpty=false;tracker.emptyStreak=0;tracker.lastEmpty=false;
+             tracker.rearmAfter=0;tracker.manualAfter=0;
+             log('single_empty_auto_rearm');
            }else release();
        }catch{stop('commit_error');notice=tr('Automatisk registrering stoppet. Bruk manuell scoring.','Automatic scoring stopped. Use manual scoring.')}
        finally{committing=false;sync()}
@@ -436,7 +442,7 @@
          }
          // Before committing an automatically ended round, reopen the tracker
          // so a fresh nonempty frame can cancel a false removal boundary.
-         if(phase==='resolve'&&removedBy==='empty_board'&&freshFrame&&score.observations.some(o=>o.dx||o.dy)){
+         if(phase==='resolve'&&removedBy==='empty_board'&&freshFrame&&!Core.completeEmptySnapshot(score)){
            clearPending();clearEmpty();phase='capture';removedBy=null;tracker.closed=calibrationBoundary;reviewApproved=false;
            log('removal_cancelled',{reason:'nonempty_before_commit'});
          }
@@ -494,7 +500,7 @@
    $('saEdit').onclick=()=>{if(!editableLast(current())||picker||phase==='resolve'||phase==='capture'&&(hits().some(Boolean)||boardOccupied))return;$('saDetails').open=true;editing=true;editState=current();editDraft=last.hits.slice();clearPending();clearEmpty();sync()};
    $('saCancelEdit').onclick=()=>{cancelEdit();sync()};
    $('saSaveEdit').onclick=()=>{if(!validEdit()||picker)return;const s=editState,target=last,h=editDraft.slice(),p=proposal(target.rest,[...h,...Array(3-h.length).fill(null)]);if(!p)return;try{if(correct(s,target.index,p,h)){log('visit_corrected',{index:target.index,confirmation:{hits:h,total:p.score}});target.hits=h;cancelEdit();sync()}}catch(e){notice=e.message;sync()}};
-   function exportLog(){if(!account||!records.length)return;const blob=new Blob([JSON.stringify({format:'dartarena-seer-v1',algorithm:'tracking-v2.9-verified-recovery',gameFormat:current()?.format,events:records},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='dartarena-seer-'+(current()?.format||501)+'-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+   function exportLog(){if(!account||!records.length)return;const blob=new Blob([JSON.stringify({format:'dartarena-seer-v1',algorithm:'tracking-v2.9.1-single-empty',gameFormat:current()?.format,events:records},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='dartarena-seer-'+(current()?.format||501)+'-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
    $('saLog').onclick=exportLog;
    // Collapsing only changes presentation, never socket state or scoring.
    panel.addEventListener('keydown',e=>e.stopPropagation());
