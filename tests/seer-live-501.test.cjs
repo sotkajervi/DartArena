@@ -159,32 +159,53 @@ test('301 Double In: verify the existing engine and keep unsupported SEER match 
 });
 
 
-test('V2.8 shadow recovery: either identical S20 dart can remain; never infer from singleton alone',()=>{
- const frame=(id,pattern,calibrationId='c')=>({throwId:id,calibrationId,calibrationError:false,observations:[0,1,2,3].flatMap(Cam=>pattern(Cam).map(([n,score])=>({Cam,darts:n,dx:n?100*n+Cam*10:0,dy:n?200*n:0,score,base_score:score,multiplier:1})))});
- const anchors=[new Map([0,1,2,3].map(c=>[c,{dx:100+c*10,dy:200}])),new Map([0,1,2,3].map(c=>[c,{dx:200+c*10,dy:400}])),undefined];
+
+test('V2.8 shadow recovery: either duplicate dart can remain, unanimous singleton requires historical multiplicity',()=>{
+ const frame=(id,pattern,calibrationId='c')=>({throwId:id,calibrationId,calibrationError:false,observations:[0,1,2,3].flatMap(Cam=>(pattern(Cam).length?pattern(Cam):[[0,0]]).map(([n,score])=>({Cam,darts:n,dx:n?100*n+Cam*10:0,dy:n?200*n:0,score,base_score:score,multiplier:1})))});
  const hits=['S5','S20',null],full=frame('full',()=>[[1,5],[2,20],[3,20]]);
  for(const retained of [2,3]){
-   const r=S.createSingleDartRecovery();
-   const lone=id=>frame(id,()=>[[retained,20]]);
-   a.equal(r.observe(lone('a'),hits,anchors),null);
-   a.equal(r.observe(full,hits,anchors).event,'recovery_evidence');
-   a.equal(r.observe(lone('b'),hits,anchors).event,'recovery_single_seen');
-   const result=r.observe(lone('c'),hits,anchors);
-   a.equal(result.event,'recovery_candidate');a.equal(result.dart,3);a.equal(result.hit,'S20');
-   a.equal(r.observe(lone('d'),hits,anchors),null);
-   a.deepEqual(hits,['S5','S20',null]); // diagnostic is read only
+   const r=S.createSingleDartRecovery(),lone=id=>frame(id,()=>[[retained,20]]);
+   a.equal(r.observe(lone('a'),hits),null);
+   a.equal(r.observe(full,hits),null);
+   const result=r.observe(lone('b'),hits);
+   a.equal(result.event,'recovery_candidate');a.equal(result.dart,3);a.equal(result.hit,'S20');a.equal(result.mode,'unanimous_single_frame');
+   a.equal(r.observe(lone('c'),hits),null);
+   a.deepEqual(hits,['S5','S20',null]);
  }
- const r=S.createSingleDartRecovery();
- const two=frame('two',()=>[[1,5],[2,20]]);
- a.equal(r.observe(two,hits,anchors),null);
- a.equal(r.observe(frame('lone',()=>[[2,20]]),hits,anchors),null);
- a.equal(r.observe(full,hits,anchors).event,'recovery_evidence');
- a.equal(r.observe(frame('wrong',()=>[[1,5]]),hits,anchors),null);
- a.equal(r.observe(frame('conflict',c=>[[2,c===3?1:20]]),hits,anchors),null);
- a.equal(r.observe(frame('new-cal',()=>[[2,20]],'different'),hits,anchors),null);
- a.equal(r.observe(frame('new-cal2',()=>[[2,20]],'different'),hits,anchors),null);
+ const r=S.createSingleDartRecovery(),two=frame('two',()=>[[1,5],[2,20]]);
+ a.equal(r.observe(two,hits),null);
+ a.equal(r.observe(frame('lone',()=>[[2,20]]),hits),null);
+ r.observe(full,hits);
+ a.equal(r.observe(frame('wrong',()=>[[1,5]]),hits),null);
+ a.equal(r.observe(frame('conflict',c=>[[2,c===3?1:20]]),hits),null);
+ const three=id=>frame(id,c=>c===3?[]:[[2,20]]);
+ a.equal(r.observe(three('a'),hits).event,'recovery_single_seen');
+ a.equal(r.observe(three('b'),hits).mode,'stable_three_camera');
+ r.reset();r.observe(full,hits);
+ a.equal(r.observe(frame('new-cal',()=>[[2,20]],'different'),hits),null);
+ a.equal(r.observe(frame('new-cal2',()=>[[2,20]],'different'),hits),null);
  r.reset();
- a.equal(r.observe(frame('onecam',c=>c===0?[[1,5],[2,20],[3,20]]:[[1,5],[2,20]]),hits,anchors),null);
- a.equal(r.observe(full,['S5','S20','S20'],anchors),null);
- a.equal(r.observe(frame('lone2',()=>[[2,20]]),hits,anchors),null);
+ r.observe(frame('onecam',c=>c===0?[[1,5],[2,20],[3,20]]:[[1,5],[2,20]]),hits);
+ a.equal(r.observe(frame('single',()=>[[2,20]]),hits),null);
+ r.reset();r.observe(full,['S5','S20','S20']);
+ a.equal(r.observe(frame('single2',()=>[[2,20]]),hits),null);
+});
+
+test('actual Dec 7 log seq 83–89: one surviving S20 snapshot, historical ring disagreement and occlusion',()=>{
+ const r=S.createSingleDartRecovery();
+ // Nonzero observations from the supplied log; zero placeholders restored for all cameras.
+ const data=[
+ [83,['S20',null,null],[[[770,526,20]],[[449,556,20]],[[485,371,20]],[[791,361,20]]]],
+ [84,['S20',null,null],[[[746,544,20],[757,532,20]],[[448,556,20]],[[486,371,20],[510,362,20]],[[818,371,60],[792,361,20]]]],
+ [86,['S20',null,'S5'],[[[746,544,20],[749,539,20]],[[528,581,5],[449,556,20]],[[447,407,5],[486,370,20],[510,359,20]],[[818,370,60],[792,361,20],[726,345,5]]]],
+ [87,['S20',null,'S5'],[[[746,543,20],[764,528,20]],[[450,557,20]],[[485,371,20],[509,361,20]],[[818,370,60],[726,345,5],[791,361,20]]]],
+ [88,['S20',null,'S5'],[[[746,543,20]],[[448,556,20]],[[486,370,20],[510,360,20]],[[818,371,60],[791,361,20]]]],
+ [89,['S20',null,'S5'],[[[769,526,20]],[[449,557,20]],[[485,370,20]],[[791,360,20]]]]
+ ];
+ for(const [seq,hits,groups] of data){
+   const score={throwId:String(seq),calibrationId:'id-2',calibrationError:false,observations:groups.flatMap((g,Cam)=>Array.from({length:3},(_,i)=>{const [dx,dy,score]=g[i]||[0,0,0];return {Cam,darts:i+1,dx,dy,score,base_score:score===60?20:score,multiplier:score===60?3:1}}))};
+   const result=r.observe(score,hits);
+   if(seq!==89)a.equal(result,null);
+   else{a.equal(result.event,'recovery_candidate');a.equal(result.hit,'S20');a.equal(result.dart,2);a.equal(result.mode,'unanimous_single_frame');a.equal(result.evidenceThrowId,'84');a.equal(result.threeTipThrowId,'86')}
+ }
 });
