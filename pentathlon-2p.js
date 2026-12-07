@@ -1504,10 +1504,9 @@
       $('pentaX01Form').requestSubmit();
     }
   });
-  // Only explicit experimental URL loads the SEER connection and owner check.
-  // Manual Pentathlon remains available even if verification or loading fails.
+  // Normal local 1vs1; verify Owner before loading SEER dependencies.
+  // Manual Pentathlon remains available if authentication or loading fails.
   async function initSeerPentathlon(){
-    if(new URLSearchParams(location.search).get('seer')!=='1')return;
     const mount=$('pentaSeerMount');
     try{
       const db=getRivalDb();
@@ -1515,17 +1514,19 @@
       if(user.error||!user.data?.user)return;
       const role=await db.rpc('is_owner');
       if(role.error||role.data!==true)return;
-      for(const src of ['seer-visit.js?v=20261204-three-darts1','seer-tracking-v2.js?v=20261204-v22a','seer-pentathlon.js?v=20261204-penta1']){
+      for(const src of ['seer-account.js?v=20261207-penta-v28','seer-core.js?v=20261207-penta-v28','seer-live-501.js?v=20261207-recoveryshadow2','seer-pentathlon.js?v=20261207-penta-v28']){
         await new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='./'+src;script.onload=resolve;script.onerror=reject;document.body.append(script)});
       }
+      const account=await window.DartArenaSeerAccount.load();
+      if(!account?.board||account.userId!==user.data.user.id)return;
       const context=()=>{
-        if(!state||state.status!=='playing'||rivalTurn()||starting||resetPending||pendingCheckout||
+        if(!state||state.status!=='playing'||rivalTurn()||starting||resetPending||pendingCheckout||rivalMode||ghostMode||
            !$('pentaCheckout').hidden||!$('pentaCorrectionModal').hidden||window.DartArenaDialog.isOpen()||
            state.current.pending.length||shanghaiQueue.length||clockQueue.length||halfQueue.length||
            (state.current.kind==='x01'&&$('pentaVisit').value.trim()))return null;
         return {state,player:state.current.turn,stage:state.stageIndex,name:state.players[state.current.turn],target:E.currentTarget(state)?.label};
       };
-      seerPanel=window.DartArenaSeerPentathlon.mount({element:mount,db,engine:E,context,
+      seerPanel=window.DartArenaSeerPentathlon.mount({element:mount,db,account,engine:E,context,
         commit(expected,hits){
           if(context()?.state!==expected)return false;
           const plan=window.DartArenaSeerPentathlon.plan(E,state,hits);
