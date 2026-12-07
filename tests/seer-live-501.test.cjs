@@ -157,3 +157,34 @@ test('301 Double In: verify the existing engine and keep unsupported SEER match 
  const entered=E.submit(start,60,{doubleInConfirmed:true});a.equal(entered.scores[0],241);a.equal(entered.entered[0],true);
  a.equal(entered.entered[1],false);
 });
+
+
+test('V2.8 shadow recovery: either identical S20 dart can remain; never infer from singleton alone',()=>{
+ const frame=(id,pattern,calibrationId='c')=>({throwId:id,calibrationId,calibrationError:false,observations:[0,1,2,3].flatMap(Cam=>pattern(Cam).map(([n,score])=>({Cam,darts:n,dx:n?100*n+Cam*10:0,dy:n?200*n:0,score,base_score:score,multiplier:1})))});
+ const anchors=[new Map([0,1,2,3].map(c=>[c,{dx:100+c*10,dy:200}])),new Map([0,1,2,3].map(c=>[c,{dx:200+c*10,dy:400}])),undefined];
+ const hits=['S5','S20',null],full=frame('full',()=>[[1,5],[2,20],[3,20]]);
+ for(const retained of [2,3]){
+   const r=S.createSingleDartRecovery();
+   const lone=id=>frame(id,()=>[[retained,20]]);
+   a.equal(r.observe(lone('a'),hits,anchors),null);
+   a.equal(r.observe(full,hits,anchors).event,'recovery_evidence');
+   a.equal(r.observe(lone('b'),hits,anchors).event,'recovery_single_seen');
+   const result=r.observe(lone('c'),hits,anchors);
+   a.equal(result.event,'recovery_candidate');a.equal(result.dart,3);a.equal(result.hit,'S20');
+   a.equal(r.observe(lone('d'),hits,anchors),null);
+   a.deepEqual(hits,['S5','S20',null]); // diagnostic is read only
+ }
+ const r=S.createSingleDartRecovery();
+ const two=frame('two',()=>[[1,5],[2,20]]);
+ a.equal(r.observe(two,hits,anchors),null);
+ a.equal(r.observe(frame('lone',()=>[[2,20]]),hits,anchors),null);
+ a.equal(r.observe(full,hits,anchors).event,'recovery_evidence');
+ a.equal(r.observe(frame('wrong',()=>[[1,5]]),hits,anchors),null);
+ a.equal(r.observe(frame('conflict',c=>[[2,c===3?1:20]]),hits,anchors),null);
+ a.equal(r.observe(frame('new-cal',()=>[[2,20]],'different'),hits,anchors),null);
+ a.equal(r.observe(frame('new-cal2',()=>[[2,20]],'different'),hits,anchors),null);
+ r.reset();
+ a.equal(r.observe(frame('onecam',c=>c===0?[[1,5],[2,20],[3,20]]:[[1,5],[2,20]]),hits,anchors),null);
+ a.equal(r.observe(full,['S5','S20','S20'],anchors),null);
+ a.equal(r.observe(frame('lone2',()=>[[2,20]]),hits,anchors),null);
+});
