@@ -125,3 +125,20 @@ test('Chicago uses existing Cricket adapter, retains early finish and switches t
    const undo=E.undo(s);a.equal(undo.stage,3);a.equal(undo.scores[0],50);
  }
 });
+
+test('Chicago live rest reuses X01 preview and does not change committed scores',()=>{
+ const s=init('chicago'),preview=(hits,tracked=[true,true,true])=>S.previewX01(E,s,hits,tracked);
+ a.deepEqual(preview(['T20','D20','T20']),{total:100,rest:201,kind:'score'});
+ a.deepEqual(preview(['T20','S20','T20']),{total:0,rest:301,kind:'score'});
+ a.deepEqual(preview(['T20',null,'D20']),{total:40,rest:null,kind:'unknown'});
+ a.deepEqual(preview(['T20',null,null],[true,false,false]),{total:0,rest:301,kind:'score'});
+ s.entered[0]=true;s.scores[0]=76;
+ a.deepEqual(preview(['S5','T13','D16']),{total:76,rest:0,kind:'checkout'});
+ a.deepEqual(preview(['S5','T13',null],[true,true,false]),{total:44,rest:32,kind:'score'});
+ a.deepEqual(preview(['T20','S16',null],[true,true,false]),{total:76,rest:76,kind:'bust'});
+ a.deepEqual(preview(['S5',null,'D16']),{total:37,rest:null,kind:'unknown'});
+ a.equal(s.scores[0],76);a.equal(s.visits.length,0);
+ s.stage=2;a.equal(preview(['T20','T20','T20']),null);
+ s.stage=3;s.scores[0]=501;a.deepEqual(preview(['T20','T20','T20']),{total:180,rest:321,kind:'score'});
+ s.status='finished';a.equal(preview(['T20','T20','T20']),null);
+});

@@ -387,7 +387,7 @@
 
    return $;
  }
- function mountVisitPanel({element,db,account,context,commit,layout,resolveResult,logFormat,logPrefix,showTotal=()=>true}){
+ function mountVisitPanel({element,db,account,context,commit,layout,resolveResult,logFormat,logPrefix,showTotal=()=>true,renderPreview}){
    const Core=window.DartArenaSeerCore;
    const en=window.DartArenaI18n?.getLanguage?.()==='en',tr=(no,yes)=>en?yes:no;
    const $=Core.buildCompactPanel(element,tr);
@@ -460,6 +460,8 @@
      if(connected&&phase==='guard'&&c&&(!visit.awaitEmpty||visit.ready(now)||Core.tryStartupRearm(visit,startupAllowed,now))){phase='capture';bound=c.state;notice='';firstStartPending=false;startupAllowed=false}
      const capture=active(),h=hits(),result=resultFor(c);
      layout?.(connected||connecting);
+     // Optional display-only hook; never changes tracking, removal or scoring.
+     renderPreview?.(capture?{context:c,hits:h.slice(),tracked:tracked()}:null);
      $('saConnection').textContent=connected?'● '+tr('Tilkoblet','Connected'):connecting?tr('Kobler til …','Connecting …'):tr('Manuell','Manual');
      $('saConnection').style.color=connected?'#00eaf4':'';
      const label=(v,i)=>v==='MISS'?tr('BOM','MISS'):v==='D25'?'BULL':v==='S25'?'25':v||(tracked()[i]?'?':'–');
