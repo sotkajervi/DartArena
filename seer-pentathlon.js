@@ -104,7 +104,7 @@
    const removalWatch=Core.createRemovalWatch({eligible:()=>active()&&phase==='capture'&&occupied&&lastCompleteEmpty&&Core.hasEmptyEvidence(visit),identity:()=>bound,finish:finishRemoval});
    function apply(c,result,reason){
      if(!active()||picker||context()?.state!==c.state||!result)return;
-     clearPending();const auto=proposal(),used=result.hits,verified=lastCompleteEmpty&&Core.hasEmptyEvidence(visit);
+     clearPending();const auto=proposal(),used=result.hits,verified=lastCompleteEmpty&&(Core.hasEmptyEvidence(visit)||(reason==='manual_end'&&visit.lastEmpty));
      committing=true;
      try{
        if(!commit(c.state,used))throw Error('Turn changed');
