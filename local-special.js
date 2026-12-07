@@ -633,7 +633,7 @@ async function initSeerSpecial(){
  try{
    const account=await w.DartArenaSeerAccount?.load();
    if(!account?.board)return;
-   for(const src of ['seer-core.js?v=20261207-localshared1','seer-live-501.js?v=20261207-localshared1','seer-local-special.js?v=20261207-chicago1']){
+   for(const src of ['seer-core.js?v=20261207-chicagorest1','seer-live-501.js?v=20261207-localshared1','seer-local-special.js?v=20261207-chicagorest1']){
      await new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='./'+src;script.onload=resolve;script.onerror=reject;document.body.append(script)});
    }
    const fresh=await w.DartArenaSeerAccount.load();
@@ -648,10 +648,22 @@ async function initSeerSpecial(){
      resolveResult:(c,hits,tracked,missOnly)=>A.resolve(Core,E,c.state,hits,tracked,missOnly),
      logFormat:'dartarena-seer-local-special-v1',logPrefix:'dartarena-seer-local-special',
      showTotal:c=>!!c&&c.state.game==='chicago'&&E.stageMode(c.state)==='x01'&&(c.state.stage===3||c.state.entered[c.player]),
+     renderPreview(frame){
+       const view=frame&&A.previewX01(E,frame.context.state,frame.hits,frame.tracked);
+       for(let p=0;p<2;p++){
+         const el=$('specialSeerRest'+p);
+         el.hidden=!view||frame.context.player!==p;
+         if(el.hidden){el.textContent='';delete el.dataset.kind;continue}
+         const en=w.DartArenaI18n?.getLanguage?.()==='en';
+         el.dataset.kind=view.kind;
+         el.textContent='Rest: '+(view.rest===null?'–':view.rest)+(view.kind==='bust'?' · BUST':view.kind==='checkout'?' · '+(en?'OUT':'UT'):'');
+       }
+     },
      layout(enabled){
        mount.hidden=!supported();
        seerLocked=!!enabled&&supported()&&state.status==='playing';
        syncSeerLayout();
+       if(!enabled)for(let p=0;p<2;p++){const el=$('specialSeerRest'+p);el.hidden=true;el.textContent='';delete el.dataset.kind}
      },
      commit(expected,hits){
        if(context()?.state!==expected)return false;
