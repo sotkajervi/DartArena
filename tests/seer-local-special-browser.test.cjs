@@ -88,6 +88,21 @@ test('Same SEER panel in Cricket and both Half-It games, Owner-only, automatic s
        }
      }
    }
+   // The themed new-match dialog must not leak keyboard input into the game.
+   const saved=await p.evaluate(game=>localStorage.getItem('dartarena-local-special-v1:'+game),game);
+   await p.locator('#specialNew').click();
+   await p.locator('.da-dialog-card').waitFor();
+   a.equal(await p.locator('.da-dialog-title').textContent(),'Starte ny kamp?');
+   await p.keyboard.press('0');await p.keyboard.press('Backspace');
+   await p.locator('.da-dialog-cancel').click();
+   await p.locator('.da-dialog-card').waitFor({state:'detached'});
+   a.equal(await p.evaluate(game=>localStorage.getItem('dartarena-local-special-v1:'+game),game),saved);
+   a.equal(await p.locator('#specialGame').isVisible(),true);
+   await p.locator('#specialNew').click();await p.locator('.da-dialog-confirm').click();
+   await p.locator('#specialSetup').waitFor();
+   a.equal(await p.locator('#specialMode').inputValue(),game);
+   a.equal(await p.locator('#specialModeField').isVisible(),false);
+   a.equal(await p.evaluate(game=>localStorage.getItem('dartarena-local-special-v1:'+game),game),null);
    a.deepEqual(errors,[]);await p.close();
   }
  }finally{await browser.close()}

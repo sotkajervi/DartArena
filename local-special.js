@@ -10,7 +10,7 @@ const KEY_PREFIX='dartarena-local-special-v1:',config={
 const requestedGame=new URLSearchParams(location.search).get('game');
 const fixedGame=Object.hasOwn(config,requestedGame)?requestedGame:null;
 let state=null,pending=[],selectedMult=1,editingIndex=null,message='',isError=false,nextTimer=null,cricketDisclosureInitialized=false,coinBusy=false;
-let seerPanel=null,seerLocked=false;
+let seerPanel=null,seerLocked=false,newGamePending=false;
 const w=window,dom={
  setup:$('specialSetup'),game:$('specialGame'),mode:$('specialMode'),name1:$('specialSetupName1'),
  name2:$('specialSetupName2'),legs:$('specialLegs'),minutes:$('specialMinutes'),starter:$('specialStarter'),
@@ -66,7 +66,7 @@ $('specialStatsOpen').addEventListener('click',openCricketStats);
 $('specialStatsClose').addEventListener('click',closeCricketStats);
 $('specialStatsBackdrop').addEventListener('click',closeCricketStats);
 document.addEventListener('keydown',event=>{
- if(event.key==='Escape'&&document.body.classList.contains('special-cricket-stats-open')){
+ if(!newGamePending&&!w.DartArenaDialog?.isOpen()&&event.key==='Escape'&&document.body.classList.contains('special-cricket-stats-open')){
    event.preventDefault();
    event.stopImmediatePropagation();
    closeCricketStats();
@@ -420,7 +420,7 @@ function render(){
  if(mode()==='sixty_one'){
    dom.submit.hidden=true;dom.miss.hidden=true;dom.remove.hidden=true;dom.selected.parentElement.hidden=true;
  }
- const x=$('specialX01');if(x&&state.status==='playing')x.focus({preventScroll:true});
+ const x=$('specialX01');if(x&&state.status==='playing'&&!newGamePending)x.focus({preventScroll:true});
  if(state.status==='finished'&&document.body.classList.contains('special-cricket-stats-open'))closeCricketStats();
  window.DartArenaLocalResults?.syncSpecial(state,newGame);
  seerPanel?.sync();
@@ -530,13 +530,31 @@ dom.submit.addEventListener('click',()=>{if(!seerLocked)submit()});
 $('specialCancelEdit').addEventListener('click',()=>{editingIndex=null;pending=[];info('Korrigeringen er avbrutt.');render()});
 $('specialUndo').addEventListener('click',()=>{if(pending.length){pending.pop();renderPad()}else if(state?.undo?.length)commit(()=>E.undo(state),'Angret siste registrering.')});
 $('specialNext').addEventListener('click',()=>commit(()=>E.next(state),'Neste leg startet.'));
-function newGame(){if(state?.status==='playing'&&!w.confirm('Avslutte lokal kamp?'))return;
- const players=state?.players||[],oldGame=state?.game;
- closeCricketStats();cricketDisclosureInitialized=false;
- state=null;resetPending();dom.name1.value=players[0]||'';dom.name2.value=players[1]||'';store(oldGame);seerPanel?.reset();render();}
+async function newGame(){
+ if(newGamePending||!state)return;
+ newGamePending=true;
+ const matchId=state.id;
+ try{
+   if(state.status!=='finished'){
+     const en=w.DartArenaI18n?.getLanguage?.()==='en',tr=(no,yes)=>en?yes:no;
+     dom.game.inert=true;
+     const confirmed=await w.DartArenaDialog.confirm(
+       tr('Avslutte denne lokale kampen? Resultatet kan ikke gjenopprettes etterpå.','End this local match? The result cannot be recovered afterwards.'),
+       {title:tr('Starte ny kamp?','Start a new match?'),confirmText:tr('Start ny kamp','Start new match'),cancelText:tr('Fortsett kampen','Continue match')});
+     if(!confirmed||state?.id!==matchId)return;
+   }
+   const players=state?.players||[],oldGame=state?.game;
+   closeCricketStats();cricketDisclosureInitialized=false;
+   state=null;resetPending();dom.name1.value=players[0]||'';dom.name2.value=players[1]||'';
+   store(oldGame);seerPanel?.reset();render();dom.name1.focus();
+ }finally{
+   dom.game.inert=false;newGamePending=false;
+   if(state&&!dom.game.hidden)$('specialNew').focus({preventScroll:true});
+ }
+}
 $('specialNew').addEventListener('click',newGame);$('specialAgain').addEventListener('click',newGame);
 document.addEventListener('keydown',event=>{
- if(seerLocked||event.ctrlKey||event.altKey||event.metaKey||event.isComposing||!state||state.status!=='playing')return;
+ if(newGamePending||w.DartArenaDialog?.isOpen()||seerLocked||event.ctrlKey||event.altKey||event.metaKey||event.isComposing||!state||state.status!=='playing')return;
  if(event.repeat&&(mode()==='sixty_one'||(mode()==='half'&&E.halfRule(state)===41))){event.preventDefault();return}
  if(!dom.checkout.hidden){
    if(event.key==='Escape'){event.preventDefault();dom.checkout.hidden=true}
@@ -632,7 +650,7 @@ halfViewport.addEventListener('change',()=>{
  }
 });
 setInterval(()=>{
- if(state?.game==='sixty_one'&&state.status==='playing'){
+ if(!newGamePending&&state?.game==='sixty_one'&&state.status==='playing'){
    if(!state.paused){const next=E.tick(state);if(next!==state){state=next;store()}}
    render();
  }
