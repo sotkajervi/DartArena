@@ -32,6 +32,7 @@ const params=new URLSearchParams(location.search);
 let mode=params.get('mode')==='standard'?'standard':'dartcounter';
 let rounds=mode==='standard'?STANDARD_ROUNDS:DARTCOUNTER_ROUNDS;
 let roundIndex=0,score=0,selectedDarts=[],selectedMult=1,history=[],exactOptions=[],exactTarget=null,finished=false;
+let seerSolo=null,seerState={},seerChoiceLocked=false;
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const dartValue=d=>d.n===25?25*d.mult:d.n*d.mult;
 function dartLabel(d){if(!d||d.n===0)return'MISS';if(d.n===25)return d.mult===1?'25':'50';return`${d.mult===1?'S':d.mult===2?'D':'T'}${d.n}`}
@@ -42,9 +43,9 @@ function pick(arr){return arr[Math.floor(Math.random()*arr.length)]}
 function generateExactOptions(){const low=REACHABLE.filter(n=>n>=41&&n<=120),high=REACHABLE.filter(n=>n>=121&&n<=170);let a=pick(low),b=pick(low);while(b===a)b=pick(low);let c=Math.random()<.8?pick(high):pick(low);while(c===a||c===b)c=Math.random()<.8?pick(high):pick(low);return[a,b,c]}
 function currentRound(){return rounds[roundIndex]}
 function setModeText(){const dc=mode==='dartcounter';$('soloTitle').textContent=dc?'Half-It (DartCounter)':'Half-It (Standard)';$('soloVariantLabel').textContent=dc?'HALF-IT • DARTCOUNTER':'HALF-IT • STANDARD';document.title=`DartArena • ${dc?'Half-It DartCounter':'Half-It Standard'}`}
-function addDart(n,mult){if(finished||selectedDarts.length>=3)return;const r=currentRound();if(r.type==='exact'&&!exactTarget&&Number(n)!==0){$('soloMessage').textContent='Velg ett av de tre måltallene først.';return}if(n===25&&mult===3)return;selectedDarts.push({n:Number(n),mult:Number(mult)});$('soloMessage').textContent='';renderEntry();renderExactChoices()}
+function addDart(n,mult){if(seerSolo?.locked()||finished||selectedDarts.length>=3)return;const r=currentRound();if(r.type==='exact'&&!exactTarget&&Number(n)!==0){$('soloMessage').textContent='Velg ett av de tre måltallene først.';return}if(n===25&&mult===3)return;selectedDarts.push({n:Number(n),mult:Number(mult)});$('soloMessage').textContent='';renderEntry();renderExactChoices()}
 function submitStandard41(hit){
- if(finished||currentRound()?.type!=='exact41')return;
+ if(seerSolo?.locked()||finished||currentRound()?.type!=='exact41')return;
  selectedDarts=hit?[{n:20,mult:1},{n:20,mult:1},{n:1,mult:1}]:Array.from({length:3},()=>({n:0,mult:0}));
  submitRound();
 }
@@ -72,10 +73,10 @@ function renderEntry(){
  $('soloDarts').classList.remove('hidden');
  document.querySelector('.half-actions')?.classList.toggle('hidden',is41);
  const items=(is41?[]:selectedDarts).map(d=>`<div class="half-dart">${esc(dartLabel(d))}</div>`);while(items.length<3)items.push('<div class="half-dart empty">–</div>');$('soloDarts').innerHTML=items.join('');$('soloMissBtn').disabled=finished||selectedDarts.length>=3;$('soloUndoBtn').disabled=finished||!selectedDarts.length;$('soloSubmitBtn').disabled=finished||!selectedDarts.length;buildPad()}
-function renderExactChoices(){const wrap=$('exactChoiceWrap'),r=currentRound();if(mode!=='dartcounter'||r?.type!=='exact'){wrap.classList.add('hidden');wrap.innerHTML='';return}wrap.classList.remove('hidden');const lockChoice=selectedDarts.length>0&&exactTarget!=null;wrap.innerHTML=exactOptions.map(n=>`<button class="outline ${exactTarget===n?'active':''}" data-target="${n}" ${lockChoice?'disabled':''}>${n}</button>`).join('');wrap.querySelectorAll('button[data-target]').forEach(b=>b.onclick=()=>{if(lockChoice)return;exactTarget=Number(b.dataset.target);$('soloTarget').textContent=`Eksakt ${exactTarget}`;$('soloMessage').textContent='';renderExactChoices()});wrap.insertAdjacentHTML('beforeend','<button type="button" class="half-exact-round-miss" id="soloExactRoundMiss">✕ BOM • HELE RUNDEN</button>');const quick=$('soloExactRoundMiss');quick.disabled=finished||selectedDarts.some(d=>d.n!==0);quick.onclick=()=>{if(quick.disabled)return;selectedDarts=Array.from({length:3},()=>({n:0,mult:0}));submitRound()}}
+function renderExactChoices(){const wrap=$('exactChoiceWrap'),r=currentRound();if(mode!=='dartcounter'||r?.type!=='exact'){wrap.classList.add('hidden');wrap.innerHTML='';return}wrap.classList.remove('hidden');const lockChoice=seerChoiceLocked||selectedDarts.length>0&&exactTarget!=null;wrap.innerHTML=exactOptions.map(n=>`<button class="outline ${exactTarget===n?'active':''}" data-target="${n}" ${lockChoice?'disabled':''}>${n}</button>`).join('');wrap.querySelectorAll('button[data-target]').forEach(b=>b.onclick=()=>{if(lockChoice||seerChoiceLocked)return;exactTarget=Number(b.dataset.target);$('soloTarget').textContent=`Eksakt ${exactTarget}`;$('soloMessage').textContent='';renderExactChoices();seerSolo?.sync()});wrap.insertAdjacentHTML('beforeend','<button type="button" class="half-exact-round-miss" id="soloExactRoundMiss">✕ BOM • HELE RUNDEN</button>');const quick=$('soloExactRoundMiss');quick.disabled=finished||selectedDarts.some(d=>d.n!==0);quick.onclick=()=>{if(quick.disabled||seerSolo?.locked())return;selectedDarts=Array.from({length:3},()=>({n:0,mult:0}));submitRound()}}
 function roundLabel(r){if(r.type==='exact')return exactTarget?`Eksakt ${exactTarget}`:'Eksakt score';return r.label}
 function renderHistory(){const body=$('soloHistory');body.innerHTML=history.map(h=>`<tr><td>${h.round}.</td><td>${esc(h.target)}</td><td>${h.success?`+${h.points}`:'HALVERT'}</td><td>${h.score}</td></tr>`).join('');$('soloProgress').textContent=`${history.length}/12`}
-function render(){setModeText();const r=currentRound();const upcoming=rounds[roundIndex+1];$('soloNextTarget').textContent=finished?'Alle mål fullført':upcoming?`Neste mål: ${upcoming.label}`:'Siste mål – ingen flere runder';$('soloRoundLabel').textContent=finished?'Ferdig':`Runde ${roundIndex+1} av 12`;$('soloHelp').textContent=r?.type==='exact41'?'Satte du nøyaktig 41 med tre tellende piler? Velg TREFF eller BOM.':r?.type==='exact'?'Velg mål ved treff. Miss (0) krever ikke valg av måltall.':r?.help||'';$('soloScore').textContent=String(score);$('soloTarget').textContent=r?roundLabel(r):'Ferdig';renderExactChoices();renderEntry();renderHistory()}
+function render(){setModeText();const r=currentRound();const upcoming=rounds[roundIndex+1];$('soloNextTarget').textContent=finished?'Alle mål fullført':upcoming?`Neste mål: ${upcoming.label}`:'Siste mål – ingen flere runder';$('soloRoundLabel').textContent=finished?'Ferdig':`Runde ${roundIndex+1} av 12`;$('soloHelp').textContent=r?.type==='exact41'?'Satte du nøyaktig 41 med tre tellende piler? Velg TREFF eller BOM.':r?.type==='exact'?'Velg mål ved treff. Miss (0) krever ikke valg av måltall.':r?.help||'';$('soloScore').textContent=String(score);$('soloDartCount').textContent=history.length*3;$('soloRoundHits').textContent=history.filter(h=>h.success).length;$('soloTarget').textContent=r?roundLabel(r):'Ferdig';renderExactChoices();renderEntry();renderHistory();seerSolo?.sync()}
 function evaluateRound(r,darts){let points=0,success=false;const nonmiss=darts.filter(d=>d.n!==0),total=darts.reduce((s,d)=>s+dartValue(d),0);
  if(r.type==='number'){points=darts.filter(d=>d.n===r.target).reduce((s,d)=>s+dartValue(d),0);success=points>0}
  else if(r.type==='double'){points=darts.filter(d=>d.mult===2).reduce((s,d)=>s+dartValue(d),0);success=points>0}
@@ -86,12 +87,12 @@ function evaluateRound(r,darts){let points=0,success=false;const nonmiss=darts.f
  else if(r.type==='exact'){success=exactTarget!=null&&total===exactTarget;if(success)points=total}
  else if(r.type==='exact41'){success=nonmiss.length===3&&total===41;if(success)points=41}
  return{success,points,total}}
-function submitRound(){if(finished||!selectedDarts.length||selectedDarts.length>3)return;const r=currentRound();if(r.type==='exact'&&!exactTarget&&!selectedDarts.every(d=>d.n===0)){$('soloMessage').textContent='Velg måltall ved treff. Bom krever ikke måltall.';return}const darts=Array.from({length:3},(_,i)=>({... (selectedDarts[i]||{n:0,mult:0})})),result=evaluateRound(r,darts),before=score;if(result.success)score+=result.points;else score=mode==='standard'?Math.ceil(score/2):Math.floor(score/2);history.push({round:roundIndex+1,target:roundLabel(r),success:result.success,points:result.points,score,before,darts});$('soloMessage').textContent=result.success?`+${result.points} poeng`:`Bom på oppgaven – score halvert til ${score}`;selectedDarts=[];selectedMult=1;roundIndex++;exactTarget=null;if(roundIndex>=rounds.length){finished=true;showFinished();return}if(mode==='dartcounter'&&currentRound().type==='exact')exactOptions=generateExactOptions();render()}
+function submitRound(fromSeer=false){if((seerSolo?.locked()&&fromSeer!==true)||finished||!selectedDarts.length||selectedDarts.length>3)return;const r=currentRound();if(r.type==='exact'&&!exactTarget&&!selectedDarts.every(d=>d.n===0)){$('soloMessage').textContent='Velg måltall ved treff. Bom krever ikke måltall.';return}const darts=Array.from({length:3},(_,i)=>({... (selectedDarts[i]||{n:0,mult:0})})),result=evaluateRound(r,darts),before=score;if(result.success)score+=result.points;else score=mode==='standard'?Math.ceil(score/2):Math.floor(score/2);history.push({round:roundIndex+1,target:roundLabel(r),success:result.success,points:result.points,score,before,darts});$('soloMessage').textContent=result.success?`+${result.points} poeng`:`Bom på oppgaven – score halvert til ${score}`;selectedDarts=[];selectedMult=1;roundIndex++;exactTarget=null;seerState={};seerChoiceLocked=false;if(roundIndex>=rounds.length){finished=true;$('soloDartCount').textContent=history.length*3;$('soloRoundHits').textContent=history.filter(h=>h.success).length;queueMicrotask(()=>{if(finished)seerSolo?.stop()});showFinished();return}if(mode==='dartcounter'&&currentRound().type==='exact')exactOptions=generateExactOptions();render()}
 function showFinished(){renderHistory();$('soloScore').textContent=String(score);const ok=history.filter(h=>h.success).length,fail=history.length-ok;$('soloFinishedTitle').textContent=mode==='dartcounter'?'Half-It (DartCounter)':'Half-It (Standard)';$('soloFinishedScore').textContent=String(score);$('soloFinishedStats').textContent=`${ok} treffrunder • ${fail} halveringer • ${Math.round(ok/history.length*100)} % suksess`;$('soloFinished').classList.remove('hidden')}
-function restart(){roundIndex=0;score=0;selectedDarts=[];selectedMult=1;history=[];exactTarget=null;exactOptions=generateExactOptions();finished=false;$('soloFinished').classList.add('hidden');$('soloMessage').textContent='';render()}
-$('soloMissBtn').onclick=()=>addDart(0,0);$('soloUndoBtn').onclick=()=>{selectedDarts.pop();renderEntry();renderExactChoices()};$('soloSubmitBtn').onclick=submitRound;$('soloRestartBtn').onclick=restart;$('soloOtherVariantBtn').onclick=()=>location.href=`half-it-solo.html?mode=${mode==='standard'?'dartcounter':'standard'}`;$('soloLobbyBtn').onclick=()=>location.href='./';$('backBtn').onclick=()=>location.href='./';
+function restart(){seerState={};seerChoiceLocked=false;roundIndex=0;score=0;selectedDarts=[];selectedMult=1;history=[];exactTarget=null;exactOptions=generateExactOptions();finished=false;$('soloFinished').classList.add('hidden');$('soloMessage').textContent='';render();seerSolo?.reset()}
+$('soloMissBtn').onclick=()=>addDart(0,0);$('soloUndoBtn').onclick=()=>{if(seerSolo?.locked())return;selectedDarts.pop();renderEntry();renderExactChoices()};$('soloSubmitBtn').onclick=submitRound;$('soloRestartBtn').onclick=restart;$('soloOtherVariantBtn').onclick=()=>location.href=`half-it-solo.html?mode=${mode==='standard'?'dartcounter':'standard'}`;$('soloLobbyBtn').onclick=()=>location.href='./';$('backBtn').onclick=()=>location.href='./';
 document.addEventListener('keydown',event=>{
- if(event.repeat||event.ctrlKey||event.metaKey||event.altKey||finished||currentRound()?.type!=='exact41')return;
+ if(seerSolo?.locked()||event.repeat||event.ctrlKey||event.metaKey||event.altKey||finished||currentRound()?.type!=='exact41')return;
  if(['INPUT','TEXTAREA','SELECT'].includes(event.target?.tagName)||event.target?.isContentEditable)return;
  if(event.code==='Enter'||event.code==='NumpadEnter'||event.code==='Backspace'){
    event.preventDefault();
@@ -100,3 +101,22 @@ document.addEventListener('keydown',event=>{
  }
 },true);
 exactOptions=generateExactOptions();render();
+seerSolo=window.DartArenaSeerSolo?.attach({
+ context(){
+   const r=currentRound();
+   if(finished||!r||selectedDarts.length||r.type==='exact'&&exactTarget==null)return null;
+   return {state:seerState,stage:'half_'+mode,player:0,spec:{kind:'half',exactRequired:r.type==='exact',exactTarget,evaluate:darts=>evaluateRound(r,darts)}};
+ },
+ commit(expected,result){
+   if(expected!==seerState||finished||selectedDarts.length)return false;
+   selectedDarts=result.physical.map(d=>({...d}));
+   submitRound(true);return expected!==seerState;
+ },
+ renderPreview(frame){
+   const lock=!!(frame&&(frame.hits.some(Boolean)||frame.tracked.some(Boolean)));
+   if(lock===seerChoiceLocked)return;
+   seerChoiceLocked=lock;
+   document.querySelectorAll('#exactChoiceWrap button[data-target]').forEach(b=>b.disabled=lock||selectedDarts.length>0&&exactTarget!=null);
+ },
+ logPrefix:'dartarena-seer-solo-half-'+mode
+});

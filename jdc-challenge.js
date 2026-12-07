@@ -11,6 +11,7 @@
   let hits=[];
   let submitted=false;
   let pendingCodes=[];
+  let seerSolo=null,seerState={};
 
   function badgeFor(score){
     if(score>=1250)return'gold';
@@ -23,11 +24,11 @@
     return'white';
   }
 
-  function scoreShanghai(startIndex,firstTarget){
+  function scoreShanghai(startIndex,firstTarget,source=hits){
     let score=0,bonuses=0;
     for(let targetOffset=0;targetOffset<6;targetOffset++){
       const target=firstTarget+targetOffset;
-      const group=hits.slice(startIndex+targetOffset*3,startIndex+targetOffset*3+3);
+      const group=source.slice(startIndex+targetOffset*3,startIndex+targetOffset*3+3);
       let s=false,d=false,t=false;
       for(const code of group){
         if(code==='S'){score+=target;s=true}
@@ -39,21 +40,20 @@
     return{score,bonuses};
   }
 
-  function calculate(){
-    const p1=scoreShanghai(0,10);
+  function calculate(source=hits){
+    const p1=scoreShanghai(0,10,source);
     let doubles=0,doublesHit=0;
-    for(let i=18;i<39&&i<hits.length;i++){
-      if(hits[i]!=='H')continue;
+    for(let i=18;i<39&&i<source.length;i++){
+      if(source[i]!=='H')continue;
       doublesHit++;
       doubles+=i===38?100:50;
     }
-    const p3=scoreShanghai(39,15);
+    const p3=scoreShanghai(39,15,source);
     const score=p1.score+doubles+p3.score;
     return{score,phase1:p1.score,doubles,phase3:p3.score,doublesHit,shanghai:p1.bonuses+p3.bonuses,badge:badgeFor(score)};
   }
 
-  function position(){
-    const i=hits.length;
+  function position(i=hits.length){
     if(i<18)return{phase:1,phaseName:'SHANGHAI 10–15',target:String(10+Math.floor(i/3)),dart:(i%3)+1,maxDarts:3,kind:'shanghai'};
     if(i<39){
       const n=i-18;
@@ -63,6 +63,20 @@
     return{phase:3,phaseName:'FERDIG',target:'✓',dart:3,maxDarts:3,kind:'done'};
   }
 
+  function visitPositions(){
+    const count=Math.min(3-hits.length%3,57-hits.length);
+    return Array.from({length:count},(_,i)=>position(hits.length+i));
+  }
+  function paintTarget(){
+    const pos=position();
+    const grouped=seerSolo?.locked()&&pos.kind==='double';
+    const label=grouped?visitPositions().map(p=>p.target).join(' · '):pos.target;
+    if($('targetValue').textContent!==label)$('targetValue').textContent=label;
+    const meta=pos.kind==='done'?'57 / 57 piler':grouped?
+      `${hits.length} / 57 piler • ${visitPositions().length} dobler`:
+      `Pil ${pos.dart} av ${pos.maxDarts} • ${hits.length} / 57 totalt`;
+    if($('dartMeta').textContent!==meta)$('dartMeta').textContent=meta;
+  }
   function clearButtonSelection(){
     for(const id of HIT_BUTTON_IDS){
       const button=$(id);
@@ -101,20 +115,20 @@
   }
 
   function queueShanghai(code){
-    if(submitted||position().kind!=='shanghai'||pendingCodes.length>=3)return;
+    if(seerSolo?.locked()||submitted||position().kind!=='shanghai'||pendingCodes.length>=3)return;
     pendingCodes.push(code);
     refreshPendingUi();
     render();
   }
 
   function commitShanghai(){
-    if(submitted||position().kind!=='shanghai'||!pendingCodes.length)return;
+    if(seerSolo?.locked()||submitted||position().kind!=='shanghai'||!pendingCodes.length)return;
     const round=[...pendingCodes];
     while(round.length<3)round.push('M');
     pendingCodes=[];
     clearButtonSelection();
     $('gameMessage').textContent='';
-    hits.push(...round);
+    hits.push(...round);seerState={};
     render();
   }
 
@@ -130,19 +144,19 @@
     }
 
     if(kind==='double'&&hits.length>18){
-      hits.pop();
+      hits.pop();seerState={};
       render();
       return;
     }
 
     if(kind==='shanghai'&&hits.length===39&&!pendingCodes.length){
-      hits.pop();
+      hits.pop();seerState={};
       render();
       return;
     }
 
     if(!pendingCodes.length&&hits.length){
-      hits.pop();
+      hits.pop();seerState={};
       render();
     }
   }
@@ -150,8 +164,9 @@
   function render(){
     const pos=position(),stats=calculate();
     $('phaseTitle').textContent=`FASE ${pos.phase} • ${pos.phaseName}`;
-    $('targetValue').textContent=pos.target;
-    $('dartMeta').textContent=pos.kind==='done'?'57 / 57 piler':`Pil ${pos.dart} av ${pos.maxDarts} • ${hits.length} / 57 totalt`;
+    paintTarget();
+    $('soloDartCount').textContent=hits.length;
+    $('soloBonusCount').textContent=stats.shanghai;
     $('totalScore').textContent=stats.score;
     $('phase1Score').textContent=stats.phase1;
     $('doublesScore').textContent=stats.doubles;
@@ -165,22 +180,24 @@
     $('doubleActions').classList.toggle('hidden',pos.kind!=='double');
     $('undoBtn').disabled=(!hits.length&&!pendingCodes.length)||submitted;
     if(pos.kind==='done'&&!submitted)finish();
+    seerSolo?.sync();
   }
 
   function addHit(code){
-    if(hits.length>=57||submitted)return;
-    hits.push(code);
+    if(seerSolo?.locked()||hits.length>=57||submitted)return;
+    hits.push(code);seerState={};
     render();
   }
 
   function clickHit(code,event){
+    if(seerSolo?.locked())return;
     clearPending();
     addHit(code);
     event?.currentTarget?.blur?.();
   }
 
   function handleKeyboard(event){
-    if(submitted||event.ctrlKey||event.metaKey||event.altKey)return;
+    if(event.ctrlKey||event.metaKey||event.altKey||submitted||seerSolo?.locked())return;
     const tag=event.target?.tagName;
     if(tag==='INPUT'||tag==='TEXTAREA'||tag==='SELECT'||event.target?.isContentEditable)return;
 
@@ -218,6 +235,7 @@
   async function finish(){
     clearPending();
     submitted=true;
+    queueMicrotask(()=>{if(submitted)seerSolo?.stop()});
     $('gameMessage').textContent='Lagrer resultat…';
     const local=calculate();
     const{data,error}=await db.rpc('submit_jdc_challenge',{p_hits:hits});
@@ -255,10 +273,10 @@
     window.DartArenaResults?.hide?.();
     pendingCodes=[];
     clearButtonSelection();
-    hits=[];
+    hits=[];seerState={};
     submitted=false;
     $('gameMessage').textContent='';
-    render();
+    render();seerSolo?.reset();
   }
 
   function tierDot(badge,score){
@@ -302,6 +320,19 @@
     $('restartBtn').onclick=reset;
     document.addEventListener('keydown',handleKeyboard);
     render();
+    seerSolo=window.DartArenaSeerSolo?.attach({
+      context(){
+        if(submitted||pendingCodes.length||hits.length>=57)return null;
+        return {state:seerState,stage:'jdc',player:0,spec:{kind:'jdc',positions:visitPositions(),
+          evaluate:codes=>calculate([...hits,...codes]).score-calculate().score}};
+      },
+      commit(expected,result){
+        if(expected!==seerState||submitted||pendingCodes.length||hits.length+result.codes.length>57)return false;
+        hits.push(...result.codes);seerState={};render();return true;
+      },
+      layout:()=>paintTarget(),
+      logPrefix:'dartarena-seer-solo-jdc'
+    });
     await loadLeaderboard();
   }
 

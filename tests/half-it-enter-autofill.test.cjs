@@ -28,7 +28,7 @@ test('DartCounter exact target path pads misses without dropping target validati
  c.selectedDarts=[miss];c.renderEntry();a.equal($('halfSubmitBtn').disabled,false);await $('halfSubmitBtn').onclick();a.deepEqual(calls[0].darts,[{...miss,exact_target:41},miss,miss]);
 });
 for(const mode of ['standard','dartcounter'])test('Solo '+mode+' pads double hits and misses and retains rounding',()=>{
- const {c,$}=setup();Object.assign(c,{mode,finished:false,score:51,roundIndex:0,history:[],rounds:[{}, {}, {}, {}],exactTarget:null,showFinished:()=>{},roundLabel:()=> 'Double'});
+ const {c,$}=setup();Object.assign(c,{mode,finished:false,score:51,roundIndex:0,history:[],seerSolo:null,seerState:{},seerChoiceLocked:false,rounds:[{}, {}, {}, {}],exactTarget:null,showFinished:()=>{},roundLabel:()=> 'Double'});
  vm.createContext(c);vm.runInContext(part('half-it-solo.js','function renderEntry(){','function renderExactChoices(){')+part('half-it-solo.js','function evaluateRound(r,darts){','function showFinished(){'),c);
  c.renderEntry();a.equal($('soloSubmitBtn').disabled,true);c.submitRound();a.equal(c.history.length,0);
  c.selectedDarts=[d19];c.renderEntry();a.equal($('soloSubmitBtn').disabled,false);c.submitRound();a.equal(c.score,89);a.deepEqual(plain(c.history[0].darts),[d19,miss,miss]);

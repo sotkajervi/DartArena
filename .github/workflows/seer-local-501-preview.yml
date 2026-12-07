@@ -19,6 +19,14 @@ on:
       - 'player.html'
       - 'seer-pentathlon.js'
       - 'seer-local-special.js'
+      - 'seer-solo.js'
+      - 'seer-solo.css'
+      - '61.js'
+      - '61.html'
+      - 'half-it-solo.js'
+      - 'half-it-solo.html'
+      - 'jdc-challenge.js'
+      - 'jdc-challenge.html'
       - 'local-special.js'
       - 'local-special.html'
       - 'local-special.css'
@@ -45,8 +53,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test tests/seer-tracking-v2.test.cjs tests/seer-visit.test.cjs tests/seer-x01-preview.test.cjs tests/seer-turn-guard.test.cjs tests/seer-local-room.test.cjs tests/seer-pentathlon.test.cjs tests/seer-live-501.test.cjs tests/seer-local-special.test.cjs
+      - run: node --test tests/seer-tracking-v2.test.cjs tests/seer-visit.test.cjs tests/seer-x01-preview.test.cjs tests/seer-turn-guard.test.cjs tests/seer-local-room.test.cjs tests/seer-pentathlon.test.cjs tests/seer-live-501.test.cjs tests/seer-local-special.test.cjs tests/seer-solo.test.cjs
       - run: npm install --prefix "$RUNNER_TEMP/da-seer" --no-audit --no-fund playwright@1.58.2
       - run: '"$RUNNER_TEMP/da-seer/node_modules/.bin/playwright" install --with-deps chromium'
       - name: Owner and ordinary room isolation in browser
-        run: NODE_PATH="$RUNNER_TEMP/da-seer/node_modules" node --test tests/seer-local-room-browser.test.cjs tests/seer-pentathlon-browser.test.cjs tests/seer-live-501-browser.test.cjs tests/seer-local-special-browser.test.cjs
+        run: NODE_PATH="$RUNNER_TEMP/da-seer/node_modules" node --test tests/seer-local-room-browser.test.cjs tests/seer-pentathlon-browser.test.cjs tests/seer-live-501-browser.test.cjs tests/seer-local-special-browser.test.cjs tests/seer-solo-browser.test.cjs

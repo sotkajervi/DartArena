@@ -12,24 +12,18 @@
   <link rel="stylesheet" href="jdc-challenge.css?v=20260930-jdc7">
   <link rel="stylesheet" href="jdc-admin.css?v=20260930-admin1">
   <link rel="stylesheet" href="shared-results.css?v=20261023-bulldown2">
-<link rel="stylesheet" href="brand-header.css?v=20261009-mobile1"></head>
-<body>
+<link rel="stylesheet" href="brand-header.css?v=20261009-mobile1"><link rel="stylesheet" href="./local-h2h.css?v=20261011-online-parity1"><link rel="stylesheet" href="./local-special.css?v=20261207-chicago1"><link rel="stylesheet" href="./seer-core.css?v=20261207-penta-v28"><link rel="stylesheet" href="./seer-solo.css?v=20261207-solo1"></head>
+<body class="local-h2h-page local-special-page local-jdc-playing seer-solo-page">
   <header><div class="brand"><img class="brand-logo" src="./assets/dartarena-logo.jpg?v=20261009-global1" alt="DartArena" width="420" height="116" decoding="async"></div><div class="live"><i></i> TRENING</div></header>
-  <main class="shell">
+  <main class="shell local-h2h-shell">
     <div class="jdc-wrap">
       <div class="jdc-head">
         <div><small>TRENINGSSPILL</small><h1>JDC Challenge</h1><p class="muted compact">57 piler • Shanghai 10–15 • Doubles • Shanghai 15–20</p><p class="muted compact">Solo er trening. Kun JDC-kamper mot en annen spiller teller på offisiell Top 10 og JDC-tier.</p></div>
         <button id="backBtn" class="outline" type="button">Tilbake til lobby</button>
       </div>
 
-      <div class="jdc-grid">
-        <section class="card jdc-target-card">
-          <div id="phaseTitle" class="jdc-phase">FASE 1 • SHANGHAI 10–15</div>
-          <div id="targetValue" class="jdc-target">10</div>
-          <div id="dartMeta" class="jdc-dart-meta">Pil 1 av 3 • 0 / 57 totalt</div>
-          <div class="jdc-score"><small>TOTALSCORE</small><span id="totalScore">0</span></div>
-
-          <div id="shanghaiActions" class="jdc-actions">
+      <div class="jdc-grid" id="specialGame">
+        <div class="solo-jdc-play"><div class="local-board"><article class="local-player active"><div class="local-player-top"><small>JDC CHALLENGE</small><span class="local-current-marker">Trening</span></div><h2>Spiller 1</h2><div class="local-score-band"><div class="local-live-darts"><b id="soloDartCount">0</b><span>PILER</span></div><div id="totalScore" class="local-score">0</div><div class="local-avg"><b id="soloBonusCount">0</b><span>BONUSER</span></div></div></article></div><section class="card local-entry-card special-entry"><div id="specialHalfTarget" class="special-target" aria-live="polite"><div class="special-half-target-caption"><small id="phaseTitle">FASE 1 • SHANGHAI 10–15</small><small id="specialHalfTargetLabel">MÅL</small></div><strong id="specialHalfTargetValue"><span id="targetValue">10</span></strong><span id="specialHalfTargetHint"><span id="dartMeta">Pil 1 av 3 • 0 / 57 totalt</span></span></div><div id="soloSeerMount" hidden></div><div id="shanghaiActions" class="jdc-actions">
             <button id="missBtn" class="jdc-hit-btn" type="button">Bom <span class="da-key">0</span></button>
             <button id="singleBtn" class="jdc-hit-btn" type="button">Single <span class="da-key">1</span></button>
             <button id="doubleBtn" class="jdc-hit-btn" type="button">Double <span class="da-key">2</span></button>
@@ -45,9 +39,9 @@
             <button id="restartBtn" class="jdc-restart-btn" type="button">Start på nytt</button>
           </div>
           <p id="gameMessage" class="message"></p>
-        </section>
+        </section></div>
 
-        <aside class="card">
+        <aside class="card local-stats-card">
           <small>LIVE OVERSIKT</small>
           <h2>Challenge</h2>
           <div class="jdc-stats">
@@ -71,7 +65,7 @@
   </main>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.2/dist/umd/supabase.js" integrity="sha384-Rj26LVGvoeRVR6+mwQmFfcR3QOBEwT+ZmuCWpuiqeTzJpCs0ER4ITAWGb4Hiy3Ok" crossorigin="anonymous"></script>
   <script src="shared-results.js?v=20260930-results3"></script><script src="personal-records.js?v=20261105-pr1"></script>
-  <script src="jdc-challenge.js?v=20260930-jdc5"></script>
+  <script src="./seer-account.js?v=20261205-x01all1"></script><script src="./seer-core.js?v=20261207-chicagorest1"></script><script src="./seer-live-501.js?v=20261207-didorival1"></script><script src="./seer-local-special.js?v=20261207-solo1"></script><script src="./seer-solo.js?v=20261207-solo1"></script><script src="jdc-challenge.js?v=20261207-solo1"></script>
   <script src="jdc-training-only.js?v=20260930-ranked1"></script>
   <script src="jdc-admin.js?v=20261105-admin-records1"></script>
   <script src="role-visuals.js?v=20260930-solo1"></script>
