@@ -247,7 +247,10 @@ function chicagoPad(){
 function syncSeerLayout(){
  const locked=seerLocked&&!!state&&state.status==='playing'&&!!w.DartArenaSeerSpecial?.supports(state.game);
  document.body.classList.toggle('special-seer-active',locked);
- for(const b of dom.controls.querySelectorAll('button'))if(!b.hasAttribute('data-exact'))b.disabled=locked;
+ for(const b of dom.controls.querySelectorAll('button')){
+   if(locked&&!b.hasAttribute('data-exact')&&!b.disabled){b.disabled=true;b.dataset.seerDisabled='true'}
+   else if(!locked&&b.dataset.seerDisabled==='true'){b.disabled=false;delete b.dataset.seerDisabled}
+ }
  $('specialCorrections').inert=locked;
 }
 function renderPad(){
