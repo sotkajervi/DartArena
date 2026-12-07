@@ -269,9 +269,37 @@ test('owner 501 connects with stored ID, auto scores once, removes automatically
   const calState=await p.evaluate(()=>JSON.parse(localStorage.getItem('dartarena-local-h2h-state-v1')));
   a.equal(calState.scores[1],972);a.deepEqual(calState.visits[1].seerHits,['S20','S6','S3']);
   a.equal(await p.evaluate(()=>window.socketCount),calSockets);
+  // Dec 7 physical log seq 271–299: two recognized darts, a single
+  // complete empty snapshot, explicit end, then three darts without
+  // another empty snapshot in between. The next visit must not be lost.
+  await p.waitForFunction(()=>!document.querySelector('#saDart0').disabled);
+  await p.evaluate(()=>{window.calFrame('auto4',[3]);window.calFrame('auto4',[3,3]);window.calFrame('auto4');});
+  p.once('dialog',d=>d.accept());
+  await p.locator('#saEnd').click();
+  await p.waitForFunction(()=>JSON.parse(localStorage.getItem('dartarena-local-h2h-state-v1')).visits.length===3);
+  await p.evaluate(()=>{window.calFrame('auto4',[19]);window.calFrame('auto4',[19,3]);window.calFrame('auto4',[19,3,3]);});
+  a.equal(await p.locator('#saLiveTotal').textContent(),'25 POENG');
+  await p.evaluate(()=>{window.calFrame('auto4');window.calFrame('auto4');});
+  await p.waitForFunction(()=>JSON.parse(localStorage.getItem('dartarena-local-h2h-state-v1')).visits.length===4);
+  const afterManual=await p.evaluate(()=>JSON.parse(localStorage.getItem('dartarena-local-h2h-state-v1')));
+  a.deepEqual(afterManual.visits[2].seerHits,['S3','S3','MISS']);
+  a.deepEqual(afterManual.visits[3].seerHits,['S19','S3','S3']);
+  a.equal(afterManual.scores[0],935);a.equal(afterManual.scores[1],947);
+  // An occupied last snapshot must still keep the safety guard, even
+  // if a player mistakenly confirms that the board is empty.
+  await p.waitForFunction(()=>!document.querySelector('#saDart0').disabled);
+  await p.evaluate(()=>window.calFrame('auto4',[3]));
+  p.once('dialog',d=>d.accept());
+  await p.locator('#saEnd').click();
+  await p.waitForFunction(()=>JSON.parse(localStorage.getItem('dartarena-local-h2h-state-v1')).visits.length===5);
+  a.equal(await p.locator('#saDart0').isDisabled(),true);
+  await p.evaluate(()=>window.calFrame('auto4',[3,3]));
+  a.equal(await p.locator('#saDart0').isDisabled(),true);
+  await p.evaluate(()=>{window.calFrame('auto4');window.calFrame('auto4');});
+  await p.waitForFunction(()=>!document.querySelector('#saDart0').disabled);
   await p.evaluate(()=>window.calFrame('bad',[],true));
   await p.waitForFunction(()=>/Manuell|Manual/.test(document.querySelector('#saConnection').textContent));
-  a.equal(await p.evaluate(()=>JSON.parse(localStorage.getItem('dartarena-local-h2h-state-v1')).visits.length),2);
+  a.equal(await p.evaluate(()=>JSON.parse(localStorage.getItem('dartarena-local-h2h-state-v1')).visits.length),5);
   a.deepEqual(errors,[]);
  }finally{await b.close()}
 });
