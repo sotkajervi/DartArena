@@ -282,7 +282,7 @@ test('V2.10 shadow requires spatially stable majority and historical physical ev
 
 test('SEER recovery is game-independent; X01 compatibility exports share core identity',()=>{
  const core=require('../seer-core');a.equal(S.createRemovalDiagnostic,core.createRemovalDiagnostic);a.equal(S.createSingleDartRecovery,core.createSingleDartRecovery);a.equal(S.mergeVerifiedRecovery,core.mergeVerifiedRecovery);
- const adapter=fs.readFileSync('seer-pentathlon.js','utf8');a.doesNotMatch(adapter,/DartArenaSeerLive501/);a.match(adapter,/Core\.createRemovalDiagnostic\(/);
+ const adapter=fs.readFileSync('seer-pentathlon.js','utf8');a.doesNotMatch(adapter,/DartArenaSeerLive501/);a.match(adapter,/Core\.mountVisitPanel\(/);a.match(fs.readFileSync('seer-core.js','utf8'),/Core\.createRemovalDiagnostic\(/);
 });
 
 test('D8 checkout regression: real log seq 181–187, false second track during removal',()=>{

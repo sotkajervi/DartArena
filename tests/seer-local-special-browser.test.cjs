@@ -1,0 +1,56 @@
+const {test}=require('node:test'),a=require('node:assert/strict'),fs=require('node:fs'),{chromium}=require('playwright');
+test('Same SEER panel in Cricket and both Half-It games, Owner-only, automatic scoring and manual fallback',async()=>{
+ const browser=await chromium.launch({headless:true});
+ try{
+  async function open(game,allowed=true){
+   const p=await browser.newPage(),errors=[];p.on('pageerror',e=>errors.push(e.message));
+   await p.route('**/*',async r=>{
+     const u=new URL(r.request().url());
+     if(u.hostname==='cdn.jsdelivr.net'&&u.pathname.includes('supabase'))return r.fulfill({contentType:'application/javascript',body:'window.supabase={createClient:()=>({auth:{getUser:async()=>({data:{user:{id:"owner",user_metadata:{seer_board_id:"test-board",seer_default_enabled:true}}}}),onAuthStateChange:()=>{}},rpc:async()=>({data:'+allowed+'})})}'});
+     if(u.hostname==='cdn.jsdelivr.net'&&u.pathname.includes('socket.io'))return r.fulfill({contentType:'application/javascript',body:'window.io=()=>{const h={};window.mockScore=(n,p)=>h[n]?.(p);return {on:(n,f)=>h[n]=f,emit:()=>{},connect:()=>h.connect(),disconnect:()=>{},removeAllListeners:()=>{}}}'});
+     if(u.hostname!=='dartarena.test')return r.abort();
+     const path=u.pathname.slice(1);
+     if(!/^[A-Za-z0-9_./-]+$/.test(path)||path.includes('..')||!fs.existsSync(path)||!fs.statSync(path).isFile())return r.fulfill({status:404,body:''});
+     return r.fulfill({contentType:path.endsWith('.html')?'text/html':path.endsWith('.js')?'application/javascript':path.endsWith('.css')?'text/css':'application/octet-stream',body:path.endsWith('.html')?fs.readFileSync(path,'utf8').replace(/ integrity="[^"]+" crossorigin="anonymous"/g,''):fs.readFileSync(path)});
+   });
+   await p.goto('http://dartarena.test/local-special.html?game='+game);
+   await p.locator('#specialSetupName1').fill('A');await p.locator('#specialSetupName2').fill('B');
+   if(game!=='jdc')await p.locator('#specialLegs').selectOption('1');await p.locator('#specialStarter').selectOption('0');
+   await p.locator('#specialSetupForm button[type="submit"]').click();
+   await p.locator('#specialGame').waitFor();
+   return {p,errors};
+  }
+  for(const [game,allowed] of [['cricket',false],['jdc',true]]){
+   const {p,errors}=await open(game,allowed);await p.waitForTimeout(200);
+   a.equal(await p.locator('#specialSeerMount').isVisible(),false);
+   if(!allowed)a.equal(await p.locator('script[src*="seer-core.js"]').count(),0);
+   a.deepEqual(errors,[]);await p.close();
+  }
+  for(const [game,base,expected] of [['cricket',20,'120'],['half_standard',13,'117'],['half_dartcounter',20,'180']]){
+   const {p,errors}=await open(game);
+   await p.locator('#specialSeerMount #saDetails').waitFor();
+   await p.locator('#saRearm').waitFor({timeout:7000});await p.locator('#saRearm').click();
+   await p.waitForFunction(()=>!document.querySelector('#saTile0').disabled);
+   a.equal(await p.locator('#saTotal').isVisible(),false);
+   a.equal(await p.locator('#saLiveDarts').isVisible(),true);
+   a.equal(await p.locator('#specialSubmit').isVisible(),false);
+   if(game==='cricket'){a.equal(await p.locator('.special-cricket-vertical').isVisible(),true);a.equal(await p.locator('[data-mark="20"]').isDisabled(),true)}
+   await p.evaluate(base=>{
+     let i=0;const send=obs=>window.mockScore('score',[{id:'throw-'+(++i)},{calibration_id:'c',has_calibration_error:false},...obs]);
+     const darts=[];
+     for(let n=1;n<=3;n++){for(let Cam=0;Cam<4;Cam++)darts.push({Cam,darts:n,dx:100*n+Cam*10,dy:100*n,score:3*base,base_score:base,multiplier:3});send(darts.slice())}
+     window.sendEmpty=()=>send([0,1,2,3].map(Cam=>({Cam,darts:1,dx:0,dy:0,score:0,base_score:0,multiplier:1})));
+   },base);
+   a.equal(await p.locator('#specialScore0').textContent(),'0');
+   await p.evaluate(()=>window.sendEmpty());
+   await p.waitForFunction(x=>document.querySelector('#specialScore0').textContent===x,expected);
+   a.equal(await p.locator('#specialDarts0').textContent(),'3');
+   await p.locator('#saDetails summary').click();await p.locator('#saManual').click();
+   a.equal(await p.locator('#specialSubmit').isVisible(),true);
+   if(game==='cricket'){await p.locator('[data-mark="20"]').click();await p.locator('#specialSubmit').click()}
+   else{await p.locator('#specialMiss').click();await p.locator('#specialSubmit').click()}
+   await p.waitForFunction(()=>document.querySelector('#specialDarts1').textContent==='3');
+   a.deepEqual(errors,[]);await p.close();
+  }
+ }finally{await browser.close()}
+});
