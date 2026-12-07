@@ -1175,6 +1175,8 @@
       starting=false;
       button.disabled=false;
       resumeButton.disabled=false;$('pentaOpponent').disabled=false;$('pentaRivalProfile').disabled=!rivalPlayers.length;
+      // The render during start intentionally blocks SEER; re-evaluate once the start guard is lifted.
+      seerPanel?.sync();
     }
   }
   function resume(){const saved=stored();if(!saved||!restoreRival(saved))return;state=saved;restoreShanghaiQueue();restoreClockQueue();restoreHalfQueue();feedback='Pentathlon-kampen er gjenopptatt.';render();focusX01Score()}
