@@ -39,9 +39,10 @@
  function removedVisit(rest,hits,tracked,missOnly=false){return Core.resolveVisit(hits,tracked,missOnly,h=>proposal(rest,h))}
  // Experimental, read-only removal diagnostics. Never writes into the tracker or scoring.
  function createSingleDartRecovery(){
-   let evidence=null,previous=null,reported=false;
-   const reset=()=>{evidence=null;previous=null;reported=false};
+   let history=[],calibration=null,previous=null,reported=false;
+   const reset=()=>{history=[];calibration=null;previous=null;reported=false};
    const distance=(a,b)=>Math.hypot(a.dx-b.dx,a.dy-b.dy);
+   const base=h=>Number(h.slice(1));
    function cameras(score){
      if(!score?.calibrationId||score.calibrationError||!Array.isArray(score.observations))return null;
      const groups=new Map();
@@ -51,56 +52,53 @@
        if(!o.dx&&!o.dy){if(o.score!==0)return null;continue}
        const h=o.score===50&&o.base_score===50&&o.multiplier===1?'D25':
          ({1:'S',2:'D',3:'T'}[o.multiplier]||'')+o.base_score;
-       if(!(points(h)>0)||points(h)!==o.score)return null;
-       groups.get(o.Cam).push({...o,hit:h});
+       groups.get(o.Cam).push({...o,hit:points(h)>0&&points(h)===o.score?h:null});
      }
-     if(groups.size!==4||[...groups.values()].some(g=>g.length>3||g.some((o,i)=>g.slice(i+1).some(b=>distance(o,b)<=10))))return null;
-     return groups;
+     return groups.size===4?groups:null;
    }
-   function observe(score,hits,anchors){
+   const clean=g=>g.length<=3&&g.every((o,i)=>o.hit&&g.slice(i+1).every(b=>distance(o,b)>10));
+   function observe(score,hits){
+     if(calibration!==score.calibrationId){reset();calibration=score.calibrationId}
+     if(score.calibrationError){reset();return null}
      if(reported)return null;
-     const missing=hits.findIndex(h=>h==null),known=hits.map((hit,i)=>({hit,i})).filter(x=>x.hit!=null);
-     if(missing<0||known.length!==2||known.some(x=>!(points(x.hit)>0))){reset();return null}
-     if(evidence&&(evidence.calibration!==score.calibrationId||evidence.key!==hits.join('|')))reset();
+     const missing=hits.findIndex(h=>h==null),known=hits.filter(h=>h!=null);
+     if(known.length===3||known.some(h=>!(points(h)>0))){reset();return null}
      const groups=cameras(score);
      if(!groups){previous=null;return null}
-     // Only accept a duplicate segment when at least two independent cameras
-     // saw three distinct tips, including both known physical tracks.
-     const votes=new Map();
-     for(const [cam,g] of groups){
-       if(g.length!==3)continue;
-       const matched=known.map(x=>{
-         const anchor=anchors[x.i]?.get(cam);
-         const found=anchor?g.filter(o=>o.hit===x.hit&&distance(o,anchor)<=10):[];
-         return found.length===1?found[0]:null;
-       });
-       if(matched.some(x=>!x)||matched[0]===matched[1])continue;
-       const extra=g.find(o=>!matched.includes(o));
-       if(!known.some(x=>x.hit===extra.hit))continue;
-       if(!votes.has(extra.hit))votes.set(extra.hit,new Map());
-       votes.get(extra.hit).set(cam,g.filter(o=>o.hit===extra.hit));
+     const prior=history.slice();
+     history.push({id:score.throwId,groups});if(history.length>24)history.shift();
+     if(known.length!==2){previous=null;return null}
+     const candidates=[...new Set(known)];
+     function support(hit){
+       // Distinct earlier tips in two cameras, and a three-tip frame in two
+       // cameras supporting the same base segments. Ring disagreement is allowed
+       // only in this historical evidence, never in the final singleton vote.
+       const expected=[...known,hit].map(base).sort((a,b)=>a-b).join(',');
+       const full=prior.findIndex(f=>[...f.groups.values()].filter(g=>g.length===3&&clean(g)&&g.map(o=>base(o.hit)).sort((a,b)=>a-b).join(',')===expected&&known.every(h=>g.some(o=>o.hit===h))).length>=2);
+       if(full<0)return null;
+       for(let j=full;j>=0;j--){
+         const f=prior[j],positions=new Map();
+         for(const [cam,g] of f.groups){if(!clean(g))continue;const same=g.filter(o=>o.hit===hit);if(same.length>=2)positions.set(cam,same)}
+         if(positions.size>=2)return {positions,id:f.id,fullId:prior[full].id};
+       }
+       return null;
      }
-     const supported=[...votes].filter(([,v])=>v.size>=2);
-     if(supported.length===1){
-       const [hit,positions]=supported[0];
-       evidence={hit,positions,missing,key:hits.join('|'),calibration:score.calibrationId,throwId:score.throwId};
-       previous=null;
-       return {event:'recovery_evidence',dart:missing+1,hit,cameras:positions.size,throwId:score.throwId};
-     }
-     if(supported.length>1){reset();return null}
-     if(!evidence)return null;
-     // All four cameras must be accounted for, with no camera showing two
-     // occupied tips. A lone tip may be either of the two identical hits.
-     if([...groups.values()].some(g=>g.length>1)){previous=null;return null}
      const occupied=[...groups].filter(([,g])=>g.length===1);
-     if(occupied.length<3||occupied.some(([,g])=>g[0].hit!==evidence.hit)){previous=null;return null}
-     const matched=occupied.filter(([cam,g])=>evidence.positions.get(cam)?.some(o=>distance(o,g[0])<=10));
+     if([...groups.values()].some(g=>g.length>1||!clean(g))||occupied.length<3){
+       previous=null;
+       return null;
+     }
+     const hit=occupied[0][1][0].hit;
+     if(!candidates.includes(hit)||occupied.some(([,g])=>g[0].hit!==hit)){previous=null;return null}
+     const evidence=support(hit);
+     if(!evidence){previous=null;return null}
+     const matched=occupied.filter(([cam,g])=>evidence.positions.get(cam)?.some(o=>distance(o,g[0])<=20));
      if(matched.length<2){previous=null;return null}
-     const stable=previous&&previous.throwId!==score.throwId&&occupied.filter(([cam,g])=>previous.positions.has(cam)&&distance(previous.positions.get(cam),g[0])<=10).length>=3;
-     previous={throwId:score.throwId,positions:new Map(occupied.map(([cam,g])=>[cam,g[0]]))};
-     if(!stable)return {event:'recovery_single_seen',dart:missing+1,hit:evidence.hit,cameras:occupied.length,throwId:score.throwId};
+     const stable=previous&&previous.hit===hit&&previous.key===hits.join('|')&&previous.throwId!==score.throwId&&occupied.filter(([cam,g])=>previous.positions.has(cam)&&distance(previous.positions.get(cam),g[0])<=10).length>=3;
+     previous={hit,key:hits.join('|'),throwId:score.throwId,positions:new Map(occupied.map(([cam,g])=>[cam,g[0]]))};
+     if(occupied.length!==4&&!stable)return {event:'recovery_single_seen',dart:missing+1,hit,cameras:occupied.length,throwId:score.throwId};
      reported=true;
-     return {event:'recovery_candidate',dart:missing+1,hit:evidence.hit,cameras:occupied.length,evidenceThrowId:evidence.throwId,throwId:score.throwId};
+     return {event:'recovery_candidate',dart:missing+1,hit,cameras:occupied.length,evidenceThrowId:evidence.id,threeTipThrowId:evidence.fullId,throwId:score.throwId,mode:occupied.length===4?'unanimous_single_frame':'stable_three_camera'};
    }
    return {reset,observe};
  }
@@ -114,7 +112,8 @@
    let selectedMode=null,modeMatch=null,startupMatch=null,startupAllowed=false,preparing=false,preflightEmptyAt=null,firstStartPending=false,setupChoice=false,picker=null,editDraft=null,editState=null;
    // A normal recalibration is not a fault. Never associate physical tracks across calibration epochs.
    let calibrationBoundary=false,calibrationReview=false,reviewApproved=false,lastCompleteEmpty=false;
-   const recoveryTest=new URLSearchParams(window.location.search).get('seerRecoveryTest')==='1';
+   // Owner-only SEER is already enforced by the account adapter; enable shadow diagnostics in normal local 1001.
+   const recoveryTest=true;
    const recovery=createSingleDartRecovery();let recoveryHint='';
    function rememberMode(mode){
      const s=current();if(!account||!supportsMatch(s))return;
@@ -424,7 +423,7 @@
          }
          log('score',{score,proposal:raw(),phase});
          if(recoveryTest&&Number(current()?.format)===1001&&phase==='capture'&&bound===context()&&!editing&&!picker&&!calibrationBoundary&&!tracker.awaitEmpty&&!overrides.some(h=>h!==null)){
-           const observed=recovery.observe(score,raw(),[1,2,3].map(n=>tracker.darts.get(n)?.anchors));
+           const observed=recovery.observe(score,raw());
            if(observed){
              const {event,...details}=observed;log(event,details);
              if(event==='recovery_candidate')recoveryHint=tr('TEST: mulig gjenregistrering av pil ','TEST: possible recovery of dart ')+details.dart+' = '+details.hit;
@@ -464,7 +463,7 @@
    $('saEdit').onclick=()=>{if(!editableLast(current())||picker||phase==='resolve'||phase==='capture'&&(hits().some(Boolean)||boardOccupied))return;$('saDetails').open=true;editing=true;editState=current();editDraft=last.hits.slice();clearPending();clearEmpty();sync()};
    $('saCancelEdit').onclick=()=>{cancelEdit();sync()};
    $('saSaveEdit').onclick=()=>{if(!validEdit()||picker)return;const s=editState,target=last,h=editDraft.slice(),p=proposal(target.rest,[...h,...Array(3-h.length).fill(null)]);if(!p)return;try{if(correct(s,target.index,p,h)){log('visit_corrected',{index:target.index,confirmation:{hits:h,total:p.score}});target.hits=h;cancelEdit();sync()}}catch(e){notice=e.message;sync()}};
-   function exportLog(){if(!account||!records.length)return;const blob=new Blob([JSON.stringify({format:'dartarena-seer-v1',algorithm:recoveryTest?'tracking-v2.8-recovery-shadow':'tracking-v2.7-manual-end-rearm',gameFormat:current()?.format,events:records},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='dartarena-seer-'+(current()?.format||501)+'-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+   function exportLog(){if(!account||!records.length)return;const blob=new Blob([JSON.stringify({format:'dartarena-seer-v1',algorithm:Number(current()?.format)===1001?'tracking-v2.8-recovery-shadow':'tracking-v2.7-manual-end-rearm',gameFormat:current()?.format,events:records},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='dartarena-seer-'+(current()?.format||501)+'-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
    $('saLog').onclick=exportLog;
    // Collapsing only changes presentation, never socket state or scoring.
    panel.addEventListener('keydown',e=>e.stopPropagation());
