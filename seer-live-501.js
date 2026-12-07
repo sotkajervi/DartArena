@@ -62,7 +62,7 @@
  }
  function removedVisit(rest,hits,tracked,missOnly=false,opening=false){return Core.resolveVisit(hits,tracked,missOnly,h=>proposal(rest,h,opening))}
  // Experimental, read-only removal diagnostics. Never writes into the tracker or scoring.
- function mount({setup,panel,format,context,current,manual,engine,submit,correct,modeKey='dartarena-seer-local-501-mode-v1',autoStartDefault=false}){
+ function mount({setup,panel,format,context,current,manual,engine,submit,correct,modeKey='dartarena-seer-local-501-mode-v1',autoStartDefault=false,showManualPanel=()=>false}){
    const $=id=>document.getElementById(id),toggle=$('seer501Toggle'),hint=$('seer501SetupHint');
    const en=window.DartArenaI18n?.getLanguage?.()==='en',tr=(no,yes)=>en?yes:no;
    let account=null,socket=null,epoch=0,enabled=false,online=false,tracker=null,phase='off',bound=null,overrides=[null,null,null],timer=null,pending=null,committing=false,records=[],aliases=Core.aliaser(),boardRun=0,last=null,editing=false,notice='',lastPing=0,boardOccupied=false,removedBy=null,sawMiss=false,sawOther=false;
@@ -262,7 +262,7 @@
        if(last?.match!==s.id)last=null;
      }
      const remembered=selectedMode==='seer'||selectedMode==='manual';
-     panel.hidden=!account||!supportsMatch(s)||(!enabled&&!toggle.checked&&!records.length&&!remembered&&!(restoredMatch===s.id&&selectedMode===null&&account.board));
+     panel.hidden=!account||!supportsMatch(s)||(!showManualPanel()&&!enabled&&!toggle.checked&&!records.length&&!remembered&&!(restoredMatch===s.id&&selectedMode===null&&account.board));
      if(panel.hidden){cancelEdit();closePicker();renderLive(null);if(enabled&&!s)stop();return}
      if(enabled){
        if(!committing&&['capture','resolve'].includes(phase)&&c!==bound){waitRemoval(tr('Turen er endret. Venter på tom skive.','Turn changed. Waiting for empty board.'));release()}
@@ -459,7 +459,7 @@
        }
      });
      if(a?.board&&s?.id===restoredMatch&&supportsMatch(s)&&s.status!=='finished'&&selectedMode==='seer')connect();
-     else if(a?.board&&autoStartDefault&&s?.id!==restoredMatch&&supportsMatch(s)&&s.status!=='finished'&&selectedMode===null&&a.defaultEnabled===true)connect();
+     else if(a?.board&&autoStartDefault&&supportsMatch(s)&&s.status!=='finished'&&selectedMode===null&&a.defaultEnabled===true&&(s.id!==restoredMatch||s.visits.length===0))connect();
      else if(!s)prepareSelected();
    }).catch(()=>{});
    return {sync,prepareSelected,resetSetup,active:()=>enabled,startSelected:()=>{if(toggle.checked){rememberMode('seer');if(!enabled)connect();else sync()}else{if(preparing)stop('setup_cancelled');rememberMode('unused');sync()}},stop};
