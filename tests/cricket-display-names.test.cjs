@@ -25,3 +25,30 @@ test('both entry points load resolver ahead of current cricket scripts',()=>{
  assert.ok(room.indexOf('profile-name-link.js')<room.indexOf('cricket-seamless-handoff.js?v=20261201-displaynames1'));
  assert.match(handoff,/cricket-seamless-bundle\.js\?v=20261201-displaynames1/);
 });
+
+test('waiting room resolves both players in either orientation and respects nickname-only preference',async()=>{
+ const src=fs.readFileSync('room.js','utf8'),start=src.indexOf("const{data:p}=await db.from('profiles').select('id,username').in('id',[profile.id,other])"),end=src.indexOf('setupChannel()',start);
+ assert.ok(start>=0&&end>start);
+ const h=fs.readFileSync('room.html','utf8');
+ assert.ok(h.indexOf('profile-name-link.js')>=0&&h.indexOf('profile-name-link.js')<h.indexOf('room.js?v=20261208-displaynames1'));
+ assert.equal((h.match(/profile-name-link\.js/g)||[]).length,1);
+ for(const [self,mode] of [[0,'full'],[1,'nick'],[1,'both']]){
+  const nodes=new Map(),$=id=>{if(!nodes.has(id))nodes.set(id,{dataset:{},textContent:'',attrs:{},setAttribute(k,v){this.attrs[k]=v}});return nodes.get(id)};
+  let calls=0;
+  const db={from(table){return{select(){return this},async in(key,value){
+   assert.deepEqual(Array.from(value).sort(),ids.slice().sort());
+   if(table==='profiles')return{data:players};
+   assert.equal(table,'player_details');calls++;
+   return{data:[{user_id:ids[0],full_name:'Full A',display_mode:'full'},{user_id:ids[1],full_name:'Full B',display_mode:mode}]};
+  }}}};
+  const expected=['Full A',mode==='nick'?'NickB':mode==='both'?'Full B «NickB»':'Full B'];
+  const ctx={window:{DartArenaProfileLink:link},db,$,profile:{id:ids[self]},other:ids[1-self],names:{}};
+  await vm.runInNewContext('(async()=>{'+src.slice(start,end)+'})()',ctx);
+  assert.equal(calls,1);
+  assert.equal($('roomTitle').textContent,expected[self]+' vs '+expected[1-self]);
+  assert.equal($('localVideoName').textContent,expected[self]);assert.equal($('remoteVideoName').textContent,expected[1-self]);
+  assert.equal($('localVideoName').dataset.userId,ids[self]);
+  assert.equal($('remoteVideoName').dataset.userId,ids[1-self]);
+  for(const id of ['roomTitle','localVideoName','remoteVideoName'])assert.equal($(id).attrs['data-no-i18n'],'');
+ }
+});
