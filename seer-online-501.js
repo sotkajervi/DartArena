@@ -124,6 +124,7 @@
        finally{
          unconfirmed=false;
          if(!closed&&!terminal&&locked&&accepted===true)write(key,'seer');
+         setTimeout(update,0);
        }
      }
      mountedId=id;
@@ -133,6 +134,7 @@
      function update(){
        const row=state.match();
        if(!row||row.id!==id||!supported(row)){
+         if(unconfirmed){panel.sync();return}
          if(!terminal){terminal=true;remove(key);panel.stop();score.setLocked(false);document.body.classList.remove('seer-online-active');preview.hidden=true;mount.hidden=true}
        }else panel.sync();
      }
