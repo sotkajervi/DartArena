@@ -68,3 +68,10 @@
 .seer-panel .seer-picker-extra .seer-picker-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
 .seer-panel .seer-picker-extra button[data-hit="MISS"]{color:#ff8c9a}
 @media(max-width:480px){.seer-panel .seer-live-tile{min-height:52px}.seer-panel .seer-hit-picker{padding:10px}.seer-panel .seer-picker-grid{grid-template-columns:repeat(5,minmax(0,1fr))}.seer-panel .seer-picker-grid button{min-height:34px}}
+
+/* Online X01 uses the same SEER panel, alongside the existing score-entry UI. */
+body.seer-online-active .score-entry,body.seer-online-active .da-mobile-x01-pad{display:none!important}
+#seerOnlineRest[hidden]{display:none!important}
+#seerOnlineRest{font-size:clamp(15px,2.3vw,24px);font-weight:850;color:#00eaf4;text-align:center;line-height:1.2;margin:2px 0 8px;font-variant-numeric:tabular-nums}
+#seerOnlineRest[data-kind="bust"]{color:#ff8c9a}
+#seerOnlineRest[data-kind="unknown"]{color:#ffc67d}
