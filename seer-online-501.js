@@ -16,7 +16,7 @@
  function write(key,value){try{sessionStorage.setItem(key,value);return true}catch{return false}}
  function remove(key){try{sessionStorage.removeItem(key)}catch{}}
  const tr=(no,en)=>root.DartArenaI18n?.getLanguage?.()==='en'?en:no;
- let roomAccount=null,roomChoice=null,roomChallenge=null,closed=false,booting=false,panel=null,mountedId=null;
+ let roomAccount=null,roomChoice=null,roomChallenge=null,closed=false,booting=false,panel=null,mountedId=null,attemptedId=null;
  const scripts=new Map();
  async function load(src,ready){
    if(ready())return;
@@ -73,8 +73,8 @@
    const m=state?.match?.(),me=state?.profile?.()?.id,entry=$('matchScoreInput')?.closest('.score-entry');
    if(!score||!entry||!supported(m)||!me||![m.player1_id,m.player2_id].includes(me))return;
    const id=m.id,key=matchKey(id,me),mode=read(key);
-   if(!['seer','manual'].includes(mode))return;
-   booting=true;
+   if(!['seer','manual'].includes(mode)||attemptedId===id)return;
+   attemptedId=id;booting=true;
    let mount=null,preview=null,locked=false,token=null,terminal=false,unconfirmed=false;
    try{
      const a=await account();
@@ -129,7 +129,10 @@
      }
      mountedId=id;
      panel=Core.mountVisitPanel({element:mount,db:a.db,account:{...a,defaultEnabled:mode==='seer'},context,
-       resolveResult:(c,hits,tracked,missOnly)=>X01.removedVisit(c.rest,hits,tracked,missOnly),
+       resolveResult(c,hits,tracked,missOnly){
+         const r=X01.removedVisit(c.rest,hits,tracked,missOnly);
+         return r?.p?.kind==='bust'?{...r,p:{...r.p,score:0}}:r;
+       },
        commit,layout,renderPreview,logFormat:'dartarena-seer-online-501-v1',logPrefix:'dartarena-seer-online-501',showTotal:()=>true});
      function update(){
        const row=state.match();
