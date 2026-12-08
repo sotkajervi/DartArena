@@ -256,3 +256,39 @@ test('Half-It SEER preserves physical darts and exact target with the shared rem
  for(const file of ['half-it-standard.js','half-it.js','half-it-round-correction.js'])assert.match(read(file),/!window\.DartArenaHalfItSeer\?\.locked\(\)/);
  assert.equal((read('half-it-bootstrap.js').match(/seer-half-it\.js\?v=20261209-seer1/g)||[]).length,2);
 });
+
+test('Half-It adapter binds exact target and round revision; manual mode cannot write via SEER',async()=>{
+ const make=()=>({children:[],hidden:false,disabled:false,get childElementCount(){return this.children.length},append(...nodes){this.children.push(...nodes)},before(){},replaceChildren(){this.children=[]},addEventListener(){}});
+ for(const standard of [true,false]){
+   const elements=new Map(),get=id=>{if(!elements.has(id))elements.set(id,make());return elements.get(id)};
+   let config,submitted=[],syncs=0,created=[];
+   const win={addEventListener(){},DartArenaSeerOnlineGames:{async mount(opts){config=opts;return {sync(){syncs++},stop(){}}}}};
+   const ctx={window:win,document:{body:{dataset:{halfItMode:standard?'standard':'dartcounter'},classList:{toggle(){}}},head:make(),createElement(tag){const el=make();created.push({tag,el});return el}},$:get,
+    m:{id:'match',status:'playing',turn_player_id:'me',player1_id:'me',current_leg:1,updated_at:'rev1'},
+    profile:{id:'me'},selectedDarts:[],selectedMult:1,submitting:false,state:{exact_options:[41,61,121]},
+    currentRoundNo:()=>standard?9:8,currentRound:()=>({type:'exact'}),render(){},renderEntry(){},
+    refreshGame:async()=>{},setPlayersUnavailable:async()=>{},matchId:'match',setTimeout(){return 1},clearTimeout(){},
+    db:{async rpc(name,p){submitted.push({name,p});return {data:{success:true,points_scored:41}}}},console};
+   vm.runInNewContext(read('seer-half-it.js'),ctx);
+   await Promise.resolve();await Promise.resolve();
+   assert.ok(config);assert.equal(win.DartArenaHalfItSeer.locked(),false);
+   config.layout(true);assert.equal(win.DartArenaHalfItSeer.locked(),true);
+   if(!standard){
+     assert.equal(config.context(),null);
+     const select=created.find(x=>x.tag==='select').el;select.value='121';select.onchange();
+     assert.equal(select.disabled,true);
+   }
+   const c=config.context();assert.ok(c);
+   assert.equal(c.state.round,standard?9:8);assert.equal(c.state.target,standard?null:121);
+   assert.equal(await config.commit({...c.state},['S20','S20','S1']),false);
+   assert.equal(submitted.length,0);
+   assert.equal(await config.commit(c.state,['S20','S20','S1']),true);
+   assert.equal(submitted[0].name,'submit_seer_half_it_visit');
+   assert.equal(submitted[0].p.p_expected_updated_at,'rev1');
+   assert.equal(submitted[0].p.p_expected_round,standard?9:8);
+   assert.equal(submitted[0].p.p_darts[0].exact_target,standard?undefined:121);
+   config.layout(false);
+   assert.equal(await config.commit(c.state,['S20','S20','S1']),false);
+   assert.equal(submitted.length,1);
+ }
+});
