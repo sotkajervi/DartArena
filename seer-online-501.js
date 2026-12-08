@@ -79,12 +79,12 @@
    try{
      const a=await account();
      if(closed||!a?.board||a.userId!==me||state.match()?.id!==id||!supported(state.match())||!entry.isConnected)return;
-     await load('./seer-core.js?v=20261208-online1',()=>!!root.DartArenaSeerCore);
-     await load('./seer-live-501.js?v=20261207-didorival1',()=>!!root.DartArenaSeerLive501);
+     await load('./seer-core.js?v=20261208-health1',()=>!!root.DartArenaSeerCore);
+     await load('./seer-live-501.js?v=20261208-health1',()=>!!root.DartArenaSeerLive501);
      if(closed||state.match()?.id!==id||!supported(state.match())||!entry.isConnected)return;
      const Core=root.DartArenaSeerCore,X01=root.DartArenaSeerLive501;
      if(!document.querySelector('link[data-seer-online-css]')){
-       const css=document.createElement('link');css.rel='stylesheet';css.href='./seer-core.css?v=20261208-onlinehud1';css.dataset.seerOnlineCss='1';document.head.append(css);
+       const css=document.createElement('link');css.rel='stylesheet';css.href='./seer-core.css?v=20261208-health1';css.dataset.seerOnlineCss='1';document.head.append(css);
      }
      mount=document.createElement('div');mount.id='seerOnlineMount';mount.hidden=true;entry.before(mount);
      preview=document.createElement('div');preview.id='seerOnlineRest';preview.className='seer-live-rest';preview.hidden=true;mount.after(preview);
