@@ -84,7 +84,7 @@
      if(closed||state.match()?.id!==id||!supported(state.match())||!entry.isConnected)return;
      const Core=root.DartArenaSeerCore,X01=root.DartArenaSeerLive501;
      if(!document.querySelector('link[data-seer-online-css]')){
-       const css=document.createElement('link');css.rel='stylesheet';css.href='./seer-core.css?v=20261208-online1';css.dataset.seerOnlineCss='1';document.head.append(css);
+       const css=document.createElement('link');css.rel='stylesheet';css.href='./seer-core.css?v=20261208-onlinehud1';css.dataset.seerOnlineCss='1';document.head.append(css);
      }
      mount=document.createElement('div');mount.id='seerOnlineMount';mount.hidden=true;entry.before(mount);
      preview=document.createElement('div');preview.id='seerOnlineRest';preview.className='seer-live-rest';preview.hidden=true;mount.after(preview);
@@ -134,6 +134,13 @@
          return r?.p?.kind==='bust'?{...r,p:{...r.p,score:0}}:r;
        },
        commit,layout,renderPreview,logFormat:'dartarena-seer-online-501-v1',logPrefix:'dartarena-seer-online-501',showTotal:()=>true});
+     // Presentation only: group the existing live tiles, rest and footer without
+     // rebuilding controls or touching the shared tracker and score callbacks.
+     const live=mount.querySelector('#saLiveDarts'),footer=mount.querySelector('#saFooter');
+     if(live&&footer){
+       const hud=document.createElement('div');hud.className='seer-online-visit';
+       live.before(hud);hud.append(live,footer);live.append(preview);
+     }
      function update(){
        const row=state.match();
        if(!row||row.id!==id||!supported(row)){
