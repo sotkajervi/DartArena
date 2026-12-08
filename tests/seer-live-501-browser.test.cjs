@@ -7,7 +7,7 @@ test('owner 501 connects with stored ID, auto scores once, removes automatically
   await p.route('**/*',async r=>{
    const u=new URL(r.request().url());
    if(u.hostname==='cdn.jsdelivr.net'&&u.pathname.includes('supabase'))return r.fulfill({contentType:'application/javascript',body:'window.supabase={createClient:()=>({auth:{getUser:async()=>({data:{user:{id:"owner",user_metadata:{seer_board_id:"test-board",seer_default_enabled:'+JSON.stringify(defaultOn)+'}}}}),onAuthStateChange:()=>{}},rpc:async()=>({data:true})})}'});
-   if(u.hostname==='cdn.jsdelivr.net'&&u.pathname.includes('socket.io'))return r.fulfill({contentType:'application/javascript',body:'window.io=()=>{window.socketCount=(window.socketCount||0)+1;const h={};window.mockScore=(name,payload)=>h[name]?.(payload);return {on:(n,f)=>h[n]=f,emit:(n,v)=>{window.joined=v.board_id},connect:()=>h.connect(),disconnect:()=>{},removeAllListeners:()=>{}}}'});
+   if(u.hostname==='cdn.jsdelivr.net'&&u.pathname.includes('socket.io'))return r.fulfill({contentType:'application/javascript',body:'window.io=()=>{window.socketCount=(window.socketCount||0)+1;const h={};window.mockScore=(name,payload)=>h[name]?.(payload);return {on:(n,f)=>h[n]=f,emit:(n,v)=>{window.joined=v.board_id;window.joinRole=v.client_role},connect:()=>h.connect(),disconnect:()=>{},removeAllListeners:()=>{}}}'});
    if(u.hostname!=='dartarena.test')return r.abort();
    const path=u.pathname.slice(1);if(!/^[A-Za-z0-9_./-]+$/.test(path)||path.includes('..')||!fs.existsSync(path)||!fs.statSync(path).isFile())return r.fulfill({status:404,body:''});
    if(['practice-cloud.js','role-visuals.js'].includes(path))return r.fulfill({contentType:'application/javascript',body:''});
@@ -176,6 +176,9 @@ test('owner 501 connects with stored ID, auto scores once, removes automatically
   a.equal(await p.locator('#saRearm').isVisible(),false);
   a.equal(await p.locator('#saConnection').getAttribute('data-seer-state'),'waiting_data');
   a.match(await p.locator('#saStatus').textContent(),/Venter på kastdata/);
+  a.equal(await p.evaluate(()=>window.joinRole),'app');
+  await p.evaluate(()=>window.mockScore('board_status',{status:'idle',board_connected:true,problems:[],last_calibration_at:Date.now()}));
+  a.equal(await p.locator('#saConnection').getAttribute('data-seer-state'),'ready');
   a.equal(await p.locator('#saFooter').evaluate(e=>e.classList.contains('seer-initial-start')),false);
   a.equal(await p.evaluate(()=>JSON.parse(localStorage.getItem('dartarena-local-h2h-state-v1')).visits.length),0);
   await p.evaluate(()=>{
@@ -353,7 +356,7 @@ test('DIDO and AI Rival share owner SEER, including human-only capture',async()=
   await p.route('**/*',async r=>{
    const u=new URL(r.request().url());
    if(u.hostname==='cdn.jsdelivr.net'&&u.pathname.includes('supabase'))return r.fulfill({contentType:'application/javascript',body:'window.supabase={createClient:()=>({auth:{getUser:async()=>({data:{user:{id:"owner",user_metadata:{seer_board_id:"test-board",seer_default_enabled:false}}}}),getSession:async()=>({data:{session:null}}),onAuthStateChange:()=>{}},rpc:async()=>({data:'+JSON.stringify(owner)+'})})}'});
-   if(u.hostname==='cdn.jsdelivr.net'&&u.pathname.includes('socket.io'))return r.fulfill({contentType:'application/javascript',body:'window.io=()=>{window.socketCount=(window.socketCount||0)+1;const h={};window.mockScore=(name,payload)=>h[name]?.(payload);return {on:(n,f)=>h[n]=f,emit:(n,v)=>{window.joined=v.board_id},connect:()=>h.connect(),disconnect:()=>{},removeAllListeners:()=>{}}}'});
+   if(u.hostname==='cdn.jsdelivr.net'&&u.pathname.includes('socket.io'))return r.fulfill({contentType:'application/javascript',body:'window.io=()=>{window.socketCount=(window.socketCount||0)+1;const h={};window.mockScore=(name,payload)=>h[name]?.(payload);return {on:(n,f)=>h[n]=f,emit:(n,v)=>{window.joined=v.board_id;window.joinRole=v.client_role},connect:()=>h.connect(),disconnect:()=>{},removeAllListeners:()=>{}}}'});
    if(u.hostname==='cdn.jsdelivr.net'&&u.pathname.includes('tfjs'))return r.fulfill({contentType:'application/javascript',body:''});
    if(u.hostname!=='dartarena.test')return r.abort();
    const path=u.pathname.slice(1);
