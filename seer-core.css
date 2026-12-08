@@ -106,6 +106,8 @@ body.seer-online-active .score-entry,body.seer-online-active .da-mobile-x01-pad{
 #seerOnlineMount .seer-online-visit:has(.seer-live-darts[hidden]) .seer-compact-footer{padding-top:0}
 #seerOnlineMount .seer-initial-start #saRearm{width:min(100%,320px)}
 body.seer-online-active #focusInputDock .score-entry,body.seer-online-active .focus-input-dock .score-entry{display:none!important}
+/* Override the TV own-turn dock's more specific !important grid rule. */
+body.match-page.match-tv-layout.standard-tv-layout.own-turn-focus.seer-online-active:not(:has(#cricketBoard)) #focusInputDock .score-entry{display:none!important}
 @media(min-width:801px){
   body.match-page.match-tv-layout.standard-tv-layout.own-turn-focus.seer-online-active:not(:has(#cricketBoard)):has(#focusInputDock #seerOnlineMount){
     --da-x01-input-reserve:0px;
