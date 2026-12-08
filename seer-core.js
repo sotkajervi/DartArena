@@ -483,7 +483,7 @@
      if(connected&&now-lastPing>Core.timing.heartbeatTimeoutMs){stop('heartbeat_timeout');return}
      if(!committing&&connected&&phase==='guard'&&c&&now>=holdUntil&&(!visit.awaitEmpty||visit.ready(now)||Core.tryStartupRearm(visit,startupAllowed,now))){phase='capture';holdUntil=0;bound=c.state;notice='';firstStartPending=false;startupAllowed=false}
      const capture=active(),h=hits(),result=resultFor(c);
-     layout?.(connected||connecting);
+     layout?.(connected||connecting,!!socket);
      // Optional display-only hook; never changes tracking, removal or scoring.
      renderPreview?.(capture?{context:c,hits:h.slice(),tracked:tracked()}:null);
      $('saConnection').textContent=connected?'● '+tr('Tilkoblet','Connected'):connecting?tr('Kobler til …','Connecting …'):tr('Manuell','Manual');
