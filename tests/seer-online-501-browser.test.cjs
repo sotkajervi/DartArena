@@ -117,6 +117,46 @@ test('Online 501: explicit Owner choice, checked score revision, pending lock, o
    a.equal(await p.evaluate(()=>window.calls[2].p_darts),1);a.equal(await p.evaluate(()=>window.checkoutPrompts),0);
    a.deepEqual(errors,[]);await p.close();
   }
+  // Presentation regression using the actual TV docking styles and a simulated video frame.
+  {
+   const {page:p,errors}=await open({owner:true,room:false,opted:true});
+   await start(p);
+   await p.addStyleTag({url:'http://dartarena.test/opponent-focus.css'});
+   await p.addStyleTag({url:'http://dartarena.test/match-own-turn.css'});
+   await p.evaluate(()=>{
+     const view=document.getElementById('matchArea');view.id='matchView';
+     const grid=document.createElement('div');grid.id='videoGrid';
+     grid.innerHTML='<div class="remote-card"></div><div class="focus-local-pip"></div>';
+     const dock=document.createElement('div');dock.id='focusInputDock';dock.className='focus-input-dock';
+     view.append(grid,dock);
+     dock.append(document.getElementById('seerOnlineMount'),document.querySelector('.score-entry'));
+     document.body.classList.add('match-tv-layout','standard-tv-layout','own-turn-focus');
+     window.throwDarts([[20,1],[1,1],[1,1]]);
+   });
+   await p.locator('#seerOnlineRest').waitFor();
+   a.equal(await p.locator('#seerOnlineRest').textContent(),'Rest: 479');
+   a.equal(await p.locator('#seerOnlineRest').evaluate(el=>!!el.closest('.seer-online-visit')),true);
+   for(const width of [1280,900]){
+    await p.setViewportSize({width,height:900});
+    await p.waitForTimeout(350);
+    const frame=await p.locator('#videoGrid').boundingBox(),hud=await p.locator('.seer-online-visit').boundingBox(),pip=await p.locator('.focus-local-pip').boundingBox(),badge=await p.locator('#saDetails').boundingBox();
+    a.ok(frame&&hud&&pip&&badge);
+    a.ok(hud.x>=frame.x&&hud.y>=frame.y&&hud.y+hud.height<=frame.y+frame.height+1,'HUD inside camera');
+    a.ok(hud.x+hud.width<=pip.x,'HUD clear of own camera');
+    a.ok(badge.x>=frame.x&&badge.y>=frame.y&&badge.y+badge.height<hud.y,'status at top');
+    a.equal(await p.locator('#matchScoreInput').isVisible(),false);
+   }
+   await p.locator('#saDetails summary').click();
+   a.equal(await p.locator('#saLog').isVisible(),true);
+   await p.locator('#saDetails summary').click();
+   await p.locator('#saTile0').click();
+   a.equal(await p.locator('#saPicker').isVisible(),true);
+   await p.locator('#saPickerClose').click();
+   await p.setViewportSize({width:600,height:850});
+   a.equal(await p.locator('#seerOnlineMount').evaluate(el=>getComputedStyle(el).position),'static');
+   a.equal(await p.locator('#saTile0').isVisible(),true);
+   a.deepEqual(errors,[]);await p.close();
+  }
   // Lost reply: server accepted exactly once, refresh reconciles it, SEER stops and never retries.
   {
    const {page:p,errors}=await open({owner:true,room:false,opted:true});await start(p);
