@@ -363,22 +363,41 @@
 
  function createSocket(){return window.io('https://autoscoring-socket.dartsorakel.com',{autoConnect:false,forceNew:true})}
  function closeSocket(socket){if(socket){socket.removeAllListeners();socket.disconnect()}}
- function join(socket,board){socket.emit('join',{board_id:board})}
+ function join(socket,board){socket.emit('join',{board_id:board,client_role:'app'})}
  // Socket heartbeat alone does not prove the board is delivering observations.
  function hasScoreData(score){
    return !!score?.throwId&&!score.calibrationError&&score.observations?.some(o=>Number.isInteger(o.Cam)&&o.Cam>=0&&o.Cam<=3&&Number.isFinite(o.dx)&&Number.isFinite(o.dy)&&Number.isFinite(o.score));
  }
+ // board_status is a relay object; tolerate a JSON string for older clients.
+ // Only retain whitelisted operational fields (no board IDs or raw diagnostics).
+ function readBoardStatus(input){
+   if(typeof input==='string'){try{input=JSON.parse(input)}catch{return null}}
+   if(!input||typeof input!=='object'||Array.isArray(input)||typeof input.status!=='string')return null;
+   const known=['error','very_slow_event','slow_event','no_ping','idle','in_game'];
+   const status=known.includes(input.status)?input.status:'unknown';
+   const problems=Array.isArray(input.problems)?input.problems.filter(p=>typeof p==='string'):null;
+   const calibrationFailed=problems?.some(p=>p==='calibration_failed'||p==='board_calibration_error')||typeof input.calibration_failure_message==='string'&&!!input.calibration_failure_message.trim();
+   const connected=typeof input.board_connected==='boolean'?input.board_connected:null;
+   const lastCalibrationAt=Number.isFinite(input.last_calibration_at)&&input.last_calibration_at>0?input.last_calibration_at:null;
+   const fault=calibrationFailed?'calibration_error':connected===false||status==='no_ping'?'board_offline':status==='error'?'board_error':'';
+   const ready=!fault&&['idle','in_game'].includes(status)&&connected!==false&&lastCalibrationAt!==null&&problems?.length===0;
+   const slow=['slow_event','very_slow_event'].includes(status);
+   return {status,connected,lastCalibrationAt,ready,slow,fault,problemCount:problems?.length??null};
+ }
  function connectionFault(reason,tr){
    if(reason==='calibration_changed')return tr('Kalibrering endret. Kontroller runden manuelt før ny tilkobling.','Calibration changed. Check the visit manually before reconnecting.');
    if(['calibration-failed','board-calibration-error','calibration_error'].includes(reason))return tr('Kalibreringsfeil. Kalibrer SEER på nytt før du kobler til.','Calibration error. Recalibrate SEER before reconnecting.');
+   if(reason==='board_offline')return tr('SEER-enheten er frakoblet. Kontroller strøm og nettverk. Manuell scoring aktiv.','SEER board offline. Check power and network. Manual scoring active.');
+   if(reason==='board_error')return tr('SEER melder en enhetsfeil. Kontroller enheten. Manuell scoring aktiv.','SEER reports a device error. Check the board. Manual scoring active.');
+   if(reason==='join_refused')return tr('SEER avviste tilkoblingen. Kontroller tilgang og Board ID.','SEER refused the connection. Check access and Board ID.');
    if(reason==='heartbeat_timeout')return tr('SEER svarer ikke. Manuell scoring aktiv.','SEER not responding. Manual scoring active.');
    if(reason==='disconnected'||reason==='connect_error')return tr('SEER frakoblet. Manuell scoring aktiv.','SEER disconnected. Manual scoring active.');
    return '';
  }
- function renderConnectionStatus(el,tr,{connected,connecting,hasData,ready,fault}){
-   const state=fault?'error':connecting?'connecting':!connected?'manual':!hasData?'waiting_data':ready?'ready':'waiting_board';
-   const labels={error:tr('Feil · Manuell','Error · Manual'),connecting:tr('Kobler til …','Connecting …'),manual:tr('Manuell','Manual'),waiting_data:tr('Venter på kastdata','Waiting for board data'),ready:tr('Tilkoblet · Klar','Connected · Ready'),waiting_board:tr('Tilkoblet · Venter','Connected · Waiting')};
-   el.dataset.seerState=state;el.textContent=(connected||fault?'● ':'')+labels[state];el.style.color=({error:'#ff8c9a',connecting:'#ffc67d',waiting_data:'#ffc67d',waiting_board:'#ffc67d',ready:'#70e3aa',manual:''})[state];
+ function renderConnectionStatus(el,tr,{connected,connecting,hasData,ready,fault,health=null}){
+   const state=fault?'error':connecting?'connecting':!connected?'manual':health?.slow?'slow':!(hasData||health?.ready)?'waiting_data':ready?'ready':'waiting_board';
+   const labels={error:tr('Feil · Manuell','Error · Manual'),connecting:tr('Kobler til …','Connecting …'),manual:tr('Manuell','Manual'),slow:tr('Tilkoblet · Treg','Connected · Slow'),waiting_data:tr('Venter på kastdata','Waiting for board data'),ready:tr('Tilkoblet · Klar','Connected · Ready'),waiting_board:tr('Tilkoblet · Venter','Connected · Waiting')};
+   el.dataset.seerState=state;el.textContent=(connected||fault?'● ':'')+labels[state];el.style.color=({error:'#ff8c9a',connecting:'#ffc67d',waiting_data:'#ffc67d',waiting_board:'#ffc67d',slow:'#ffc67d',ready:'#70e3aa',manual:''})[state];
  }
  function buildCompactPanel(panel,tr){
    panel.classList.add('seer-panel');
@@ -412,7 +431,7 @@
    // Same compact SEER component; the caller owns game rules and turn binding.
    $('saDarts').hidden=true;
    for(let i=0;i<3;i++)$('saTile'+i).onclick=()=>openPicker(i);
-   let owner=true,socket=null,connecting=false,connected=false,timer=null,visit=null,phase='guard',bound=null,overrides=[null,null,null],records=[],aliases=Core.aliaser(),boardIndex=0,board=null,authEpoch=0,committing=false,notice='',picker=null,pending=null,occupied=false,sawMiss=false,sawOther=false,lastCompleteEmpty=false,lastPing=0,autoAttempted=false,recoveryHint='',verifiedRecovery=null,firstStartPending=false,startupAllowed=false,confirmationPending=false,holdUntil=0,commitDirty=false,hasData=false,fault='';
+   let owner=true,socket=null,connecting=false,connected=false,timer=null,visit=null,phase='guard',bound=null,overrides=[null,null,null],records=[],aliases=Core.aliaser(),boardIndex=0,board=null,authEpoch=0,committing=false,notice='',picker=null,pending=null,occupied=false,sawMiss=false,sawOther=false,lastCompleteEmpty=false,lastPing=0,autoAttempted=false,recoveryHint='',verifiedRecovery=null,firstStartPending=false,startupAllowed=false,confirmationPending=false,holdUntil=0,commitDirty=false,hasData=false,fault='',health=null;
    const recovery=Core.createSingleDartRecovery(),diagnostic=Core.createRemovalDiagnostic(),hitDiagnostic=Core.createHitEvidenceDiagnostic();
    const proposal=()=>visit?[1,2,3].map(n=>Core.select(visit.darts.get(n),SeerVisit)):[null,null,null];
    const tracked=()=>[1,2,3].map(n=>!!visit?.darts.has(n));
@@ -502,7 +521,7 @@
      layout?.(connected||connecting,!!socket);
      // Optional display-only hook; never changes tracking, removal or scoring.
      renderPreview?.(capture?{context:c,hits:h.slice(),tracked:tracked()}:null);
-     Core.renderConnectionStatus($('saConnection'),tr,{connected,connecting,hasData,ready:capture,fault});
+     Core.renderConnectionStatus($('saConnection'),tr,{connected,connecting,hasData,ready:capture,fault,health});
      const label=(v,i)=>v==='MISS'?tr('BOM','MISS'):v==='D25'?'BULL':v==='S25'?'25':v||(tracked()[i]?'?':'–');
      $('saLiveDarts').hidden=!capture;
      $('saCompactHits').textContent=h.map(label).join(' · ');
@@ -520,8 +539,8 @@
      $('saRearm').hidden=!canRearm;$('saRearm').disabled=!canRearm||confirmationPending;
      $('saRearm').textContent=initialStart?'Start!':tr('Skiven er tom – fortsett','Board empty – continue');
      $('saStatus').textContent=initialStart?tr('Sørg for at skiven er tom før du starter.','Make sure the board is empty before starting.'):
-       notice||(committing?tr('Lagrer score …','Saving score …'):connecting?tr('Kobler til …','Connecting …'):!connected?tr('Manuell scoring aktiv.','Manual scoring active.'):!hasData?tr('Venter på kastdata fra SEER. Første kast kan registreres etter Start.','Waiting for SEER board data. First throw can be captured after Start.'):!c?tr('Venter på spillerens tur.','Waiting for human turn.'):phase==='guard'?tr('Venter på stabil tom skive.','Waiting for stable empty board.'):phase==='resolve'?tr('Kontroller uavklarte piler.','Check unresolved darts.'):occupied?tr('Ta ut pilene for å registrere runden.','Remove darts to register the visit.'):tr('Klar for kast.','Ready for throws.'));
-     if(initialStart&&!hasData)$('saStatus').textContent=tr('Bekreft tom skive med Start. Venter fortsatt på kastdata.','Confirm empty board with Start. Still waiting for board data.');
+       notice||(committing?tr('Lagrer score …','Saving score …'):connecting?tr('Kobler til …','Connecting …'):!connected?tr('Manuell scoring aktiv.','Manual scoring active.'):!(hasData||health?.ready)?tr('Venter på kastdata fra SEER. Første kast kan registreres etter Start.','Waiting for SEER board data. First throw can be captured after Start.'):!c?tr('Venter på spillerens tur.','Waiting for human turn.'):phase==='guard'?tr('Venter på stabil tom skive.','Waiting for stable empty board.'):phase==='resolve'?tr('Kontroller uavklarte piler.','Check unresolved darts.'):occupied?tr('Ta ut pilene for å registrere runden.','Remove darts to register the visit.'):tr('Klar for kast.','Ready for throws.'));
+     if(initialStart&&!(hasData||health?.ready))$('saStatus').textContent=tr('Bekreft tom skive med Start. Venter fortsatt på kastdata.','Confirm empty board with Start. Still waiting for board data.');
      if(connected&&recoveryHint)$('saStatus').textContent+=' · '+recoveryHint;
      $('saResume').hidden=!!socket||connecting||committing||!account?.board;
      $('saManual').hidden=!socket&&!connecting;
@@ -539,24 +558,33 @@
      if(socket||connecting)record(reason);
      authEpoch++;const previous=socket;socket=null;connecting=false;connected=false;Core.closeSocket(previous);
      if(timer!==null){clearInterval(timer);timer=null}
-     fault=Core.connectionFault(reason,tr);hasData=false;
+     fault=Core.connectionFault(reason,tr);hasData=false;health=null;
      guard(fault);visit=null;firstStartPending=false;
      if(fault){$('saDetails').open=true;}
      layout?.(false);sync();
    }
    async function connect(){
      if(!owner||socket||connecting||committing||!account?.board)return;
-     autoAttempted=true;const ticket=++authEpoch;connecting=true;notice='';fault='';hasData=false;sync();
+     autoAttempted=true;const ticket=++authEpoch;connecting=true;notice='';fault='';hasData=false;health=null;sync();
      try{
        const fresh=await window.DartArenaSeerAccount.load();if(ticket!==authEpoch||!owner)return;
        if(!fresh?.board||fresh.userId!==account.userId)throw Error('Owner');
        await Core.loadDependencies();if(ticket!==authEpoch||!owner)return;
        visit=Core.createTracker(SeerTrackingV2,{stablePlurality:true});guard();board='board-'+(++boardIndex);record('connect_attempt');
        const s=Core.createSocket();socket=s;connecting=false;
-       s.on('connect',()=>{if(socket!==s||!owner)return;connected=true;hasData=false;lastPing=Date.now();guard();firstStartPending=true;startupAllowed=!!context();record('connected');Core.join(s,fresh.board);sync()});
+       s.on('connect',()=>{if(socket!==s||!owner)return;connected=true;hasData=false;health=null;lastPing=Date.now();guard();firstStartPending=true;startupAllowed=!!context();record('connected');Core.join(s,fresh.board);sync()});
        s.on('disconnect',()=>{if(socket===s)stop('disconnected')});
        s.on('connect_error',()=>{if(socket===s)stop('connect_error')});
        s.on('ping',()=>{if(socket===s){lastPing=Date.now();record('ping');sync()}});
+       s.on('board_status',input=>{
+         if(socket!==s||!connected)return;
+         const status=Core.readBoardStatus(input);if(!status)return;
+         health=status;record('board_status',status);
+         if(status.fault){stop(status.fault);return}
+         sync();
+       });
+       s.on('join_refused',()=>{if(socket===s)stop('join_refused')});
+       s.on('calibration-successfully',()=>{if(socket===s){record('calibration-successfully');sync()}});
        for(const name of ['calibration-failed','board-calibration-error'])s.on(name,()=>{if(socket===s)stop(name)});
        s.on('score',input=>{
          if(socket!==s||!owner||!connected)return;lastPing=Date.now();
@@ -655,5 +683,5 @@
    window.addEventListener('pagehide',()=>{autoAttempted=true;stop('page_left')});
    element.hidden=false;sync();return {sync,stop,reset(){stop('match_reset');autoAttempted=false;sync()}};
  }
- return Object.freeze({mountVisitPanel,timing,points,missEvidence,createTracker,select,earlyResolvedVisit,resolveVisit,cleanScore,aliaser,hasBoardDart,completeEmptySnapshot,hasEmptyEvidence,hasRemovalEvidence,createSingleDartRecovery,createRemovalDiagnostic,createHitEvidenceDiagnostic,mergeVerifiedRecovery,tryStartupRearm,createStartupWatch,createRemovalWatch,loadDependencies,createSocket,closeSocket,join,hasScoreData,connectionFault,renderConnectionStatus,buildCompactPanel});
+ return Object.freeze({mountVisitPanel,timing,points,missEvidence,createTracker,select,earlyResolvedVisit,resolveVisit,cleanScore,aliaser,hasBoardDart,completeEmptySnapshot,hasEmptyEvidence,hasRemovalEvidence,createSingleDartRecovery,createRemovalDiagnostic,createHitEvidenceDiagnostic,mergeVerifiedRecovery,tryStartupRearm,createStartupWatch,createRemovalWatch,loadDependencies,createSocket,closeSocket,join,hasScoreData,readBoardStatus,connectionFault,renderConnectionStatus,buildCompactPanel});
 });
