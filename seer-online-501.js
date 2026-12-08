@@ -1,4 +1,4 @@
-// Owner-only online and tournament 501 adapter. All tracking and visit resolution stay in
+// Owner-only online and tournament X01 adapter. All tracking and visit resolution stay in
 // seer-core / seer-live-501. All writes stay in the existing X01 controller.
 (function(root){
  'use strict';
@@ -6,12 +6,20 @@
  const $=id=>document.getElementById(id);
  const validId=id=>/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id||'');
  const flag=v=>v===true||String(v).toLowerCase()==='true';
+ const stageOf=m=>Number(m?.game_config?.chicago_stage||m?.current_leg||1);
+ const doubleIn=m=>flag(m?.game_config?.chicago)?stageOf(m)===1:flag(m?.game_config?.double_in)||flag(m?.game_config?.doubleIn);
  function supported(m){
-   return !!m&&validId(m.id)&&m.status==='playing'&&m.game_variant==='x01'&&Number(m.game)===501&&
-     !flag(m.game_config?.chicago)&&!flag(m.game_config?.double_in)&&!flag(m.game_config?.doubleIn);
+   if(!m||!validId(m.id)||m.status!=='playing'||m.game_variant!=='x01')return false;
+   const game=Number(m.game);
+   if(flag(m.game_config?.chicago))return stageOf(m)===1&&game===301||stageOf(m)===3&&game===501;
+   return [170,301,501,1001,2001].includes(game)&&(!doubleIn(m)||game===301);
  }
+ // A 301 opening cannot bust from 301 in three darts, so a remaining
+ // score of 301 is sufficient to identify a player who has not opened.
+ function needsOpening(m,rest){return doubleIn(m)&&Number(m.game)===301&&rest===301}
+ const stageKey=m=>flag(m.game_config?.chicago)?'chicago_'+stageOf(m):'x01_'+Number(m.game);
  const roomKey=(challenge,user)=>'dartarena-seer-online-room:'+challenge+':'+user;
- const matchKey=(match,user)=>'dartarena-seer-online-match:'+match+':'+user;
+ const matchKey=(match,user)=>'dartarena-seer-online-match:'+match.id+':'+user+(flag(match.game_config?.chicago)?':'+stageKey(match):'');
  function read(key){try{return sessionStorage.getItem(key)}catch{return null}}
  function write(key,value){try{sessionStorage.setItem(key,value);return true}catch{return false}}
  function remove(key){try{sessionStorage.removeItem(key)}catch{}}
@@ -36,11 +44,11 @@
    if(!supported(match)||roomAccount?.userId!==user||!roomChallenge||
        ![match.player1_id,match.player2_id].includes(user))return;
    // Preference is only a local UX choice, never an authorization claim.
-   const key=matchKey(match.id,user);
+   const key=matchKey(match,user);
    if(read(key)!==null)return; // preserve manual fallback during a rejoin
    if(roomChoice?.checked&&read(roomKey(roomChallenge,user))==='seer')write(key,'seer');
  }
- root.DartArenaSeerOnline=Object.freeze({rememberMatch});
+ root.DartArenaSeerOnline=Object.freeze({rememberMatch,supported,needsOpening,stageKey});
  async function setupRoom(){
    const game=$('roomGame'),state=root.DartArenaChallengeRoomState;
    if(!game||!state||!validId(state.challengeId?.()))return;
@@ -53,8 +61,8 @@
      label.setAttribute('data-no-i18n','');
      const check=document.createElement('input');check.type='checkbox';check.id='seerOnlineRoomToggle';
      const copy=document.createElement('span'),title=document.createElement('strong'),hint=document.createElement('small');
-     title.textContent=tr('SEER · 501 (Owner beta)','SEER · 501 (Owner beta)');
-     hint.textContent=tr('Automatisk scoring i vanlig 501-kamp. Anbefalt: oppvarmingskamp først.','Automatic scoring in a regular 501 match. Recommended: warm-up match first.');
+     title.textContent='SEER · X01 (Owner beta)';
+     hint.textContent=tr('Automatisk scoring i X01. Anbefalt: oppvarmingskamp først.','Automatic X01 scoring. Recommended: warm-up match first.');
      copy.append(title,hint);label.append(check,copy);game.closest('label').after(label);
      roomChoice=check;const key=roomKey(challenge,a.userId);
      check.checked=read(key)==='seer';
@@ -75,7 +83,7 @@
    const isTournament=tournamentPage();
    // Tournament 501 starts in manual mode unless this exact match was opted in.
    // Account authorization is still checked before mounting any controls.
-   const id=m.id,key=matchKey(id,me),mode=read(key)??(isTournament?'manual':null);
+   const id=m.id,key=matchKey(m,me),initialStage=stageKey(m),mode=read(key)??(isTournament||flag(m.game_config?.chicago)?'manual':null);
    if(!['seer','manual'].includes(mode)||attemptedId===id)return;
    attemptedId=id;booting=true;
    let mount=null,preview=null,locked=false,token=null,terminal=false,unconfirmed=false;
@@ -94,12 +102,12 @@
      const player=m.player1_id===me?0:1;
      function context(){
        const row=state.match(),rest=Number(player===0?row?.player1_score:row?.player2_score);
-       if(closed||terminal||!supported(row)||row.id!==id||row.turn_player_id!==me||
+       if(closed||terminal||!supported(row)||row.id!==id||stageKey(row)!==initialStage||row.turn_player_id!==me||
            typeof row.updated_at!=='string'||!row.updated_at||!Number.isInteger(rest)||rest<2||!score.available())return null;
        if(!token||token.revision!==row.updated_at||token.rest!==rest||token.leg!==row.current_leg||token.set!==row.current_set){
          token={revision:row.updated_at,rest,leg:row.current_leg,set:row.current_set};
        }
-       return {state:token,rest,player,stage:isTournament?'tournament_501':'online_501'};
+       return {state:token,rest,player,opening:needsOpening(row,rest),stage:(isTournament?'tournament_':'online_')+initialStage};
      }
      function layout(enabled,pendingSocket=false){
        const next=!closed&&!terminal&&(!!enabled||!!pendingSocket);
@@ -113,13 +121,13 @@
      }
      function renderPreview(frame){
        if(!frame||!frame.hits.some(Boolean)&&!frame.tracked.some(Boolean)){preview.hidden=true;return}
-       const p=X01.previewVisit(frame.context.rest,frame.hits,frame.tracked);
-       preview.hidden=false;preview.textContent=tr('Rest: ','Left: ')+(p.rest===null?'–':p.rest)+(p.kind==='bust'?' · BUST':p.kind==='checkout'?' · CHECKOUT':'');
+       const p=X01.previewVisit(frame.context.rest,frame.hits,frame.tracked,frame.context.opening);
+       preview.hidden=false;preview.textContent=(frame.context.opening?tr('Double-in · Score: ','Double-in · Score: ')+p.total+' · ':'')+tr('Rest: ','Left: ')+(p.rest===null?'–':p.rest)+(p.kind==='bust'?' · BUST':p.kind==='checkout'?' · CHECKOUT':'');
        preview.dataset.kind=p.kind;
      }
      async function commit(expected,hits){
        const c=context();if(!c||c.state!==expected||!locked)return false;
-       const proposal=X01.proposal(c.rest,[...hits,...Array(3-hits.length).fill(null)]);
+       const proposal=X01.proposal(c.rest,[...hits,...Array(3-hits.length).fill(null)],c.opening);
        if(!proposal)return false;
        unconfirmed=true;write(key,'manual');
        let accepted=false;
@@ -133,12 +141,12 @@
      mountedId=id;
      panel=Core.mountVisitPanel({element:mount,db:a.db,account:{...a,defaultEnabled:mode==='seer'},context,
        resolveResult(c,hits,tracked,missOnly){
-         const r=X01.removedVisit(c.rest,hits,tracked,missOnly);
+         const r=X01.removedVisit(c.rest,hits,tracked,missOnly,c.opening);
          return r?.p?.kind==='bust'?{...r,p:{...r.p,score:0}}:r;
        },
-       commit,layout,renderPreview,logFormat:'dartarena-seer-online-501-v1',logPrefix:isTournament?'dartarena-seer-tournament-501':'dartarena-seer-online-501',showTotal:()=>true});
+       commit,layout,renderPreview,logFormat:'dartarena-seer-online-501-v1',logPrefix:'dartarena-seer-'+(isTournament?'tournament-':'online-')+initialStage,showTotal:()=>true});
      // Fresh tournament matches are manual; make the connect action visible.
-     if(isTournament&&mode==='manual')mount.querySelector('#saDetails').open=true;
+     if(mode==='manual')mount.querySelector('#saDetails').open=true;
      // Presentation only: group the existing live tiles, rest and footer without
      // rebuilding controls or touching the shared tracker and score callbacks.
      const live=mount.querySelector('#saLiveDarts'),footer=mount.querySelector('#saFooter');
@@ -148,7 +156,7 @@
      }
      function update(){
        const row=state.match();
-       if(!row||row.id!==id||!supported(row)){
+       if(!row||row.id!==id||!supported(row)||stageKey(row)!==initialStage){
          if(unconfirmed){panel.sync();return}
          if(!terminal){terminal=true;remove(key);panel.stop();score.setLocked(false);document.body.classList.remove('seer-online-active');preview.hidden=true;mount.hidden=true}
        }else panel.sync();
