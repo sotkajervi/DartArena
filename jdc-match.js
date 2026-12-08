@@ -7,6 +7,8 @@
   const TIER_LABELS={white:'White',purple:'Purple',yellow:'Yellow',green:'Green',blue:'Blue',red:'Red',black:'Black',gold:'Gold'};
   const HIT_LABELS={M:'Bom',S:'Single',D:'Double',T:'Triple',H:'Treff'};
   let session=null,match=null,turns=[],names={},pendingCodes=[],pendingTurnNo=null,busy=false,pollTimer=null;
+  let seerBridge=null,seerToken=null;
+  const seerBlocked=()=>!!seerBridge?.blocked();
 
   const badgeFor=score=>score>=1250?'gold':score>=850?'black':score>=700?'red':score>=600?'blue':score>=450?'green':score>=300?'yellow':score>=150?'purple':'white';
   const TIERS=[
@@ -150,7 +152,7 @@
       const {data:p}=await db.from('profiles').select('id,username').in('id',[m.player1_id,m.player2_id]);
       names=Object.fromEntries((p||[]).map(x=>[x.id,x.username]));
     }
-    render();
+    render();seerBridge?.recovered();
   }
 
   function render(){
@@ -179,14 +181,14 @@
       $('winnerText').textContent=match.winner_id?`${names[match.winner_id]||'Vinner'} vinner ${match.player1_score}–${match.player2_score}`:`Uavgjort ${match.player1_score}–${match.player2_score}`;
       const mineScore=myId()===match.player1_id?Number(match.player1_score||0):Number(match.player2_score||0),badge=badgeFor(mineScore);
       $('tierText').textContent=`Din offisielle score: ${mineScore} • ${TIER_LABELS[badge]} tier`;
-      document.dispatchEvent(new Event('dartarena-jdc-online-finished'));
+      seerBridge?.sync();document.dispatchEvent(new Event('dartarena-jdc-online-finished'));
       return;
     }
     if(match.status==='cancelled'){
       pendingCodes=[];pendingTurnNo=null;clearSelected();
       $('phaseTitle').textContent='AVBRUTT';$('targetValue').textContent='–';$('dartMeta').textContent='Kampen er avbrutt';setStableText('turnText','Avbrutt');
       $('shanghaiActions').classList.add('hidden');$('doubleActions').classList.add('hidden');$('undoBtn').disabled=true;
-      $('cancelMatchBtn').classList.add('hidden');$('closeMatchBtn').classList.remove('hidden');$('closeMatchBtn').textContent='Til lobby';
+      $('cancelMatchBtn').classList.add('hidden');$('closeMatchBtn').classList.remove('hidden');$('closeMatchBtn').textContent='Til lobby';seerBridge?.sync();
       return;
     }
 
@@ -208,9 +210,10 @@
     }
     $('shanghaiActions').classList.toggle('hidden',pos.kind!=='shanghai');
     $('doubleActions').classList.toggle('hidden',pos.kind!=='double');
-    document.querySelectorAll('#shanghaiActions button,#doubleActions button').forEach(b=>b.disabled=!mine||busy||pendingCodes.length>=pos.max);
-    $('undoBtn').disabled=busy||(!pendingCodes.length&&!turns.some(t=>t.player_id===myId()));
+    document.querySelectorAll('#shanghaiActions button,#doubleActions button').forEach(b=>b.disabled=!mine||busy||seerBlocked()||pendingCodes.length>=pos.max);
+    $('undoBtn').disabled=busy||seerBlocked()||(!pendingCodes.length&&!turns.some(t=>t.player_id===myId()));
     selectLast();
+    seerBridge?.sync();
     if(pendingCodes.length){
       const selected=pendingCodes.map((c,i)=>pos.kind==='double'?`${pos.targets[i]}: ${HIT_LABELS[c]||c}`:(HIT_LABELS[c]||c)).join(' • ');
       setMessage(`Valgt: ${selected}${pos.kind==='double'&&pendingCodes.length<pos.max?'':' • Enter registrerer'}`);
@@ -218,17 +221,17 @@
   }
 
   function queueShanghai(code){
-    if(!isMyTurn()||busy)return;
+    if(!isMyTurn()||busy||seerBlocked())return;
     const pos=positionFor(currentTurnNo());if(pos.kind!=='shanghai'||pendingCodes.length>=3)return;
     pendingTurnNo=currentTurnNo();pendingCodes.push(code);render();
   }
   function queueDouble(code){
-    if(!isMyTurn()||busy)return;
+    if(!isMyTurn()||busy||seerBlocked())return;
     const pos=positionFor(currentTurnNo());if(pos.kind!=='double'||pendingCodes.length>=pos.max)return;
     pendingTurnNo=currentTurnNo();pendingCodes.push(code);render();
   }
   async function submitHits(codes){
-    if(!isMyTurn()||busy)return;
+    if(!isMyTurn()||busy||seerBlocked())return;
     busy=true;setMessage('Registrerer…');render();
     const {error}=await db.rpc('submit_jdc_match_turn',{p_match_id:matchId,p_hits:codes});
     busy=false;
@@ -236,17 +239,17 @@
     pendingCodes=[];pendingTurnNo=null;setMessage('Registrert.');await refresh();
   }
   function commitShanghai(){
-    if(!isMyTurn()||!pendingCodes.length)return;
+    if(!isMyTurn()||seerBlocked()||!pendingCodes.length)return;
     const codes=[...pendingCodes];while(codes.length<3)codes.push('M');submitHits(codes);
   }
   function commitDouble(){
-    if(!isMyTurn())return;
+    if(!isMyTurn()||seerBlocked())return;
     const pos=positionFor(currentTurnNo());
     if(pos.kind!=='double'||pendingCodes.length!==pos.max){setMessage(`Registrer alle ${pos.max} pilene før Enter.`);return}
     submitHits([...pendingCodes]);
   }
   async function undo(){
-    if(busy)return;
+    if(busy||seerBlocked())return;
     if(pendingCodes.length){pendingCodes.pop();render();return}
     busy=true;setMessage('Angrer…');render();
     const {error}=await db.rpc('undo_jdc_match_turn',{p_match_id:matchId});
@@ -259,8 +262,9 @@
     if(event.repeat||event.ctrlKey||event.metaKey||event.altKey)return;
     const tag=event.target?.tagName;if(tag==='INPUT'||tag==='TEXTAREA'||tag==='SELECT'||event.target?.isContentEditable)return;
     if(event.key==='Enter'&&match?.status==='finished'){event.preventDefault();goLobby();return}
+    if(seerBlocked())return;
     if(event.key==='Backspace'){event.preventDefault();undo();return}
-    if(!isMyTurn()||busy)return;
+    if(!isMyTurn()||busy||seerBlocked())return;
     const pos=positionFor(currentTurnNo());
     if(event.key==='Enter'){
       event.preventDefault();
@@ -276,6 +280,31 @@
     if(code){event.preventDefault();queueShanghai(code)}
   }
 
+  function bootSeer(){
+    const A=window.DartArenaSeerOnlineSpecial,anchor=$('shanghaiActions');
+    if(!A||!anchor||seerBridge)return;
+    function context(){
+      if(!isMyTurn()||busy||pendingCodes.length||!match.updated_at||countFor(myId())>=33)return null;
+      const turn=currentTurnNo(),key=match.id+':'+match.updated_at+':'+turn;
+      if(!seerToken||seerToken.key!==key)seerToken={key,revision:match.updated_at,turn,pos:positionFor(turn)};
+      return {state:seerToken,player:match.player1_id===myId()?0:1,stage:'jdc_'+turn};
+    }
+    seerBridge=A.host({anchor,user:myId,match:()=>match,context,
+      async send(expected,hits){
+        const p=A.jdcPlan(window.DartArenaSeerSpecial,expected.pos,hits);if(!p)return false;
+        const {data,error}=await db.rpc('submit_seer_jdc_turn',{p_match_id:matchId,p_expected_updated_at:expected.revision,p_expected_turn:expected.turn,p_hits:p.codes});
+        if(error||!data)throw error||Error('Missing acknowledgement');
+        return true;
+      },
+      refresh,render,layout:active=>{document.body.classList.toggle('seer-jdc-active',active);
+        for(const id of ['shanghaiActions','doubleActions'])$(id).style.display=active?'none':'';
+      },
+      resolveResult:(c,hits,tracked,missOnly)=>A.jdcResolve(window.DartArenaSeerCore,window.DartArenaSeerSpecial,c.state.pos,hits,tracked,missOnly),
+      logPrefix:'dartarena-seer-online-jdc',prepare:A.prepare,message:setMessage
+    });
+    seerBridge.sync();
+  }
+
   async function boot(){
     const {data:{session:s}}=await db.auth.getSession();session=s;if(!session)return location.replace('./');
     $('missBtn').onclick=()=>queueShanghai('M');$('singleBtn').onclick=()=>queueShanghai('S');$('doubleBtn').onclick=()=>queueShanghai('D');$('tripleBtn').onclick=()=>queueShanghai('T');
@@ -283,6 +312,7 @@
     $('closeMatchBtn').onclick=goLobby;
     document.addEventListener('keydown',keydown);
     await refresh();
+    bootSeer();
     pollTimer=setInterval(()=>refresh().catch(()=>{}),900);
   }
   window.addEventListener('pagehide',()=>clearInterval(pollTimer));
