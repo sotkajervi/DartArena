@@ -7,7 +7,7 @@ test('owner 501 connects with stored ID, auto scores once, removes automatically
   await p.route('**/*',async r=>{
    const u=new URL(r.request().url());
    if(u.hostname==='cdn.jsdelivr.net'&&u.pathname.includes('supabase'))return r.fulfill({contentType:'application/javascript',body:'window.supabase={createClient:()=>({auth:{getUser:async()=>({data:{user:{id:"owner",user_metadata:{seer_board_id:"test-board",seer_default_enabled:'+JSON.stringify(defaultOn)+'}}}}),onAuthStateChange:()=>{}},rpc:async()=>({data:true})})}'});
-   if(u.hostname==='cdn.jsdelivr.net'&&u.pathname.includes('socket.io'))return r.fulfill({contentType:'application/javascript',body:'window.io=()=>{window.socketCount=(window.socketCount||0)+1;const h={};window.mockScore=(name,payload)=>h[name]?.(payload);return {on:(n,f)=>h[n]=f,emit:(n,v)=>{window.joined=v.board_id},connect:()=>h.connect(),disconnect:()=>{},removeAllListeners:()=>{}}}'});
+   if(u.hostname==='cdn.jsdelivr.net'&&u.pathname.includes('socket.io'))return r.fulfill({contentType:'application/javascript',body:'window.io=()=>{window.socketCount=(window.socketCount||0)+1;const h={};window.mockScore=(name,payload)=>h[name]?.(payload);return {on:(n,f)=>h[n]=f,emit:(n,v)=>{window.joined=v.board_id;window.joinRole=v.client_role},connect:()=>h.connect(),disconnect:()=>{},removeAllListeners:()=>{}}}'});
    if(u.hostname!=='dartarena.test')return r.abort();
    const path=u.pathname.slice(1);if(!/^[A-Za-z0-9_./-]+$/.test(path)||path.includes('..')||!fs.existsSync(path)||!fs.statSync(path).isFile())return r.fulfill({status:404,body:''});
    if(['practice-cloud.js','role-visuals.js'].includes(path))return r.fulfill({contentType:'application/javascript',body:''});
@@ -160,6 +160,7 @@ test('owner 501 connects with stored ID, auto scores once, removes automatically
   await p.locator('#localName1').fill('A');await p.locator('#localName2').fill('B');await p.locator('#localStarter').selectOption('0');
   await p.locator('#localBestOf').selectOption('1');await p.locator('#localSetupForm button[type="submit"]').click();
   await p.waitForFunction(()=>window.joined==='test-board');a.equal(await p.locator('#localScore0').textContent(),'170');
+  a.equal(await p.locator('#saConnection').getAttribute('data-seer-state'),'waiting_data');
   // No camera snapshots: the original guarded manual fallback is a single
   // explicit, centered Start! action for the first visit only.
   await p.locator('#saRearm').waitFor({timeout:8000});
@@ -173,6 +174,11 @@ test('owner 501 connects with stored ID, auto scores once, removes automatically
   await p.locator('#saRearm').click();
   await p.waitForFunction(()=>!document.querySelector('#saDart0').disabled);
   a.equal(await p.locator('#saRearm').isVisible(),false);
+  a.equal(await p.locator('#saConnection').getAttribute('data-seer-state'),'waiting_data');
+  a.match(await p.locator('#saStatus').textContent(),/Venter på kastdata/);
+  a.equal(await p.evaluate(()=>window.joinRole),'app');
+  await p.evaluate(()=>window.mockScore('board_status',{status:'idle',board_connected:true,problems:[],last_calibration_at:Date.now()}));
+  a.equal(await p.locator('#saConnection').getAttribute('data-seer-state'),'ready');
   a.equal(await p.locator('#saFooter').evaluate(e=>e.classList.contains('seer-initial-start')),false);
   a.equal(await p.evaluate(()=>JSON.parse(localStorage.getItem('dartarena-local-h2h-state-v1')).visits.length),0);
   await p.evaluate(()=>{
@@ -187,8 +193,10 @@ test('owner 501 connects with stored ID, auto scores once, removes automatically
   a.equal(await p.locator('#localScore0').textContent(),'170');
   await p.waitForFunction(()=>!document.querySelector('#saDart0').disabled);
   await p.evaluate(()=>window.visit170([[60,20,3],[60,20,3],[50,50,1]]));
+  await p.evaluate(()=>{window.mockScore('hand_detected',{});window.mockScore('hand_detected',{});window.mockScore('score',[{id:'hand-phantom'},{calibration_id:'c'},...[0,1,2,3].map(Cam=>({Cam,darts:1,dx:400+Cam*10,dy:400,score:5,base_score:5,multiplier:1}))])});
+  a.equal(await p.locator('#saTileHit2').textContent(),'BULL');
   await p.waitForTimeout(600);a.equal(await p.locator('#localScore1').textContent(),'170');
-  await p.evaluate(()=>window.empty());await p.waitForFunction(()=>JSON.parse(localStorage.getItem('dartarena-local-h2h-state-v1')).status==='finished');
+  await p.evaluate(()=>window.mockScore('score',[{id:'hand-confirmed-empty'},{calibration_id:'c',is_additional_capture:1},...[0,1,2,3].map(Cam=>({Cam,darts:0,dx:0,dy:0,score:0}))]));await p.waitForFunction(()=>JSON.parse(localStorage.getItem('dartarena-local-h2h-state-v1')).status==='finished');
   await p.waitForFunction(()=>document.querySelector('#saConnection').textContent.includes('Manuell')||document.querySelector('#saConnection').textContent.includes('Manual'));
   await p.evaluate(()=>{window.mockScore('ping');window.empty()});
   const finished170=await p.evaluate(()=>JSON.parse(localStorage.getItem('dartarena-local-h2h-state-v1')));
@@ -207,6 +215,9 @@ test('owner 501 connects with stored ID, auto scores once, removes automatically
   a.equal(exported.gameFormat,170);
   a.equal(exported.format,'dartarena-seer-v1');
   a.equal(exported.events.filter(e=>e.event==='visit_confirmed').at(-1).confirmation.kind,'checkout');
+  a.equal(exported.events.filter(e=>e.event==='hand_detected').length,1);
+  a.ok(exported.events.some(e=>e.event==='collecting_score_ignored'));
+  a.ok(exported.events.some(e=>e.event==='additional_empty_confirmed'));
   a.equal(exported.events.at(-1).event,'match_finished');
   a.equal(JSON.stringify(exported).includes('test-board'),false);
   // New formats: account default preconnect, first dart previews, modal
@@ -333,6 +344,8 @@ test('owner 501 connects with stored ID, auto scores once, removes automatically
   await p.evaluate(()=>{window.calFrame('auto4');window.calFrame('auto4');});
   await p.waitForFunction(()=>!document.querySelector('#saDart0').disabled);
   await p.evaluate(()=>window.calFrame('bad',[],true));
+  a.equal(await p.locator('#saConnection').getAttribute('data-seer-state'),'error');
+  a.match(await p.locator('#saStatus').textContent(),/Kalibreringsfeil/);
   await p.waitForFunction(()=>/Manuell|Manual/.test(document.querySelector('#saConnection').textContent));
   a.equal(await p.evaluate(()=>JSON.parse(localStorage.getItem('dartarena-local-h2h-state-v1')).visits.length),5);
   a.deepEqual(errors,[]);
@@ -348,7 +361,7 @@ test('DIDO and AI Rival share owner SEER, including human-only capture',async()=
   await p.route('**/*',async r=>{
    const u=new URL(r.request().url());
    if(u.hostname==='cdn.jsdelivr.net'&&u.pathname.includes('supabase'))return r.fulfill({contentType:'application/javascript',body:'window.supabase={createClient:()=>({auth:{getUser:async()=>({data:{user:{id:"owner",user_metadata:{seer_board_id:"test-board",seer_default_enabled:false}}}}),getSession:async()=>({data:{session:null}}),onAuthStateChange:()=>{}},rpc:async()=>({data:'+JSON.stringify(owner)+'})})}'});
-   if(u.hostname==='cdn.jsdelivr.net'&&u.pathname.includes('socket.io'))return r.fulfill({contentType:'application/javascript',body:'window.io=()=>{window.socketCount=(window.socketCount||0)+1;const h={};window.mockScore=(name,payload)=>h[name]?.(payload);return {on:(n,f)=>h[n]=f,emit:(n,v)=>{window.joined=v.board_id},connect:()=>h.connect(),disconnect:()=>{},removeAllListeners:()=>{}}}'});
+   if(u.hostname==='cdn.jsdelivr.net'&&u.pathname.includes('socket.io'))return r.fulfill({contentType:'application/javascript',body:'window.io=()=>{window.socketCount=(window.socketCount||0)+1;const h={};window.mockScore=(name,payload)=>h[name]?.(payload);return {on:(n,f)=>h[n]=f,emit:(n,v)=>{window.joined=v.board_id;window.joinRole=v.client_role},connect:()=>h.connect(),disconnect:()=>{},removeAllListeners:()=>{}}}'});
    if(u.hostname==='cdn.jsdelivr.net'&&u.pathname.includes('tfjs'))return r.fulfill({contentType:'application/javascript',body:''});
    if(u.hostname!=='dartarena.test')return r.abort();
    const path=u.pathname.slice(1);

@@ -96,7 +96,7 @@ body.seer-online-active .score-entry,body.seer-online-active .da-mobile-x01-pad{
 #seerOnlineMount .seer-compact-summary{min-height:34px;padding:7px 12px;gap:8px}
 #seerOnlineMount .seer-compact-summary strong:first-child{letter-spacing:.07em;color:#f2ffff}
 #seerOnlineMount .seer-compact-summary #saConnection{font-weight:700}
-#seerOnlineMount .seer-compact-summary #saConnection[style*="color"]{color:#70e3aa!important}
+#seerOnlineMount .seer-compact-summary #saConnection[data-seer-state="ready"]{color:#70e3aa!important}
 #seerOnlineMount .seer-compact:not([open]) #saCompactHits,#seerOnlineMount .seer-compact:not([open]) #saTotal{display:none}
 #seerOnlineMount .seer-compact-arrow{margin-left:auto}
 #seerOnlineMount .seer-compact-footer{padding:6px 0 0;justify-content:center;gap:6px;text-align:center;color:#c2d8db;line-height:1.3}
@@ -134,3 +134,7 @@ body.match-page.match-tv-layout.standard-tv-layout.own-turn-focus.seer-online-ac
   #seerOnlineMount .seer-live-tile{min-height:52px}
   #seerOnlineMount .seer-live-tile strong{font-size:24px}
 }
+
+.seer-panel #saConnection[data-seer-state="error"]{color:#ff8c9a!important;font-weight:800}
+.seer-panel #saConnection[data-seer-state="waiting_data"],.seer-panel #saConnection[data-seer-state="waiting_board"],.seer-panel #saConnection[data-seer-state="connecting"]{color:#ffc67d!important}
+.seer-panel:has(#saConnection[data-seer-state="error"]) #saStatus{color:#ffb3bd;font-weight:700}

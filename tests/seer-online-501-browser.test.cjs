@@ -48,7 +48,7 @@ test('Online 501: explicit Owner choice, checked score revision, pending lock, o
    const page=await browser.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
    await page.route('**/*',async r=>{
      const u=new URL(r.request().url());
-     if(u.hostname==='cdn.jsdelivr.net'&&u.pathname.includes('socket.io'))return r.fulfill({contentType:mime.js,body:'window.io=()=>{window.socketCount=(window.socketCount||0)+1;const h={};window.mockScore=(n,p)=>h[n]?.(p);return {on:(n,f)=>h[n]=f,emit:()=>{},connect:()=>h.connect(),disconnect:()=>{},removeAllListeners:()=>{}}}'});
+     if(u.hostname==='cdn.jsdelivr.net'&&u.pathname.includes('socket.io'))return r.fulfill({contentType:mime.js,body:'window.io=()=>{window.socketCount=(window.socketCount||0)+1;const h={};window.mockScore=(n,p)=>h[n]?.(p);return {on:(n,f)=>h[n]=f,emit:(n,v)=>{if(n===\'join\')window.joinRole=v.client_role},connect:()=>h.connect(),disconnect:()=>{},removeAllListeners:()=>{}}}'});
      if(u.hostname!=='dartarena.test')return r.abort();
      const file=u.pathname.slice(1);
      if(file==='room.html'||file==='match.html'||file==='tournament-match-room.html')return r.fulfill({contentType:'text/html',body:fixture(opts)});
@@ -155,6 +155,70 @@ test('Online 501: explicit Owner choice, checked score revision, pending lock, o
    await p.setViewportSize({width:600,height:850});
    a.equal(await p.locator('#seerOnlineMount').evaluate(el=>getComputedStyle(el).position),'static');
    a.equal(await p.locator('#saTile0').isVisible(),true);
+   a.deepEqual(errors,[]);await p.close();
+  }
+  // Real log regression: ping-only connection, manual Start, interrupted calibration,
+  // manual fallback, reconnect, and a subsequent healthy first throw.
+  {
+   const {page:p,errors}=await open({owner:true,room:false,opted:true});await start(p);
+   const status=p.locator('#saConnection'),state=()=>status.getAttribute('data-seer-state');
+   a.equal(await state(),'waiting_data');
+   a.equal(await p.evaluate(()=>window.joinRole),'app');
+   await p.evaluate(()=>window.mockScore('ping'));
+   a.equal(await state(),'waiting_data');
+   a.match(await p.locator('#saStatus').textContent(),/Venter på kastdata/);
+   await p.evaluate(()=>window.throwDarts([[20,1]]));
+   a.equal(await state(),'ready');a.equal(await p.locator('#saTileHit0').textContent(),'S20');
+   await p.evaluate(()=>window.mockScore('score',[{id:'calibration-change'},{calibration_id:'new-calibration',has_calibration_error:false},...[0,1,2,3].map(Cam=>({Cam,darts:1,dx:100+Cam*10,dy:100,score:20,base_score:20,multiplier:1}))]));
+   a.equal(await state(),'error');
+   a.match(await p.locator('#saStatus').textContent(),/Kalibrering endret/);
+   a.equal(await p.locator('#matchScoreInput').isDisabled(),false);
+   a.equal(await p.evaluate(()=>window.calls.length),0);
+   await p.locator('#saResume').click();await p.locator('#saRearm').waitFor();await p.locator('#saRearm').click();await ready(p);
+   a.equal(await state(),'waiting_data');
+   await p.evaluate(()=>window.mockScore('ping'));
+   a.equal(await state(),'waiting_data');
+   await p.evaluate(()=>window.mockScore('calibration-failed'));
+   a.equal(await state(),'error');a.match(await p.locator('#saStatus').textContent(),/Kalibreringsfeil/);
+   await p.waitForTimeout(300);a.equal(await state(),'error');
+   a.equal(await p.locator('#matchScoreInput').isDisabled(),false);
+   await p.locator('#saResume').click();await p.locator('#saRearm').waitFor();await p.locator('#saRearm').click();await ready(p);
+   a.equal(await state(),'waiting_data');
+   await p.evaluate(()=>window.mockScore('board_status',{status:'idle',board_connected:true,problems:[],last_calibration_at:Date.now(),calibration_failure_message:null}));
+   a.equal(await state(),'ready');a.equal(await p.locator('#saTileHit0').textContent(),'–');
+   await p.evaluate(()=>window.mockScore('board_status',{status:'slow_event',board_connected:true,problems:[],last_calibration_at:Date.now()}));
+   a.equal(await state(),'slow');
+   await p.evaluate(()=>window.mockScore('board_status',{status:'in_game',board_connected:true,problems:[],last_calibration_at:Date.now()}));
+   a.equal(await state(),'ready');
+   await p.evaluate(()=>window.throwDarts([[20,3]]));
+   a.equal(await state(),'ready');
+   await p.evaluate(()=>{window.mockScore('hand_detected',{});window.mockScore('hand_detected',{});window.throwDarts([[20,3],[5,1]])});
+   a.equal(await p.locator('#saTileHit0').textContent(),'T20');
+   a.equal(await p.locator('#saTileHit1').textContent(),'–');
+   await p.evaluate(()=>window.mockScore('score',[{id:'invalid-confirmation'},{calibration_id:'c',is_additional_capture:1},...[0,1,2,3].map(Cam=>({Cam,dx:20,dy:20,score:5,base_score:5,multiplier:1}))]));
+   await p.waitForTimeout(700);a.equal(await p.evaluate(()=>window.calls.length),0);
+   await p.evaluate(()=>window.mockScore('score',[{id:'confirmed-empty'},{calibration_id:'c',is_additional_capture:1},...[0,1,2,3].map(Cam=>({Cam,darts:0,dx:0,dy:0,score:0}))]));
+   await p.waitForFunction(()=>window.visits===1);
+   a.equal(await p.evaluate(()=>window.calls.length),1);
+   a.equal(await p.evaluate(()=>window.calls[0].p_score),60);
+   await p.waitForTimeout(700);a.equal(await p.evaluate(()=>window.calls.length),1);
+   a.deepEqual(errors,[]);await p.close();
+  }
+  // A joined socket does not imply an online board. Errors restore manual mode.
+  {
+   const {page:p,errors}=await open({owner:true,room:false,opted:true});await start(p);
+   await p.evaluate(()=>window.mockScore('board_status',{status:'no_ping',board_connected:false,problems:[]}));
+   a.equal(await p.locator('#saConnection').getAttribute('data-seer-state'),'error');
+   a.match(await p.locator('#saStatus').textContent(),/SEER-enheten er frakoblet/);
+   a.equal(await p.locator('#matchScoreInput').isDisabled(),false);
+   a.equal(await p.evaluate(()=>window.calls.length),0);
+   await p.locator('#saResume').click();await p.locator('#saRearm').waitFor();await p.locator('#saRearm').click();await ready(p);
+   await p.evaluate(()=>window.mockScore('board_status',{status:'error',board_connected:true,problems:['calibration_failed'],calibration_failure_message:'private diagnostic'}));
+   a.match(await p.locator('#saStatus').textContent(),/Kalibreringsfeil/);
+   a.equal(await p.evaluate(()=>window.calls.length),0);
+   await p.locator('#saResume').click();await p.locator('#saRearm').waitFor();await p.locator('#saRearm').click();await ready(p);
+   await p.evaluate(()=>window.mockScore('join_refused',{}));
+   a.match(await p.locator('#saStatus').textContent(),/avviste tilkoblingen/);
    a.deepEqual(errors,[]);await p.close();
   }
   // Lost reply: server accepted exactly once, refresh reconciles it, SEER stops and never retries.
