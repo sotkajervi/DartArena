@@ -4,7 +4,7 @@
  'use strict';
  if(root.DartArenaSeerOnline)return;
  const $=id=>document.getElementById(id);
- const validId=id=>/^[0-9a-f]{8}-[0-9a-f]{27}$/i.test(id||'');
+ const validId=id=>/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id||'');
  const flag=v=>v===true||String(v).toLowerCase()==='true';
  function supported(m){
    return !!m&&validId(m.id)&&m.status==='playing'&&m.game_variant==='x01'&&Number(m.game)===501&&
