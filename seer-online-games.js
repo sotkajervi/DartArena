@@ -70,10 +70,51 @@
      return {sync(){if(!closed)panel.sync()},stop};
    }catch(e){closed=true;panel?.stop();element?.remove();layout(false);release();console.warn('SEER unavailable; manual scoring remains active',e);return null}
  }
+ // Cricket: preserve the physical order and actual number of darts. Hits
+ // outside the seven scoring targets are genuine misses, not uncertain slots.
+ function cricketDart(hit){
+   if(hit==='MISS')return {target:'MISS',mult:0};
+   const m=/^([SDT])([1-9]|1[0-9]|20|25)$/.exec(hit||'');
+   if(!m||m[1]==='T'&&m[2]==='25')throw Error('Invalid SEER dart');
+   const n=Number(m[2]),mult={S:1,D:2,T:3}[m[1]];
+   return n===25?{target:'B',mult}:n>=15&&n<=20?{target:String(n),mult}:{target:'MISS',mult:0};
+ }
+ function cricketPlan(state,hits){
+   if(!state||!Array.isArray(hits)||hits.length<1||hits.length>3)return null;
+   const targets=['20','19','18','17','16','15','B'],own={...state.own},opp=state.opp;
+   let points=Number(state.points),scored=0;const darts=[];
+   if(!opp||!Number.isFinite(points)||!Number.isFinite(state.opponentPoints)||!targets.every(t=>Number.isInteger(own[t])&&own[t]>=0&&own[t]<=3&&Number.isInteger(opp[t])&&opp[t]>=0&&opp[t]<=3))return null;
+   for(let i=0;i<hits.length;i++){
+     let d;try{d=cricketDart(hits[i])}catch{return null}
+     darts.push(d);
+     if(d.target!=='MISS'){
+       const t=d.target,extra=Math.max(0,d.mult-Math.max(0,3-own[t]));
+       own[t]=Math.min(3,own[t]+d.mult);
+       if(opp[t]<3){const add=extra*(t==='B'?25:Number(t));points+=add;scored+=add}
+     }
+     if(targets.every(t=>own[t]===3)&&points>=state.opponentPoints){
+       if(hits.slice(i+1).some(h=>h!=='MISS'))return null;
+       return {darts:i+1,visit:darts,score:scored,won:true};
+     }
+   }
+   return hits.length===3?{darts:3,visit:darts,score:scored,won:false}:null;
+ }
+ function cricketResolve(Core,state,hits,tracked,missOnly){
+   const result=Core.resolveVisit(hits,tracked,missOnly,values=>{
+     const last=values.findLastIndex(h=>h!=null);
+     if(last<0||values.slice(0,last+1).some(h=>h==null))return null;
+     return cricketPlan(state,values.slice(0,last+1));
+   });
+   return result?{...result,hits:result.hits.slice(0,result.p.darts)}:null;
+ }
+ function mountCricket(options){
+   return mount({...options,resolveResult:(c,hits,tracked,missOnly)=>cricketResolve(window.DartArenaSeerCore,c.state,hits,tracked,missOnly),
+     logPrefix:'dartarena-seer-online-cricket',showTotal:()=>false});
+ }
  function mountPentathlon(options){
    return mount({...options,prepare:load=>load('./seer-pentathlon.js?v=20261205-x01all1',()=>!!window.DartArenaSeerPentathlon),
      resolveResult:(c,hits,tracked,missOnly)=>pentathlonResolve(window.DartArenaSeerCore,options.engine,window.DartArenaSeerPentathlon,c.state.game,hits,tracked,missOnly),
      logPrefix:'dartarena-seer-online-pentathlon',showTotal:c=>c?.state?.game?.current?.kind==='x01'});
  }
- return Object.freeze({mount,mountPentathlon,pentathlonPlan,pentathlonResolve});
+ return Object.freeze({mount,mountPentathlon,pentathlonPlan,pentathlonResolve,mountCricket,cricketDart,cricketPlan,cricketResolve});
 });
