@@ -1,0 +1,137 @@
+// Read-only owner SEER monitor. No score listener, scoring controller or device commands.
+(function(root,factory){
+ const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;
+ else api.boot(root);
+})(typeof window==='object'?window:null,function(){
+ 'use strict';
+ function object(input){
+   if(typeof input==='string'){try{input=JSON.parse(input)}catch{return null}}
+   return input&&typeof input==='object'&&!Array.isArray(input)?input:null;
+ }
+ const time=v=>Number.isFinite(v)&&v>0?v:null;
+ const number=v=>typeof v==='number'&&Number.isFinite(v)?v:null;
+ const short=v=>typeof v==='string'&&v.trim()&&v.length<=120?v.trim():null;
+ function boardInfo(Core,input){
+   const raw=object(input),health=Core.readBoardStatus(raw);if(!health)return null;
+   return {...health,lastPingAt:time(raw.last_ping_at),lastThrowAt:time(raw.last_throw_at),
+     gameActive:typeof raw.game_active==='boolean'?raw.game_active:null,
+     appCount:Number.isInteger(raw.app_count)&&raw.app_count>=0?raw.app_count:null,
+     problems:Array.isArray(raw.problems)?raw.problems.map(short).filter(Boolean).slice(0,12):null,
+     calibrationMessage:short(raw.calibration_failure_message),
+     firmware:short(raw.rpi_code_version)??short(raw.firmware_version)};
+ }
+ function pingInfo(input){
+   const p=object(input);if(!p)return null;
+   // Display only explicit operational fields, never identifiers, SSIDs, IPs or raw payloads.
+   const wifi=object(p.wifi)||p;
+   const dbm=number(wifi.signal_dbm)??number(wifi.rssi_dbm)??number(wifi.wifi_signal_dbm)??number(wifi.rssi);
+   const signal=dbm!==null&&dbm>=-150&&dbm<0?dbm+' dBm':
+     number(wifi.signal_percent)!==null&&wifi.signal_percent>=0&&wifi.signal_percent<=100?wifi.signal_percent+' %':
+     short(wifi.signal_strength)??number(wifi.signal_strength)??short(wifi.wifi_signal)??number(wifi.wifi_signal)??short(wifi.signal)??number(wifi.signal)??null;
+   return {firmware:short(p.rpi_code_version)??short(p.firmware_version),signal,
+     throughput:number(wifi.throughput_mbps)??number(wifi.bitrate_mbps)??null};
+ }
+ function view({connected,connecting,health,fault,lastPingAt,now=Date.now()}){
+   if(fault||health?.fault)return 'error';
+   if(connecting)return 'connecting';
+   if(!connected)return 'offline';
+   if(!health)return 'waiting';
+   if(lastPingAt&&now-lastPingAt>35000)return 'stale';
+   if(health.status==='very_slow_event')return 'very_slow';
+   if(health.status==='slow_event')return 'slow';
+   if(health.ready&&health.connected===true&&lastPingAt)return 'ready';
+   return 'waiting';
+ }
+ function boot(root){
+   const doc=root.document,db=root.DartArenaSupabaseClient;
+   const box=doc.getElementById('seerLobbyInfo'),lobby=doc.getElementById('lobbyView');
+   const match=doc.getElementById('activeMatchCard'),waiting=doc.getElementById('activeWaitingRoomCard');
+   if(!box||!lobby||!db)return;
+   const $=id=>doc.getElementById(id),tr=(no,en)=>root.DartArenaI18n?.getLanguage?.()==='en'?en:no;
+   const labels={ready:['Tilkoblet · Klar','Connected · Ready'],slow:['Tilkoblet · Treg','Connected · Slow'],very_slow:['Tilkoblet · Svært treg','Connected · Very slow'],connecting:['Kobler til …','Connecting …'],waiting:['Venter på enhetsstatus','Waiting for board status'],offline:['Frakoblet','Disconnected'],stale:['Ingen fersk respons','No recent response'],error:['Enhets-/tilkoblingsfeil','Device / connection error']};
+   let account=null,lobbyReady=false,epoch=0,socket=null,connecting=false,connected=false,health=null,ping=null,fault='',lastPingAt=null,pingSeen=false,timer=null,loading=false;
+   const scripts=new Map();
+   function load(src,ready){
+     if(ready())return Promise.resolve();
+     if(!scripts.has(src))scripts.set(src,new Promise((resolve,reject)=>{
+       const el=doc.createElement('script');el.src=src;el.onload=()=>ready()?resolve():reject(Error('Unavailable'));el.onerror=()=>{el.remove();reject(Error('Unavailable'))};doc.body.append(el);
+     }).catch(e=>{scripts.delete(src);throw e}));
+     return scripts.get(src);
+   }
+   const visible=el=>!!el&&!el.hidden&&!el.classList.contains('hidden');
+   const allowed=()=>lobbyReady&&visible(lobby)&&!visible(match)&&!visible(waiting)&&!doc.hidden;
+   const date=v=>v?new Date(v).toLocaleString(root.DartArenaI18n?.getLanguage?.()==='en'?'en-GB':'nb-NO'):'–';
+   const show=(id,value)=>{const el=$(id),text=String(value??'–');if(el.textContent!==text)el.textContent=text};
+   function render(){
+     const state=view({connected,connecting,health,fault,lastPingAt});
+     box.dataset.state=state;
+     show('seerLobbyState',tr(...labels[state]));
+     for(const el of box.querySelectorAll('[data-seer-no]')){const text=tr(el.dataset.seerNo,el.dataset.seerEn);if(el.textContent!==text)el.textContent=text}
+     show('seerLobbyResponse',health?.slow?health.status==='very_slow_event'?tr('Svært treg','Very slow'):tr('Treg','Slow'):health?.ready&&state==='ready'?tr('Normal','Normal'):'–');
+     show('seerLobbyBoard',health?.connected===true?tr('På nett','Online'):health?.connected===false?tr('Frakoblet','Offline'):'–');
+     show('seerLobbyCalibration',health?.fault==='calibration_error'||fault==='calibration_error'?tr('Feil','Error'):health?.lastCalibrationAt?tr('Sist godkjent','Last successful'):'–');
+     show('seerLobbyCalTime',date(health?.lastCalibrationAt));show('seerLobbyPing',date(lastPingAt));show('seerLobbyThrow',date(health?.lastThrowAt));
+     show('seerLobbyFirmware',ping?.firmware??health?.firmware);show('seerLobbySignal',ping?.signal);
+     show('seerLobbySpeed',ping?.throughput==null?null:ping.throughput+' Mbit/s');
+     show('seerLobbyActivity',health?.gameActive==null?null:health.gameActive?tr('Nylig kastaktivitet','Recent throw activity'):tr('Inaktiv','Idle'));
+     show('seerLobbyApps',health?.appCount);
+     show('seerLobbyProblems',health?.problems?.length?health.problems.join(' · '):health?.problems?.length===0?tr('Ingen rapportert','None reported'):'–');
+     show('seerLobbyDetail',health?.calibrationMessage|| (fault?tr('Kontroller SEER og nettverket.','Check SEER and the network.'):''));
+     $('seerLobbyReconnect').disabled=connecting;
+   }
+   function stop(){
+     epoch++;connecting=false;loading=false;connected=false;
+     if(socket){const s=socket;socket=null;s.removeAllListeners();s.disconnect()}
+     if(timer!==null){root.clearInterval(timer);timer=null}
+     health=null;ping=null;lastPingAt=null;pingSeen=false;fault='';render();
+   }
+   function hide(){box.hidden=true;if(socket||connecting||loading||timer!==null||health||ping||fault)stop()}
+   async function start(){
+     if(!allowed()||!account?.board||socket||connecting)return;
+     const ticket=++epoch;connecting=true;fault='';render();
+     try{
+       await load('./seer-core.js?v=20261208-health1',()=>!!root.DartArenaSeerCore);
+       await load('https://cdn.jsdelivr.net/npm/socket.io-client@4.8.1/dist/socket.io.min.js',()=>typeof root.io==='function');
+       if(ticket!==epoch||!allowed())return;
+       const Core=root.DartArenaSeerCore,s=Core.createSocket();socket=s;
+       const current=()=>socket===s&&ticket===epoch&&allowed();
+       s.on('connect',()=>{if(!current())return;connecting=false;connected=true;health=null;ping=null;lastPingAt=null;pingSeen=false;fault='';Core.join(s,account.board);render()});
+       s.on('board_status',input=>{if(!current())return;const h=boardInfo(Core,input);if(!h)return;health=h;fault=h.fault;if(h.lastPingAt)lastPingAt=Math.max(lastPingAt||0,h.lastPingAt);render()});
+       s.on('ping',input=>{if(!current())return;const p=pingInfo(input);if(p){ping={firmware:p.firmware??ping?.firmware,signal:p.signal,throughput:p.throughput};}if(pingSeen)lastPingAt=Date.now();pingSeen=true;render()});
+       for(const event of ['calibration-failed','board-calibration-error'])s.on(event,()=>{if(current()){fault='calibration_error';render()}});
+       s.on('calibration-successfully',()=>{if(current()&&fault==='calibration_error'){fault='';render()}});
+       s.on('join_refused',()=>{if(current()){stop();fault='join_refused';render()}});
+       s.on('disconnect',()=>{if(current()){connected=false;connecting=true;health=null;ping=null;lastPingAt=null;pingSeen=false;render()}});
+       s.on('connect_error',()=>{if(current()){stop();fault='connect_error';render()}});
+       timer=root.setInterval(()=>{if(!allowed())hide();else render()},5000);
+       s.connect();
+     }catch{if(ticket===epoch){stop();fault='connect_error';render()}}
+   }
+   async function refresh(){
+     if(!allowed()){hide();return}
+     if(account?.board){box.hidden=false;void start();return}
+     if(loading)return;
+     const ticket=++epoch;loading=true;
+     try{
+       await load('./seer-account.js?v=20261205-x01all1',()=>!!root.DartArenaSeerAccount);
+       const a=await root.DartArenaSeerAccount.load();
+       if(ticket!==epoch||!allowed())return;
+       account=a;
+       if(!a?.board){hide();return}
+       box.hidden=false;void start();
+     }catch{if(ticket===epoch)hide()}finally{if(ticket===epoch)loading=false}
+   }
+   function revoke(){account=null;hide()}
+   $('seerLobbyReconnect').onclick=()=>{stop();void refresh()};
+   root.addEventListener('dartarena:lobby-ready',()=>{lobbyReady=true;void refresh()});
+   root.addEventListener('dartarena:lobby-left',()=>{lobbyReady=false;revoke()});
+   root.addEventListener('dartarena:lobby-entered',()=>{lobbyReady=false;revoke()});
+   root.addEventListener('pagehide',hide);
+   root.addEventListener('pageshow',()=>{if(lobbyReady)void refresh()});
+   doc.addEventListener('visibilitychange',()=>{void refresh()});
+   const observer=new MutationObserver(()=>{if(!allowed())hide();else if(box.hidden)void refresh()});
+   for(const el of [lobby,match,waiting].filter(Boolean))observer.observe(el,{attributes:true,attributeFilter:['class','hidden']});
+   db.auth.onAuthStateChange((event,session)=>{if(event==='SIGNED_OUT'||event==='USER_UPDATED'||event==='SIGNED_IN'&&account&&session?.user?.id!==account.userId){revoke();if(event!=='SIGNED_OUT')root.setTimeout(refresh,0)}});
+ }
+ return Object.freeze({boardInfo,pingInfo,view,boot});
+});
