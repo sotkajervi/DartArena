@@ -113,14 +113,11 @@ window.addEventListener('beforeunload',cleanup);
     if(!seerLocked||seerContext()?.state!==expected)return false;
     const plan=window.DartArenaSeerOnlineGames.cricketPlan(expected,hits);
     if(!plan)return false;
-    const id=m.id,rpc=isChicago()?'submit_chicago_cricket_visit':'submit_cricket_visit';
+    const id=m.id;
     submitting=true;seerWrite=true;renderEntry();let accepted=false;
     try{
-      // Existing RPC locks and validates the turn; also reject stale client snapshots.
-      const fresh=await db.from('matches').select('id,updated_at,status,turn_player_id,game_variant').eq('id',id).single();
-      if(fresh.error||fresh.data?.updated_at!==expected.revision||fresh.data?.turn_player_id!==profile.id||
-         fresh.data?.status!=='playing'||fresh.data?.game_variant!=='cricket'||!seerLocked)return false;
-      const {data,error}=await db.rpc(rpc,{p_match_id:id,p_darts:plan.visit});
+      // Compare and lock the same revision in the server transaction.
+      const {data,error}=await db.rpc('submit_seer_cricket_visit',{p_match_id:id,p_expected_updated_at:expected.revision,p_darts:plan.visit});
       if(error)throw error;accepted=true;
       selectedDarts=[];await refreshGame();
       $('matchMessage').textContent=data?.leg_won?'Leg vunnet!':Number(data?.points_scored||0)>0?'+'+data.points_scored+' poeng':'';
