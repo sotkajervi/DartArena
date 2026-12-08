@@ -160,6 +160,7 @@ test('owner 501 connects with stored ID, auto scores once, removes automatically
   await p.locator('#localName1').fill('A');await p.locator('#localName2').fill('B');await p.locator('#localStarter').selectOption('0');
   await p.locator('#localBestOf').selectOption('1');await p.locator('#localSetupForm button[type="submit"]').click();
   await p.waitForFunction(()=>window.joined==='test-board');a.equal(await p.locator('#localScore0').textContent(),'170');
+  a.equal(await p.locator('#saConnection').getAttribute('data-seer-state'),'waiting_data');
   // No camera snapshots: the original guarded manual fallback is a single
   // explicit, centered Start! action for the first visit only.
   await p.locator('#saRearm').waitFor({timeout:8000});
@@ -173,6 +174,8 @@ test('owner 501 connects with stored ID, auto scores once, removes automatically
   await p.locator('#saRearm').click();
   await p.waitForFunction(()=>!document.querySelector('#saDart0').disabled);
   a.equal(await p.locator('#saRearm').isVisible(),false);
+  a.equal(await p.locator('#saConnection').getAttribute('data-seer-state'),'waiting_data');
+  a.match(await p.locator('#saStatus').textContent(),/Venter på kastdata/);
   a.equal(await p.locator('#saFooter').evaluate(e=>e.classList.contains('seer-initial-start')),false);
   a.equal(await p.evaluate(()=>JSON.parse(localStorage.getItem('dartarena-local-h2h-state-v1')).visits.length),0);
   await p.evaluate(()=>{
@@ -333,6 +336,8 @@ test('owner 501 connects with stored ID, auto scores once, removes automatically
   await p.evaluate(()=>{window.calFrame('auto4');window.calFrame('auto4');});
   await p.waitForFunction(()=>!document.querySelector('#saDart0').disabled);
   await p.evaluate(()=>window.calFrame('bad',[],true));
+  a.equal(await p.locator('#saConnection').getAttribute('data-seer-state'),'error');
+  a.match(await p.locator('#saStatus').textContent(),/Kalibreringsfeil/);
   await p.waitForFunction(()=>/Manuell|Manual/.test(document.querySelector('#saConnection').textContent));
   a.equal(await p.evaluate(()=>JSON.parse(localStorage.getItem('dartarena-local-h2h-state-v1')).visits.length),5);
   a.deepEqual(errors,[]);
