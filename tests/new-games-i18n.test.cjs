@@ -292,3 +292,37 @@ test('Half-It adapter binds exact target and round revision; manual mode cannot 
    assert.equal(submitted.length,1);
  }
 });
+
+test('Online SEER 61 and JDC preserve actual checkout and ordered targets',()=>{
+ const A=require('../seer-online-special'),C=require('../seer-core'),X=require('../seer-live-501'),S=require('../seer-local-special');
+ assert.equal(A.sixtyPlan(X,61,['T15','D8']).result,'hit');
+ assert.equal(A.sixtyPlan(X,61,['T20','S1']).result,'miss');
+ assert.equal(A.sixtyPlan(X,61,['T20']).result,'miss');
+ assert.equal(A.sixtyPlan(X,61,['T15']),null);
+ assert.equal(A.sixtyPlan(X,40,['S20','S20']).result,'miss');
+ assert.equal(A.sixtyPlan(X,40,['D20','T20']),null);
+ assert.equal(A.sixtyResolve(C,X,61,['T15','D8',null],[true,true,false],false).p.result,'hit');
+ assert.equal(A.sixtyResolve(C,X,61,[null,null,null],[false,false,false],true).p.result,'miss');
+ const sh={kind:'shanghai',target:'10',max:3};
+ assert.deepEqual(A.jdcPlan(S,sh,['S10','D10','T10']),{darts:3,codes:['S','D','T'],score:160});
+ assert.deepEqual(A.jdcPlan(S,sh,['S20','D10','T10']).codes,['M','D','T']);
+ const block={kind:'double',targets:['D1','D2','D3'],max:3};
+ assert.deepEqual(A.jdcPlan(S,block,['D1','D3','D2']).codes,['H','M','M']);
+ const bull={kind:'double',targets:['BULL'],max:1};
+ assert.equal(A.jdcPlan(S,bull,['S25']).score,0);
+ assert.equal(A.jdcPlan(S,bull,['D25']).score,100);
+ assert.equal(A.jdcPlan(S,bull,['D25','D20']),null);
+ assert.deepEqual(A.jdcResolve(C,S,bull,['D25',null,null],[true,false,false],false).hits,['D25']);
+ assert.deepEqual(A.jdcResolve(C,S,bull,[null,null,null],[false,false,false],true).p.codes,['M']);
+ assert.equal(A.jdcResolve(C,S,block,['D1',null,'D3'],[true,true,true],false),null);
+ const js=read('seer-online-special.js'),jdc=read('jdc-match.js'),sql=read('sql/seer_61_jdc_guard.sql');
+ assert.match(js,/state\.is_paused/);assert.match(js,/!state\.game_started_at/);
+ assert.match(js,/p_expected_state_at:expected.stateRevision/);
+ assert.match(js,/current\(\)\?\.state!==expected/);
+ assert.match(jdc,/p_expected_turn:expected.turn/);
+ assert.match(jdc,/if\(seerBlocked\(\)\)return/);
+ assert.match(sql,/s\.updated_at is distinct from p_expected_state_at/);
+ assert.match(sql,/p_expected_turn is distinct from v_turn/);
+ assert.equal((sql.match(/not public\.is_owner\(\)/g)||[]).length,2);
+ for(const file of ['61-match.html','jdc-match.html'])assert.match(read(file),/seer-online-special\.js\?v=20261209-seer1/);
+});
