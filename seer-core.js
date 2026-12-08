@@ -67,7 +67,7 @@
      if(typeof input==='string'){try{input=JSON.parse(input)}catch{return null}}
      if(!Array.isArray(input))return null;
      const [id,meta,...obs]=input;
-     return {throwId:typeof id?.id==='string'&&id.id.trim()?alias(id.id):null,calibrationId:typeof meta?.calibration_id==='string'?alias(meta.calibration_id):null,calibrationError:meta?.has_calibration_error===true,
+     return {throwId:typeof id?.id==='string'&&id.id.trim()?alias(id.id):null,calibrationId:typeof meta?.calibration_id==='string'?alias(meta.calibration_id):null,calibrationError:meta?.has_calibration_error===true,additionalCapture:meta?.is_additional_capture===1||meta?.is_additional_capture===true,
        observations:obs.map(o=>Object.fromEntries(['Cam','darts','dx','dy','bbx','bby','c','score','multiplier','base_score'].filter(k=>Number.isFinite(o?.[k])).map(k=>[k,o[k]])))};
    }
 
@@ -77,6 +77,15 @@
  function completeEmptySnapshot(score){
    const obs=score?.observations;
    return score?.calibrationError!==true&&Array.isArray(obs)&&new Set(obs.map(o=>o.Cam)).size===4&&obs.every(o=>Number.isInteger(o.Cam)&&o.Cam>=0&&o.Cam<=3&&o.dx===0&&o.dy===0&&o.score===0);
+ }
+ // The documented additional capture is an explicit empty-board confirmation.
+ // Preserve the stricter four-camera check; never trust the flag alone.
+ function confirmAdditionalEmpty(tracker,score){
+   if(!tracker?.lastEmpty||!score?.additionalCapture||!completeEmptySnapshot(score))return false;
+   tracker.emptyStreak=timing.emptyFrames;return true;
+ }
+ function invalidateEmpty(tracker){
+   if(tracker){tracker.emptyStreak=0;tracker.lastEmpty=false;tracker.startupEmptyAt=null;}
  }
  function createSingleDartRecovery(){
    let history=[],calibration=null,previous=null,reported=false,verifiedReported=false,strictPrevious=null;
@@ -431,7 +440,7 @@
    // Same compact SEER component; the caller owns game rules and turn binding.
    $('saDarts').hidden=true;
    for(let i=0;i<3;i++)$('saTile'+i).onclick=()=>openPicker(i);
-   let owner=true,socket=null,connecting=false,connected=false,timer=null,visit=null,phase='guard',bound=null,overrides=[null,null,null],records=[],aliases=Core.aliaser(),boardIndex=0,board=null,authEpoch=0,committing=false,notice='',picker=null,pending=null,occupied=false,sawMiss=false,sawOther=false,lastCompleteEmpty=false,lastPing=0,autoAttempted=false,recoveryHint='',verifiedRecovery=null,firstStartPending=false,startupAllowed=false,confirmationPending=false,holdUntil=0,commitDirty=false,hasData=false,fault='',health=null;
+   let owner=true,socket=null,connecting=false,connected=false,timer=null,visit=null,phase='guard',bound=null,overrides=[null,null,null],records=[],aliases=Core.aliaser(),boardIndex=0,board=null,authEpoch=0,committing=false,notice='',picker=null,pending=null,occupied=false,sawMiss=false,sawOther=false,lastCompleteEmpty=false,lastPing=0,autoAttempted=false,recoveryHint='',verifiedRecovery=null,firstStartPending=false,startupAllowed=false,confirmationPending=false,holdUntil=0,commitDirty=false,hasData=false,fault='',health=null,collecting=false;
    const recovery=Core.createSingleDartRecovery(),diagnostic=Core.createRemovalDiagnostic(),hitDiagnostic=Core.createHitEvidenceDiagnostic();
    const proposal=()=>visit?[1,2,3].map(n=>Core.select(visit.darts.get(n),SeerVisit)):[null,null,null];
    const tracked=()=>[1,2,3].map(n=>!!visit?.darts.has(n));
@@ -458,7 +467,7 @@
      closePicker();sync();
    });
    function guard(reason='',verified=false){
-     holdUntil=0;
+     holdUntil=0;collecting=false;
      closePicker();clearPending();removalWatch.cancel();recovery.reset();diagnostic.reset();hitDiagnostic.reset();recoveryHint='';verifiedRecovery=null;phase='guard';bound=null;overrides=[null,null,null];occupied=false;startupAllowed=false;sawMiss=false;sawOther=false;notice=reason;
      if(visit){visit.remove();visit.emptyStreak=0;visit.lastEmpty=false;visit.startupEmptyAt=null;if(verified){visit.awaitEmpty=false;visit.rearmAfter=0;visit.manualAfter=0}}
      lastCompleteEmpty=false;
@@ -539,7 +548,7 @@
      $('saRearm').hidden=!canRearm;$('saRearm').disabled=!canRearm||confirmationPending;
      $('saRearm').textContent=initialStart?'Start!':tr('Skiven er tom – fortsett','Board empty – continue');
      $('saStatus').textContent=initialStart?tr('Sørg for at skiven er tom før du starter.','Make sure the board is empty before starting.'):
-       notice||(committing?tr('Lagrer score …','Saving score …'):connecting?tr('Kobler til …','Connecting …'):!connected?tr('Manuell scoring aktiv.','Manual scoring active.'):!(hasData||health?.ready)?tr('Venter på kastdata fra SEER. Første kast kan registreres etter Start.','Waiting for SEER board data. First throw can be captured after Start.'):!c?tr('Venter på spillerens tur.','Waiting for human turn.'):phase==='guard'?tr('Venter på stabil tom skive.','Waiting for stable empty board.'):phase==='resolve'?tr('Kontroller uavklarte piler.','Check unresolved darts.'):occupied?tr('Ta ut pilene for å registrere runden.','Remove darts to register the visit.'):tr('Klar for kast.','Ready for throws.'));
+       notice||(committing?tr('Lagrer score …','Saving score …'):connecting?tr('Kobler til …','Connecting …'):!connected?tr('Manuell scoring aktiv.','Manual scoring active.'):!(hasData||health?.ready)?tr('Venter på kastdata fra SEER. Første kast kan registreres etter Start.','Waiting for SEER board data. First throw can be captured after Start.'):!c?tr('Venter på spillerens tur.','Waiting for human turn.'):phase==='guard'?tr('Venter på stabil tom skive.','Waiting for stable empty board.'):phase==='resolve'?tr('Kontroller uavklarte piler.','Check unresolved darts.'):collecting?tr('Piluttak – venter på tom skive.','Collecting darts – waiting for empty board.'):occupied?tr('Ta ut pilene for å registrere runden.','Remove darts to register the visit.'):tr('Klar for kast.','Ready for throws.'));
      if(initialStart&&!(hasData||health?.ready))$('saStatus').textContent=tr('Bekreft tom skive med Start. Venter fortsatt på kastdata.','Confirm empty board with Start. Still waiting for board data.');
      if(connected&&recoveryHint)$('saStatus').textContent+=' · '+recoveryHint;
      $('saResume').hidden=!!socket||connecting||committing||!account?.board;
@@ -586,6 +595,10 @@
        s.on('join_refused',()=>{if(socket===s)stop('join_refused')});
        s.on('calibration-successfully',()=>{if(socket===s){record('calibration-successfully');sync()}});
        for(const name of ['calibration-failed','board-calibration-error'])s.on(name,()=>{if(socket===s)stop(name)});
+       s.on('hand_detected',()=>{
+         if(socket!==s||!active()||collecting||!(occupied||tracked().some(Boolean)||overrides.some(Boolean)))return;
+         collecting=true;visit.confirm();record('hand_detected',{phase,proposal:proposal()});sync();
+       });
        s.on('score',input=>{
          if(socket!==s||!owner||!connected)return;lastPing=Date.now();
          const score=Core.cleanScore(input,aliases.alias);if(!score?.throwId||visit.seen.has(score.throwId))return;
@@ -605,6 +618,15 @@
            visit.seen.add(score.throwId);if(!empty)commitDirty=true;
            record('score',{score,proposal:proposal(),phase:'commit_pending'});return;
          }
+         // Hand occlusion and removal can resemble a new dart. Freeze tracks
+         // until genuine empty evidence arrives; do not feed partial frames to
+         // scoring, recovery or the next turn.
+         if(collecting&&!empty){
+           visit.seen.add(score.throwId);Core.invalidateEmpty(visit);lastCompleteEmpty=false;
+           clearPending();removalWatch.cancel();
+           if(phase==='resolve'){phase='capture';visit.confirm()}
+           record('collecting_score_ignored',{score,phase});sync();return;
+         }
          // During the optional post-commit hold, a residual nonempty frame
          // invalidates the verified handoff. Reuse the tracker's existing
          // empty-board guard, which requires fresh empty evidence and quiet.
@@ -622,7 +644,8 @@
            if(!empty){visit.remove();visit.emptyStreak=0;visit.lastEmpty=false;visit.startupEmptyAt=null}
          }else visit.receive(score);
          lastCompleteEmpty=empty;
-         if(phase==='capture'){
+         if(Core.confirmAdditionalEmpty(visit,score))record('additional_empty_confirmed',{throwId:score.throwId});
+         if(phase==='capture'&&!collecting){
            const e=Core.missEvidence(score);if(e.other)sawOther=true;if(e.cameras>=2)sawMiss=true;
            if(Core.hasBoardDart(visit)||e.cameras>=2)occupied=true;
            if(!picker&&!overrides.some(h=>h!==null)){
@@ -683,5 +706,5 @@
    window.addEventListener('pagehide',()=>{autoAttempted=true;stop('page_left')});
    element.hidden=false;sync();return {sync,stop,reset(){stop('match_reset');autoAttempted=false;sync()}};
  }
- return Object.freeze({mountVisitPanel,timing,points,missEvidence,createTracker,select,earlyResolvedVisit,resolveVisit,cleanScore,aliaser,hasBoardDart,completeEmptySnapshot,hasEmptyEvidence,hasRemovalEvidence,createSingleDartRecovery,createRemovalDiagnostic,createHitEvidenceDiagnostic,mergeVerifiedRecovery,tryStartupRearm,createStartupWatch,createRemovalWatch,loadDependencies,createSocket,closeSocket,join,hasScoreData,readBoardStatus,connectionFault,renderConnectionStatus,buildCompactPanel});
+ return Object.freeze({mountVisitPanel,timing,points,missEvidence,createTracker,select,earlyResolvedVisit,resolveVisit,cleanScore,aliaser,hasBoardDart,completeEmptySnapshot,hasEmptyEvidence,hasRemovalEvidence,createSingleDartRecovery,createRemovalDiagnostic,createHitEvidenceDiagnostic,mergeVerifiedRecovery,tryStartupRearm,createStartupWatch,createRemovalWatch,loadDependencies,createSocket,closeSocket,join,hasScoreData,confirmAdditionalEmpty,invalidateEmpty,readBoardStatus,connectionFault,renderConnectionStatus,buildCompactPanel});
 });
