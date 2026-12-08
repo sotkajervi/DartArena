@@ -78,5 +78,51 @@ test('Pentathlon result cards translate all seven numbered events and both dialo
  assert.match(onlineTable,/\(i\+1\)\+'\. '\+item\.label/);
  for(const page of ['pentathlon-2p.html','room.html'])assert.match(read(page),/dartarena-i18n\.js\?v=20261130-scorecard-i18n1/);
  assert.match(read('pentathlon-2p.html'),/pentathlon-2p\.js\?v=20261208-storage1/);
- assert.match(read('room.html'),/pentathlon-room-test\.js\?v=20261130-target1/);
+ assert.match(read('room.html'),/pentathlon-room-test\.js\?v=20261208-checkout1/);
+});
+
+test('Pentathlon correction to checkout preserves previous visits, computes bonus and rejects later turns',()=>{
+ const E=require('../pentathlon-2p-engine.js');
+ let s=E.create({name1:'A',name2:'B',starter:0});
+ for(const n of [180,0,180,0,125,0,1])s=E.submitX01(s,{score:n});
+ assert.deepEqual(s.current.remaining,[15,501]);
+ const idx=s.current.entries.length-1,original=JSON.stringify(s);
+ assert.throws(()=>E.correctX01Visit(s,idx,16,0),/antall piler/);
+ assert.throws(()=>E.correctX01Visit(s,idx,16,1,1),/tre siste/);
+ const result=E.correctX01Visit(s,idx,16,0,1);
+ assert.equal(result.status,'review');
+ assert.equal(result.current.win,0);
+ assert.equal(result.current.remaining[0],0);
+ assert.equal(result.current.used[0],10);
+ assert.equal(result.current.entries.at(-1).speedBonus,4);
+ assert.equal(result.current.entries.at(-1).legPoints,2);
+ assert.equal(result.total[0],13);
+ assert.equal(result.summaries.length,1);
+ assert.deepEqual(result.current.entries.slice(0,-1),s.current.entries.slice(0,-1));
+ assert.equal(JSON.stringify(s),original);
+ assert.deepEqual(E.undo(result).current,s.current);
+ const later=E.submitX01(s,{score:60});
+ assert.throws(()=>E.correctX01Visit(later,idx,16,0,1),/senere kast/);
+ assert.equal(later.current.entries.at(-1).score,60);
+ assert.equal(E.correctX01Visit(later,idx,2,0).current.remaining[0],14);
+ const sql=read('sql/pentathlon-checkout-correction.sql');
+ assert.match(sql,/perform dartarena_internal\.pentathlon_validate\(b\)/);
+ assert.match(sql,/\(old_log-\(old_n-1\)\) is distinct from \(new_log-\(new_n-1\)\)/);
+ assert.match(sql,/old_log->\(old_n-1\)->'player' is distinct from to_jsonb\(slot\)/);
+ assert.match(sql,/PENTATHLON_STALE_VERSION/);
+});
+test('Online Pentathlon correction requests standard checkout darts and rechecks version before saving',async()=>{
+ const E=require('../pentathlon-2p-engine.js');
+ const src=read('pentathlon-room-test.js'),start=src.indexOf('async function correctPentathlonVisit(index)'),end=src.indexOf('// Use the same DartArena X01',start);
+ assert.ok(start>=0&&end>start);
+ let s=E.create({name1:'A',name2:'B',starter:0});
+ for(const n of [180,0,180,0,125,0,1])s=E.submitX01(s,{score:n});
+ for(const mode of ['ok','cancel','stale','later']){
+  const game=mode==='later'?E.submitX01(s,{score:60}):s,record={version:10};
+  let saved=null,asked=0;
+  const ctx={E,record,game:()=>game,stage:()=>game.current,player:()=>0,saving:false,checkoutPending:false,isCancelled:()=>false,msg(){},save:async(action,next)=>{saved={action,next}},window:{DartArenaDialog:{prompt:async()=> '16'},DartArenaCheckout:{possibleDarts:()=>[1,2,3],askDarts:async()=>{asked++;if(mode==='stale')record.version++;return mode==='cancel'?null:1}}}};
+  await vm.runInNewContext(src.slice(start,end)+'\ncorrectPentathlonVisit('+ (s.current.entries.length-1) +')',ctx);
+  assert.equal(asked,mode==='later'?0:1);
+  if(mode==='ok'){assert.equal(saved.action,'correct');assert.equal(saved.next.status,'review');assert.equal(saved.next.current.used[0],10)}else assert.equal(saved,null);
+ }
 });
