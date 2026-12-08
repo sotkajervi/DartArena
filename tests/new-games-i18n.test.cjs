@@ -176,3 +176,28 @@ test('SEER lobby status distinguishes device readiness, response and real signal
  assert.match(html,/id="seerLobbyInfo" class="card" hidden/);
  assert.match(html,/seer-lobby-status\.js\?v=20261208-lobby1/);
 });
+
+test('SEER Cricket maps physical darts, preserves order and stops on an actual winning dart',()=>{
+ const G=require('../seer-online-games'),C=require('../seer-core');
+ const zero=Object.fromEntries(['20','19','18','17','16','15','B'].map(t=>[t,0]));
+ const st={own:zero,opp:zero,points:0,opponentPoints:0};
+ assert.deepEqual(G.cricketPlan(st,['T20','S14','D25']).visit,[{target:'20',mult:3},{target:'MISS',mult:0},{target:'B',mult:2}]);
+ assert.equal(G.cricketPlan(st,['T20','D20','S20']).score,60);
+ assert.equal(G.cricketPlan(st,['T20']),null);
+ assert.equal(G.cricketPlan(st,['T25','MISS','MISS']),null);
+ assert.equal(G.cricketPlan(st,['S20','S20','S20']).visit.length,3);
+ const winning={...st,own:Object.fromEntries(Object.keys(zero).map(t=>[t,t==='B'?1:3]))};
+ const result=G.cricketResolve(C,winning,['D25',null,null],[true,false,false],false);
+ assert.equal(result.p.won,true);assert.deepEqual(result.hits,['D25']);
+ assert.equal(G.cricketPlan(winning,['D25','T20','MISS']),null);
+ assert.equal(G.cricketResolve(C,st,['S20',null,'T19'],[true,true,true],false),null);
+ for(const file of ['cricket-keyboard-log.js','cricket-seamless-bundle.js']){
+   const code=read(file);
+   assert.match(code,/submit_seer_cricket_visit/);
+   assert.match(code,/p_expected_updated_at:expected.revision/);
+   assert.match(code,/!seerLocked&&!submitting/);
+   assert.match(code,/mountCricket/);
+ }
+ const sql=read('sql/seer_cricket_guard.sql');
+ assert.match(sql,/for update/i);assert.match(sql,/not public.is_owner\(\)/i);assert.match(sql,/updated_at is distinct from p_expected_updated_at/i);
+});

@@ -96,6 +96,49 @@ window.addEventListener('beforeunload',cleanup);
   const TARGETS=['20','19','18','17','16','15','B'];
   const KEY_TARGETS={'0':'20','9':'19','8':'18','7':'17','6':'16','5':'15','b':'B'};
   const baseRender=render;
+  // SEER uses the same manual scoring backend, preserving the actual dart order.
+  let seerPanel=null,seerLocked=false,seerToken=null,seerStarted=false,seerWrite=false;
+  function seerContext(){
+    if(!m||m.status!=='playing'||m.game_variant!=='cricket'||m.turn_player_id!==profile?.id||
+       submitting||editingVisitId!==null||selectedDarts.length||!m.updated_at||!state)return null;
+    const p=m.player1_id===profile.id?1:2,other=p===1?2:1;
+    const own=state['player'+p+'_marks'],opp=state['player'+other+'_marks'];
+    if(!own||!opp)return null;
+    const points=Number(m['player'+p+'_score']),opponentPoints=Number(m['player'+other+'_score']);
+    const key=JSON.stringify([m.id,m.updated_at,m.current_leg,own,opp,points,opponentPoints]);
+    if(seerToken?.key!==key)seerToken={key,revision:m.updated_at,own:{...own},opp:{...opp},points,opponentPoints};
+    return {state:seerToken,player:p-1,stage:isChicago()?'chicago_cricket':'cricket'};
+  }
+  async function commitSeer(expected,hits){
+    if(!seerLocked||seerContext()?.state!==expected)return false;
+    const plan=window.DartArenaSeerOnlineGames.cricketPlan(expected,hits);
+    if(!plan)return false;
+    const id=m.id;
+    submitting=true;seerWrite=true;renderEntry();let accepted=false;
+    try{
+      // Compare and lock the same revision in the server transaction.
+      const {data,error}=await db.rpc('submit_seer_cricket_visit',{p_match_id:id,p_expected_updated_at:expected.revision,p_darts:plan.visit});
+      if(error)throw error;accepted=true;
+      selectedDarts=[];await refreshGame();
+      $('matchMessage').textContent=data?.leg_won?'Leg vunnet!':Number(data?.points_scored||0)>0?'+'+data.points_scored+' poeng':'';
+      if(m.status==='finished')await setPlayersUnavailable();
+      return true;
+    }catch(e){$('matchMessage').textContent=e?.message||'Kontroller siste SEER-runde.';return accepted}
+    finally{submitting=false;seerWrite=false;renderEntry();renderLog()}
+  }
+  async function mountSeer(){
+    if(seerStarted||!m?.id||!profile?.id||m.status!=='playing')return;seerStarted=true;
+    try{
+      if(!window.DartArenaSeerOnlineGames)await new Promise((resolve,reject)=>{
+        const s=document.createElement('script');s.src='./seer-online-games.js?v=20261208-cricket1';s.onload=resolve;s.onerror=reject;document.body.append(s);
+      });
+      seerPanel=await window.DartArenaSeerOnlineGames.mountCricket({
+        anchor:$('cricketDarts'),userId:profile.id,matchId:m.id,context:seerContext,commit:commitSeer,
+        layout:locked=>{if(seerLocked===locked)return;seerLocked=locked;renderEntry();renderLog()}
+      });
+    }catch(e){console.warn('SEER unavailable; manual scoring remains active',e)}
+  }
+
 
   const normalizeTarget=t=>{const x=String(t||'').toUpperCase();return x==='BULL'?'B':x};
   function aggregate(items=[]){
@@ -138,7 +181,7 @@ window.addEventListener('beforeunload',cleanup);
     if(p1)p1.textContent=mprFor(m.player1_id);
     if(p2)p2.textContent=mprFor(m.player2_id);
   }
-  function canInput(){return !submitting&&(editingVisitId!==null?canCorrect(visits.find(v=>v.id===editingVisitId)):canThrow())}
+  function canInput(){return !seerLocked&&!submitting&&(editingVisitId!==null?canCorrect(visits.find(v=>v.id===editingVisitId)):canThrow())}
   function canAdd(item){if(!canInput())return false;try{pack([...selectedDarts,item]);return true}catch{return false}}
   function addMark(target){
     const item={target:normalizeTarget(target),mult:1};
@@ -181,7 +224,7 @@ window.addEventListener('beforeunload',cleanup);
   });
   window.DartArenaCricketRefreshVisitHistory=loadVisits;
   function canCorrect(v){
-    if(isChicago()||m?.status!=='playing'||v?.player_id!==profile?.id||Number(v?.leg_no)!==Number(m.current_leg))return false;
+    if(seerLocked||isChicago()||m?.status!=='playing'||v?.player_id!==profile?.id||Number(v?.leg_no)!==Number(m.current_leg))return false;
     const mine=visits.filter(x=>x.player_id===profile.id&&Number(x.leg_no)===Number(m.current_leg));
     return mine.slice(-3).some(x=>x.id===v.id);
   }
@@ -210,7 +253,7 @@ window.addEventListener('beforeunload',cleanup);
 
   const baseRefresh=refreshGame;
   refreshGame=async function(){await loadVisits();await baseRefresh();renderLog()};
-  render=function(){baseRender();renderLog()};
+  render=function(){baseRender();renderLog();if(seerPanel&&!seerWrite&&(m?.status!=='playing'||m?.game_variant!=='cricket'))seerPanel.stop()};
 
   submitVisit=async function({emptyAsMisses=false}={}){
     if(!canInput())return;
@@ -249,6 +292,7 @@ window.addEventListener('beforeunload',cleanup);
 
   document.addEventListener('keydown',e=>{
     if(modal?.isOpen())return;
+    if(seerLocked||e.target?.closest?.('.seer-online-game-panel'))return;
     const tag=(document.activeElement?.tagName||'').toLowerCase();
     if(['input','textarea','select'].includes(tag)||e.ctrlKey||e.metaKey||e.altKey||e.repeat)return;
     const key=e.key.toLowerCase(),target=KEY_TARGETS[key];
@@ -261,7 +305,7 @@ window.addEventListener('beforeunload',cleanup);
 
   async function start(){
     if(ready||!m?.id||!profile?.id)return;
-    ready=true;await loadVisits();renderLog();renderEntry();
+    ready=true;await loadVisits();renderLog();renderEntry();void mountSeer();
     if(isChicago()){const help=document.querySelector('.cricket-history-head span');if(help)help.textContent='Chicago Style • kastlogg vises, men teller ikke i spillerstatistikk';}
     logChannel=db.channel('cricket-log-'+m.id)
       .on('postgres_changes',{event:'*',schema:'public',table:'cricket_visits',filter:`match_id=eq.${m.id}`},async()=>{await loadVisits();renderLog();renderEntry()})
