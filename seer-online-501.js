@@ -19,7 +19,7 @@
  function needsOpening(m,rest){return doubleIn(m)&&Number(m.game)===301&&rest===301}
  const stageKey=m=>flag(m.game_config?.chicago)?'chicago_'+stageOf(m):'x01_'+Number(m.game);
  const roomKey=(challenge,user)=>'dartarena-seer-online-room:'+challenge+':'+user;
- const matchKey=(match,user)=>'dartarena-seer-online-match:'+match+':'+user;
+ const matchKey=(match,user)=>'dartarena-seer-online-match:'+match.id+':'+user+(flag(match.game_config?.chicago)?':'+stageKey(match):'');
  function read(key){try{return sessionStorage.getItem(key)}catch{return null}}
  function write(key,value){try{sessionStorage.setItem(key,value);return true}catch{return false}}
  function remove(key){try{sessionStorage.removeItem(key)}catch{}}
@@ -44,7 +44,7 @@
    if(!supported(match)||roomAccount?.userId!==user||!roomChallenge||
        ![match.player1_id,match.player2_id].includes(user))return;
    // Preference is only a local UX choice, never an authorization claim.
-   const key=matchKey(match.id,user);
+   const key=matchKey(match,user);
    if(read(key)!==null)return; // preserve manual fallback during a rejoin
    if(roomChoice?.checked&&read(roomKey(roomChallenge,user))==='seer')write(key,'seer');
  }
@@ -83,7 +83,7 @@
    const isTournament=tournamentPage();
    // Tournament 501 starts in manual mode unless this exact match was opted in.
    // Account authorization is still checked before mounting any controls.
-   const id=m.id,key=matchKey(id,me),initialStage=stageKey(m),mode=read(key)??'manual';
+   const id=m.id,key=matchKey(m,me),initialStage=stageKey(m),mode=read(key)??'manual';
    if(!['seer','manual'].includes(mode)||attemptedId===id)return;
    attemptedId=id;booting=true;
    let mount=null,preview=null,locked=false,token=null,terminal=false,unconfirmed=false;
@@ -122,7 +122,7 @@
      function renderPreview(frame){
        if(!frame||!frame.hits.some(Boolean)&&!frame.tracked.some(Boolean)){preview.hidden=true;return}
        const p=X01.previewVisit(frame.context.rest,frame.hits,frame.tracked,frame.context.opening);
-       preview.hidden=false;preview.textContent=tr('Rest: ','Left: ')+(p.rest===null?'–':p.rest)+(p.kind==='bust'?' · BUST':p.kind==='checkout'?' · CHECKOUT':'');
+       preview.hidden=false;preview.textContent=(frame.context.opening?tr('Double-in · Score: ','Double-in · Score: ')+p.total+' · ':'')+tr('Rest: ','Left: ')+(p.rest===null?'–':p.rest)+(p.kind==='bust'?' · BUST':p.kind==='checkout'?' · CHECKOUT':'');
        preview.dataset.kind=p.kind;
      }
      async function commit(expected,hits){
