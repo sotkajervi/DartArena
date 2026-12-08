@@ -600,7 +600,7 @@ async function correctPentathlonHalfDart(index){
  finally{saving=false;if(record)render()}
 }
 async function correctPentathlonVisit(index){
- if(saving||!record||game()?.status!=='playing'||stage()?.kind!=='x01')return;
+ if(saving||checkoutPending||!record||game()?.status!=='playing'||stage()?.kind!=='x01')return;
  const current=game(),selected=current.current.entries[index],me=player();
  const mineEntries=current.current.entries.map((e,i)=>e.type==='visit'&&e.player===me?i:-1).filter(i=>i>=0);
  if(!selected||selected.player!==me||selected.checkout||!mineEntries.slice(-3).includes(index)){
@@ -623,8 +623,24 @@ async function correctPentathlonVisit(index){
  if(record.version!==expectedVersion||game().stageIndex!==expectedStage){
    msg('Kampstatus er endret. Kontroller de siste kastene før du prøver igjen.',true);return;
  }
+ const score=Number(value),entries=current.current.entries;
+ const before=current.current.start-entries.slice(0,index).filter(e=>e.player===me).reduce((sum,e)=>sum+e.score,0);
+ let darts=null;
+ if(score===before){
+   if(index!==entries.length-1){msg('Senere kast er registrert. Checkout må korrigeres før neste kast.',true);return}
+   const checkout=window.DartArenaCheckout;
+   if(!checkout?.askDarts||!checkout.possibleDarts(score).length){msg('Ugyldig checkout eller checkout-dialogen er utilgjengelig.',true);return}
+   checkoutPending=true;
+   try{darts=await checkout.askDarts(score)}
+   catch(error){msg(error?.message||String(error),true);return}
+   finally{checkoutPending=false}
+   if(!darts)return;
+ }
+ if(!record||record.version!==expectedVersion||game()?.stageIndex!==expectedStage||game()?.status!=='playing'||saving||isCancelled()){
+   msg('Kampstatus er endret. Ingen korrigering er lagret.',true);return;
+ }
  try{
-   const next=E.correctX01Visit(game(),index,Number(value),me);
+   const next=E.correctX01Visit(game(),index,score,me,darts);
    await save('correct',next);
  }catch(error){msg(error?.message||String(error),true)}
 }
