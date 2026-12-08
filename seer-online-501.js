@@ -137,6 +137,8 @@
          return r?.p?.kind==='bust'?{...r,p:{...r.p,score:0}}:r;
        },
        commit,layout,renderPreview,logFormat:'dartarena-seer-online-501-v1',logPrefix:isTournament?'dartarena-seer-tournament-501':'dartarena-seer-online-501',showTotal:()=>true});
+     // Fresh tournament matches are manual; make the connect action visible.
+     if(isTournament&&mode==='manual')mount.querySelector('#saDetails').open=true;
      // Presentation only: group the existing live tiles, rest and footer without
      // rebuilding controls or touching the shared tracker and score callbacks.
      const live=mount.querySelector('#saLiveDarts'),footer=mount.querySelector('#saFooter');
