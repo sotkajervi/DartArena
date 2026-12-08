@@ -74,10 +74,21 @@
       sel.disabled=!rows.length;
     }catch(e){sel.replaceChildren(new Option('Lokal historikk utilgjengelig',''));sel.disabled=true}
   }
+  function storageMessage(e){
+    const kind=G.storageIssue(e);
+    return kind==='quota'?dialogText('Nettleserens lokale lagring er full.','Browser local storage is full.'):
+      kind==='blocked'?dialogText('Nettleseren blokkerer lokal lagring.','The browser blocks local storage.'):
+      dialogText('Lokal lagring er utilgjengelig eller arkiveringen mislyktes.','Local storage is unavailable or archiving failed.');
+  }
   function archiveLocal(s){
-    if(!s||s.status!=='finished')return;
-    try{G.archive(localStorage,s);archiveWarning=''}
-    catch(e){archiveWarning='Kunne ikke arkivere kampen: nettleserens lokale lagring er full eller utilgjengelig.'}
+    if(!s||s.status!=='finished')return true;
+    try{
+      if(!G.archive(localStorage,s))throw Error('Invalid finished match');
+      archiveWarning='';return true;
+    }catch(e){
+      archiveWarning=dialogText('Kunne ikke arkivere kampen. ','Could not archive the match. ')+storageMessage(e);
+      return false;
+    }
   }
   function ghostProgress(){
     const el=$('pentaGhostProgress');el.hidden=!state?.ghost;
@@ -319,13 +330,15 @@
   function persist(){
     if(!state)return;
     state.lastSavedAt=Date.now();
-    archiveLocal(state);
-    try{localStorage.setItem(activeStore(),JSON.stringify(state))}catch(error){
-      feedback='Kunne ikke lagre automatisk på denne enheten. Sjekk ledig lagringsplass.';
+    // Replacing the larger active save first can free enough space to archive.
+    // setItem is atomic; a failed write leaves the previous save untouched.
+    try{localStorage.setItem(activeStore(),G.encodeState(state))}catch(error){
+      feedback=dialogText('Kunne ikke lagre automatisk. ','Could not autosave. ')+storageMessage(error);
     }
+    archiveLocal(state);
   }
   function stored(){
-    try{return E.restore(JSON.parse(localStorage.getItem(activeStore())||'null'))}catch(_){return null}
+    try{return E.restore(G.decodeState(localStorage.getItem(activeStore())))}catch(_){return null}
   }
   function showResume(){const old=stored();$('pentaResume').hidden=!old; if(old)$('pentaResume').textContent=old.status==='finished'?'Åpne forrige resultat':'Gjenoppta forrige Pentathlon'}
   function course(){
@@ -1019,7 +1032,8 @@
     $('pentaFinishDescription').textContent=tied
       ?'Begge spillere endte med like mange Pentathlon-poeng.'
       :'Seier med '+Math.abs(a-b)+' poeng etter sju øvelser.';
-    if(archiveWarning)$('pentaFinishDescription').textContent+=' '+archiveWarning;
+    if(archiveWarning)$('pentaFinishDescription').textContent+=' '+archiveWarning+' '+dialogText('Last ned sikkerhetskopi før du lukker siden.','Download a backup before closing this page.');
+    $('pentaStorageBackup').hidden=!archiveWarning;
     const score=$('pentaFinishScore');score.replaceChildren();
     score.append(create('strong','',state.total[order[0]]),create('span','','–'),
       create('strong','',state.total[order[1]]),create('small','','PENTATHLON-POENG'));
@@ -1134,6 +1148,10 @@
     button.disabled=true;
     resumeButton.disabled=true;$('pentaOpponent').disabled=true;$('pentaRivalProfile').disabled=true;
     try{
+      const previous=stored();
+      if(previous?.status==='finished'&&!archiveLocal(previous)){
+        state=previous;render();throw Error(archiveWarning);
+      }
       const ghostChoice=ghostMode?G.profile(localStorage,$('pentaGhostProfile').value):null;
       if(ghostMode&&(!ghostChoice||!G.candidates(localStorage,$('pentaName0').value).some(x=>x.id===ghostChoice.id)))throw Error('Velg et fullført opptak for navnet ditt.');
       const random=!ghostMode&&$('pentaStarter').value==='random';
@@ -1148,7 +1166,6 @@
       else rivalProfile=null;
       ghostProfile=ghostChoice;
       if(ghostChoice)next.ghost={id:ghostChoice.id,total:ghostChoice.total};
-      archiveLocal(stored());
       $('pentaSetupError').textContent='';
       if(random){
         if(typeof window.DartArenaCoinFlip?.play!=='function'){
@@ -1219,7 +1236,14 @@
       finished?dialogText('Start en ny Pentathlon? Fullførte resultater beholdes i lokal historikk.','Start a new Pentathlon? Completed results remain in local history.'):
         dialogText('Start en ny Pentathlon? Nåværende ufullførte kamp og angrehistorikk overskrives.','Start a new Pentathlon? The unfinished match and undo history will be overwritten.'),
       {title:dialogText('Ny kamp','New match'),tone:finished?'info':'warning',confirmText:dialogText('Start ny kamp','Start new match'),cancelText:dialogText('Avbryt','Cancel')}))return;
-    archiveLocal(state);if(archiveWarning&&state?.status==='finished'){await window.DartArenaDialog.alert(archiveWarning,{title:dialogText('Kunne ikke lagre kampen','Could not save match')});return}
+    if(finished&&!archiveLocal(state)){
+      // Retry after safely replacing the existing active save with its compact form.
+      try{localStorage.setItem(activeStore(),G.encodeState(state))}catch(e){/* keep existing data */}
+      if(!archiveLocal(state)){
+        finish();
+        await window.DartArenaDialog.alert(archiveWarning+' '+dialogText('Last ned sikkerhetskopi før du forlater kampen.','Download a backup before leaving the match.'),{title:dialogText('Kunne ikke lagre kampen','Could not save match')});return;
+      }
+    }
     stopRival();state=null;rivalProfile=null;ghostProfile=null;shanghaiQueue=[];clockQueue=[];halfQueue=[];
     document.body.classList.remove('penta-finished');
     try{localStorage.removeItem(activeStore());if(rivalMode)localStorage.removeItem(RIVAL_ROWS);localStorage.removeItem(SHANGHAI_QUEUE_KEY+modeSuffix());localStorage.removeItem(CLOCK_QUEUE_KEY+modeSuffix());localStorage.removeItem(HALF_QUEUE_KEY+modeSuffix())}catch(_){}
@@ -1237,6 +1261,15 @@
       $('pentaGame').scrollIntoView({block:'start',behavior:'smooth'});
       focusX01Score();
     }catch(error){report(error)}
+  }
+  function exportBackup(){
+    if(!state||state.status!=='finished')return;
+    // Full, portable state (including throws and undo), independent of localStorage.
+    const blob=new Blob([JSON.stringify(state)],{type:'application/json'});
+    const url=URL.createObjectURL(blob),link=create('a');
+    link.href=url;link.download='dartarena-pentathlon-backup-'+state.createdAt+'.json';
+    document.body.appendChild(link);link.click();link.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
   }
   function exportCsv(){
     if(!state||state.status!=='finished')return;
@@ -1321,6 +1354,8 @@
   }
   $('pentaExport').addEventListener('click',()=>setExportOpen($('pentaExportOptions').hidden));
   $('pentaExportCsv').addEventListener('click',()=>{setExportOpen(false);exportCsv()});
+  $('pentaExportJson').addEventListener('click',()=>{setExportOpen(false);exportBackup()});
+  $('pentaStorageBackup').addEventListener('click',exportBackup);
   $('pentaExportPdf').addEventListener('click',()=>{setExportOpen(false);exportPdf()});
   document.addEventListener('pointerdown',event=>{
     if(!$('pentaExportOptions').hidden&&!event.target.closest('.penta-export-menu'))setExportOpen(false);
@@ -1421,7 +1456,9 @@
   function showHistory(){
     const modal=$('pentaHistoryModal'),list=$('pentaHistoryList');list.replaceChildren();
     try{
-      const rows=G.list(localStorage);
+      const rows=G.list(localStorage),usage=G.storageUsage(localStorage);
+      const mb=n=>(n/1048576).toFixed(2)+' MiB';
+      list.append(create('p','muted compact',dialogText('Lokal lagring (anslag): ','Local storage (estimate): ')+mb(usage.total)+' · '+dialogText('Pentathlon-historikk: ','Pentathlon history: ')+mb(usage.history)+' ('+usage.count+') · '+dialogText('Aktive Pentathlon-data: ','Active Pentathlon data: ')+mb(usage.active)));
       if(!rows.length)list.append(create('p','muted','Ingen fullførte lokale Pentathlon-kamper er arkivert ennå.'));
       for(const r of rows){
         const details=create('details','card');
@@ -1561,6 +1598,7 @@
   const saved=stored();
   if(saved&&restoreRival(saved)){
     state=saved;
+    if(state.status==='finished')archiveLocal(state);
     restoreShanghaiQueue();restoreClockQueue();restoreHalfQueue();
     feedback=saved.status==='review'?'Øvelsen er fullført. Fortsett når du er klar.':
       saved.status==='finished'?'Tidligere Pentathlon-resultat gjenopprettet.':
