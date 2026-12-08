@@ -45,6 +45,8 @@
      if(['playing','live'].includes(match.status)){
        try{sessionStorage.setItem('dartarena-challenge-match:'+window.DartArenaChallengeRoomState.challengeId(),match.id)}catch{}
      }
+     // Transfer only the explicit local 501 SEER preference; no media changes.
+     window.DartArenaSeerOnline?.rememberMatch(match,user);
      const game=String(match.game||'');
      // Chicago Game 1 is the existing X01 301 engine. Reuse its proven
      // challenge waiting-room -> X01 same-document video handoff.
