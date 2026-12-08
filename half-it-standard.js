@@ -22,7 +22,7 @@ const legVisits=()=>visits.filter(v=>Number(v.leg_no||1)===currentLegNo());
 const roundCount=id=>legVisits().filter(v=>v.player_id===id).length;
 const currentRoundNo=()=>!m?1:m.status!=='playing'?12:Math.min(12,roundCount(m.turn_player_id)+1);
 const currentRound=()=>STD_ROUNDS[currentRoundNo()-1]||STD_ROUNDS[11];
-const canThrow=()=>!!m&&m.status==='playing'&&m.turn_player_id===profile?.id&&!submitting;
+const canThrow=()=>!!m&&m.status==='playing'&&m.turn_player_id===profile?.id&&!submitting&&!window.DartArenaHalfItSeer?.locked();
 const isOfferer=()=>profile?.id===m?.player1_id;
 const dartValue=d=>d.n===25?25*d.mult:d.n*d.mult;
 const dartLabel=d=>!d||d.n===0?'MISS':d.n===25?(d.mult===1?'25':'50'):`${d.mult===1?'S':d.mult===2?'D':'T'}${d.n}`;

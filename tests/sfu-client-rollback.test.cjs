@@ -23,7 +23,7 @@ test('all active entrypoints use rollback cache version',()=>{
  const html=fs.readFileSync('half-it.html','utf8');
  const bootstrapRefs=[...html.matchAll(/half-it-bootstrap\.js\?v=([^"'&\s]+)/g)];
  a.equal(bootstrapRefs.length,1);
- a.equal(bootstrapRefs[0][1],'20261201-mic-sidebar1');
+ a.equal(bootstrapRefs[0][1],'20261209-seer1');
  const bootstrap=fs.readFileSync('half-it-bootstrap.js','utf8');
  const refs=[...bootstrap.matchAll(/sfu-client-secure\.js\?v=([^"'&\s]+)/g)];
  a.equal(refs.length,2,'both Half-It modes must load the rollback SFU client');

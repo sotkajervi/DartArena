@@ -42,7 +42,7 @@ function halfCorrectionDarts(round,points,target){
  let editing=null,busy=false,exact=null,scoreInput=null,round=null;
  const leg=()=>Math.max(1,Number(m?.current_leg||1));
  const standard=()=>m?.game_config?.half_it_mode==='standard';
- const eligible=()=>m?.status==='playing'&&profile?visits.filter(v=>v.player_id===profile.id&&Number(v.leg_no||1)===leg()).sort((a,b)=>a.round_no-b.round_no).slice(-3):[];
+ const eligible=()=>!window.DartArenaHalfItSeer?.locked()&&m?.status==='playing'&&profile?visits.filter(v=>v.player_id===profile.id&&Number(v.leg_no||1)===leg()).sort((a,b)=>a.round_no-b.round_no).slice(-3):[];
  function draw(){
    chips.replaceChildren();const list=eligible();panel.hidden=!list.length;
    for(const v of list){
