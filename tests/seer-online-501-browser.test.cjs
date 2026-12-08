@@ -34,13 +34,20 @@ function fixture({owner=true,room=true,opted=false,game=501,tournament=false}={}
  window.DartArenaMatchEngineState={match:()=>row,profile:()=>({id:'me'}),client:()=>db,matchId:()=>id,applyScoreState:apply};
  window.DartArenaChallengeRoomState={challengeId:()=>challenge,user:()=>'me',client:()=>db};
  window.DartArenaChallengeSamePageHandoff={enter:async()=>{document.getElementById('waiting')?.remove();document.getElementById('matchArea').hidden=false;apply(server);return true}};
+ window.enterTournament=()=>{document.getElementById('waiting')?.remove();document.getElementById('matchArea').hidden=false;apply(server)};
  if(${opted})sessionStorage.setItem(${JSON.stringify(key)},'seer');
  `;
  return '<!doctype html><html><head><meta charset="utf-8"></head><body class="match-page">'+
-  (room?'<div id="waiting"><label>Spill<select id="roomGame"><option value="501">501</option></select></label></div>':'')+
+  (room?(tournament?'<div id="waiting">Tournament waiting room</div>':'<div id="waiting"><label>Spill<select id="roomGame"><option value="501">501</option></select></label></div>'):'')+
   '<section id="matchArea"'+(room?' hidden':'')+'><div class="score-entry"><input id="matchScoreInput"><button id="matchScoreBtn">Registrer</button></div><p id="matchMessage"></p><div id="matchFormat"></div><div id="matchLegs1"></div><div id="matchLegs2"></div></section>'+
   '<script>'+setup+'</script><script src="/challenge-x01-transition.js"></script><script src="/set-engine.js"></script><script src="/seer-online-501.js"></script></body></html>';
 }
+test('Tournament entrypoints load the shared adapter and current checked X01 controller',()=>{
+ a.match(fs.readFileSync('tournament-match-room.html','utf8'),/seer-online-501\.js\?v=20261208-tournament1/);
+ a.match(fs.readFileSync('tournament-match-room.html','utf8'),/tournament-same-page-handoff-dev\.js\?v=20261208-seer1/);
+ a.match(fs.readFileSync('tournament-same-page-handoff-dev.js','utf8'),/set-engine\.js\?v=20261208-seer-online1/);
+ a.match(fs.readFileSync('match.html','utf8'),/seer-online-501\.js\?v=20261208-tournament1/);
+});
 test('Online 501: explicit Owner choice, checked score revision, pending lock, opposite turn, bust and checkout',async()=>{
  const browser=await chromium.launch({headless:true});
  try{
@@ -55,7 +62,7 @@ test('Online 501: explicit Owner choice, checked score revision, pending lock, o
      if(!/^[A-Za-z0-9_.-]+$/.test(file)||!fs.existsSync(file)||!fs.statSync(file).isFile())return r.fulfill({status:404,body:''});
      return r.fulfill({contentType:mime[file.split('.').pop()]||'application/octet-stream',body:fs.readFileSync(file)});
    });
-   const path=opts.tournament?'tournament-match-room.html?id='+matchId:opts.room===false?'match.html?id='+matchId:'room.html?id='+challengeId+'&challengeSeamlessDev=1';
+   const path=opts.tournament==='fallback'?'match.html?id='+matchId+'&tournamentMatch='+challengeId:opts.tournament?'tournament-match-room.html?id='+challengeId+'&samePageDev=1':opts.room===false?'match.html?id='+matchId:'room.html?id='+challengeId+'&challengeSeamlessDev=1';
    await page.goto('http://dartarena.test/'+path);
    return {page,errors};
   }
@@ -82,9 +89,44 @@ test('Online 501: explicit Owner choice, checked score revision, pending lock, o
    a.equal(await p.locator('#seerOnlineMount').count(),0);a.equal(await p.locator('#matchScoreInput').isDisabled(),false);
    a.equal(await p.evaluate(()=>window.socketCount||0),0);a.deepEqual(errors,[]);await p.close();
   }
-  for(const opts of [{owner:true,room:false,opted:false},{owner:true,room:false,opted:true,game:301},{owner:true,room:false,opted:true,tournament:true}]){
+  for(const opts of [{owner:true,room:false,opted:false},{owner:true,room:false,opted:true,game:301},{owner:true,room:false,opted:true,tournament:true,game:301}]){
    const {page:p,errors}=await open(opts);await p.waitForFunction(()=>!!window.DartArenaX01AutoScore);await p.waitForTimeout(150);
    a.equal(await p.locator('#seerOnlineMount').count(),0);a.equal(await p.evaluate(()=>window.authChecks),0);a.deepEqual(errors,[]);await p.close();
+  }
+  // The tournament handoff and fallback both use the authenticated live match,
+  // never the tournament match ID, and begin in manual mode for a fresh match.
+  for(const tournament of [true,'fallback']){
+   const {page:p,errors}=await open({owner:false,room:false,tournament,opted:true});
+   await p.waitForFunction(()=>window.authChecks>0&&!!window.DartArenaX01AutoScore);
+   await p.waitForTimeout(150);
+   a.equal(await p.locator('#seerOnlineMount').count(),0);
+   a.equal(await p.locator('#matchScoreInput').isDisabled(),false);
+   a.equal(await p.evaluate(()=>window.socketCount||0),0);
+   a.deepEqual(errors,[]);await p.close();
+  }
+  for(const tournament of [true,'fallback']){
+   const samePage=tournament===true;
+   const {page:p,errors}=await open({owner:true,room:samePage,tournament});
+   if(samePage){
+     await p.waitForTimeout(200);
+     a.equal(await p.locator('#seerOnlineMount').count(),0);
+     a.equal(await p.evaluate(()=>window.authChecks),0);
+     await p.evaluate(()=>window.enterTournament());
+   }
+   await p.locator('#seerOnlineMount').waitFor();
+   a.equal(await p.locator('#matchScoreInput').isDisabled(),false);
+   a.equal(await p.evaluate(()=>window.socketCount||0),0);
+   await p.locator('#saResume').click();await start(p);
+   a.equal(await p.locator('#matchScoreInput').isDisabled(),true);
+   await visit(p,[[20,1],[20,1],[20,1]],1);
+   await p.waitForFunction(()=>window.visits===1);
+   a.deepEqual(await p.evaluate(()=>window.calls[0]),{p_match_id:matchId,p_score:60,p_expected_at:'v0',p_darts:null});
+   await p.evaluate(()=>{window.throwDarts([[20,3]]);window.emptyBoard()});
+   await p.waitForTimeout(500);a.equal(await p.evaluate(()=>window.calls.length),1);
+   await turn(p,40);await visit(p,[[20,2]],2);
+   await p.waitForFunction(()=>window.DartArenaMatchEngineState.match().status==='finished');
+   a.equal(await p.evaluate(()=>window.calls[1].p_darts),1);
+   a.deepEqual(errors,[]);await p.close();
   }
   // Owner enters through the real challenge transition, not a separate game room.
   {

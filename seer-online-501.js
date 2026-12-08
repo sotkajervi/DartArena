@@ -1,4 +1,4 @@
-// Owner-only online 501 adapter. All tracking and visit resolution stay in
+// Owner-only online and tournament 501 adapter. All tracking and visit resolution stay in
 // seer-core / seer-live-501. All writes stay in the existing X01 controller.
 (function(root){
  'use strict';
@@ -68,11 +68,14 @@
    return /tournament-match-room/.test(location.pathname)||new URLSearchParams(location.search).has('tournamentMatch');
  }
  async function maybeMount(){
-   if(closed||booting||panel||tournamentPage())return;
+   if(closed||booting||panel)return;
    const state=root.DartArenaMatchEngineState,score=root.DartArenaX01AutoScore;
    const m=state?.match?.(),me=state?.profile?.()?.id,entry=$('matchScoreInput')?.closest('.score-entry');
    if(!score||!entry||!supported(m)||!me||![m.player1_id,m.player2_id].includes(me))return;
-   const id=m.id,key=matchKey(id,me),mode=read(key);
+   const isTournament=tournamentPage();
+   // Tournament 501 starts in manual mode unless this exact match was opted in.
+   // Account authorization is still checked before mounting any controls.
+   const id=m.id,key=matchKey(id,me),mode=read(key)??(isTournament?'manual':null);
    if(!['seer','manual'].includes(mode)||attemptedId===id)return;
    attemptedId=id;booting=true;
    let mount=null,preview=null,locked=false,token=null,terminal=false,unconfirmed=false;
@@ -96,7 +99,7 @@
        if(!token||token.revision!==row.updated_at||token.rest!==rest||token.leg!==row.current_leg||token.set!==row.current_set){
          token={revision:row.updated_at,rest,leg:row.current_leg,set:row.current_set};
        }
-       return {state:token,rest,player,stage:'online_501'};
+       return {state:token,rest,player,stage:isTournament?'tournament_501':'online_501'};
      }
      function layout(enabled,pendingSocket=false){
        const next=!closed&&!terminal&&(!!enabled||!!pendingSocket);
@@ -133,7 +136,9 @@
          const r=X01.removedVisit(c.rest,hits,tracked,missOnly);
          return r?.p?.kind==='bust'?{...r,p:{...r.p,score:0}}:r;
        },
-       commit,layout,renderPreview,logFormat:'dartarena-seer-online-501-v1',logPrefix:'dartarena-seer-online-501',showTotal:()=>true});
+       commit,layout,renderPreview,logFormat:'dartarena-seer-online-501-v1',logPrefix:isTournament?'dartarena-seer-tournament-501':'dartarena-seer-online-501',showTotal:()=>true});
+     // Fresh tournament matches are manual; make the connect action visible.
+     if(isTournament&&mode==='manual')mount.querySelector('#saDetails').open=true;
      // Presentation only: group the existing live tiles, rest and footer without
      // rebuilding controls or touching the shared tracker and score callbacks.
      const live=mount.querySelector('#saLiveDarts'),footer=mount.querySelector('#saFooter');
