@@ -1,0 +1,79 @@
+// Shared online SEER host: owner authorization, one visit panel and a manual fallback.
+(function(root,factory){
+ const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;
+ else root.DartArenaSeerOnlineGames=api;
+})(typeof window==='object'?window:null,function(){
+ 'use strict';
+ // Online replay treats a non-double at zero as a checkout from its raw score.
+ // Submit an ordinary zero visit for this physical bust, retaining the actual
+ // hits in SEER's log. Natural overshoot/rest-one busts are replayable unchanged.
+ function pentathlonPlan(E,P,state,hits){
+   const p=P.plan(E,state,hits),entry=p.next.current.entries.at(-1);
+   if(state.current.kind==='x01'&&entry?.bust&&entry.attempt===state.current.remaining[state.current.turn])
+     return {...p,next:E.submitX01(state,{score:0}),score:0};
+   // The manual online special-game log stores only target hits or misses.
+   // Preserve this format so existing per-dart correction remains usable;
+   // the shared SEER diagnostic log still retains every physical hit.
+   if(state.current.kind!=='x01'){
+     let next=state;
+     for(const h of hits){
+       const d=P.dart(h),target=E.currentTarget(next);
+       const legal=d.n===target.number&&(target.mult?d.m===target.mult:target.type==='double'?d.m===2:true);
+       next=E.submitDart(next,legal?d:{n:0,m:0});
+     }
+     return {...p,next};
+   }
+   return p;
+ }
+ function pentathlonResolve(Core,E,P,state,hits,tracked,missOnly){
+   return Core.resolveVisit(hits,tracked,missOnly,values=>{
+     const last=values.findLastIndex(h=>h!=null);
+     if(last<0||values.slice(0,last+1).some(h=>h==null))return null;
+     try{return {...pentathlonPlan(E,P,state,values.slice(0,last+1)),darts:last+1}}catch{return null}
+   });
+ }
+ const scripts=new Map();
+ async function load(src,ready){
+   if(ready())return;
+   if(!scripts.has(src))scripts.set(src,new Promise((resolve,reject)=>{
+     const el=document.createElement('script');el.src=src;
+     el.onload=()=>ready()?resolve():reject(Error('SEER module unavailable'));
+     el.onerror=()=>{el.remove();reject(Error('SEER module unavailable'))};document.body.append(el);
+   }).catch(e=>{scripts.delete(src);throw e}));
+   await scripts.get(src);
+ }
+ let activeMount=null;
+ async function mount({anchor,userId,matchId,context,commit,layout,prepare,resolveResult,logPrefix,showTotal=()=>true,renderPreview}){
+   if(!anchor?.isConnected||!userId||!matchId||activeMount)return null;
+   const ticket={};activeMount=ticket;
+   let element=null,panel=null,closed=false;
+   const release=()=>{if(activeMount===ticket)activeMount=null};
+   try{
+     await load('./seer-account.js?v=20261205-x01all1',()=>!!window.DartArenaSeerAccount);
+     const a=await window.DartArenaSeerAccount.load();
+     if(a?.userId!==userId||!a.board||!anchor.isConnected){release();return null}
+     await load('./seer-core.js?v=20261208-health1',()=>!!window.DartArenaSeerCore);
+     if(prepare)await prepare(load);
+     if(!anchor.isConnected){release();return null}
+     if(!document.querySelector('link[data-seer-online-css]')){
+       const css=document.createElement('link');css.rel='stylesheet';css.href='./seer-core.css?v=20261208-health1';css.dataset.seerOnlineCss='1';document.head.append(css);
+     }
+     element=document.createElement('div');element.className='seer-online-game-panel';element.hidden=true;anchor.before(element);
+     // New game integrations are explicitly opt-in, including after reload.
+     panel=window.DartArenaSeerCore.mountVisitPanel({element,db:a.db,account:{...a,defaultEnabled:false},
+       context:()=>closed?null:context(),commit:(expected,hits)=>closed?false:commit(expected,hits),
+       layout:(connected,pending)=>layout(!closed&&(!!connected||!!pending)),resolveResult,
+       logPrefix,logFormat:logPrefix+'-v1',showTotal,renderPreview});
+     const details=element.querySelector('#saDetails');if(details)details.open=true;
+     const stop=()=>{if(closed)return;closed=true;panel.stop();layout(false);element.hidden=true;release()};
+     window.addEventListener('pagehide',stop,{once:true});
+     return {sync(){if(!closed)panel.sync()},stop};
+   }catch(e){closed=true;panel?.stop();element?.remove();layout(false);release();console.warn('SEER unavailable; manual scoring remains active',e);return null}
+ }
+ function mountPentathlon(options){
+   return mount({...options,prepare:load=>load('./seer-pentathlon.js?v=20261205-x01all1',()=>!!window.DartArenaSeerPentathlon),
+     resolveResult:(c,hits,tracked,missOnly)=>pentathlonResolve(window.DartArenaSeerCore,options.engine,window.DartArenaSeerPentathlon,c.state.game,hits,tracked,missOnly),
+     logPrefix:'dartarena-seer-online-pentathlon',showTotal:c=>c?.state?.game?.current?.kind==='x01'});
+ }
+ return Object.freeze({mount,mountPentathlon,pentathlonPlan,pentathlonResolve});
+});
