@@ -49,7 +49,7 @@
    if(!box||!lobby||!db)return;
    const $=id=>doc.getElementById(id),tr=(no,en)=>root.DartArenaI18n?.getLanguage?.()==='en'?en:no;
    const labels={ready:['Tilkoblet · Klar','Connected · Ready'],slow:['Tilkoblet · Treg','Connected · Slow'],very_slow:['Tilkoblet · Svært treg','Connected · Very slow'],connecting:['Kobler til …','Connecting …'],waiting:['Venter på enhetsstatus','Waiting for board status'],offline:['Frakoblet','Disconnected'],stale:['Ingen fersk respons','No recent response'],error:['Enhets-/tilkoblingsfeil','Device / connection error']};
-   let account=null,lobbyReady=false,epoch=0,socket=null,connecting=false,connected=false,health=null,ping=null,fault='',lastPingAt=null,timer=null,loading=false;
+   let account=null,lobbyReady=false,epoch=0,socket=null,connecting=false,connected=false,health=null,ping=null,fault='',lastPingAt=null,pingSeen=false,timer=null,loading=false;
    const scripts=new Map();
    function load(src,ready){
      if(ready())return Promise.resolve();
@@ -82,9 +82,9 @@
      epoch++;connecting=false;loading=false;connected=false;
      if(socket){const s=socket;socket=null;s.removeAllListeners();s.disconnect()}
      if(timer!==null){root.clearInterval(timer);timer=null}
-     health=null;ping=null;lastPingAt=null;fault='';render();
+     health=null;ping=null;lastPingAt=null;pingSeen=false;fault='';render();
    }
-   function hide(){box.hidden=true;stop()}
+   function hide(){box.hidden=true;if(socket||connecting||loading||timer!==null||health||ping||fault)stop()}
    async function start(){
      if(!allowed()||!account?.board||socket||connecting)return;
      const ticket=++epoch;connecting=true;fault='';render();
@@ -94,13 +94,13 @@
        if(ticket!==epoch||!allowed())return;
        const Core=root.DartArenaSeerCore,s=Core.createSocket();socket=s;
        const current=()=>socket===s&&ticket===epoch&&allowed();
-       s.on('connect',()=>{if(!current())return;connecting=false;connected=true;health=null;ping=null;lastPingAt=null;fault='';Core.join(s,account.board);render()});
-       s.on('board_status',input=>{if(!current())return;const h=boardInfo(Core,input);if(!h)return;health=h;fault=h.fault;if(h.lastPingAt)lastPingAt=h.lastPingAt;render()});
-       s.on('ping',input=>{if(!current())return;const p=pingInfo(input);if(p){ping={firmware:p.firmware??ping?.firmware,signal:p.signal,throughput:p.throughput};}render()});
+       s.on('connect',()=>{if(!current())return;connecting=false;connected=true;health=null;ping=null;lastPingAt=null;pingSeen=false;fault='';Core.join(s,account.board);render()});
+       s.on('board_status',input=>{if(!current())return;const h=boardInfo(Core,input);if(!h)return;health=h;fault=h.fault;if(h.lastPingAt)lastPingAt=Math.max(lastPingAt||0,h.lastPingAt);render()});
+       s.on('ping',input=>{if(!current())return;const p=pingInfo(input);if(p){ping={firmware:p.firmware??ping?.firmware,signal:p.signal,throughput:p.throughput};}if(pingSeen)lastPingAt=Date.now();pingSeen=true;render()});
        for(const event of ['calibration-failed','board-calibration-error'])s.on(event,()=>{if(current()){fault='calibration_error';render()}});
        s.on('calibration-successfully',()=>{if(current()&&fault==='calibration_error'){fault='';render()}});
        s.on('join_refused',()=>{if(current()){stop();fault='join_refused';render()}});
-       s.on('disconnect',()=>{if(current()){connected=false;connecting=true;health=null;ping=null;lastPingAt=null;render()}});
+       s.on('disconnect',()=>{if(current()){connected=false;connecting=true;health=null;ping=null;lastPingAt=null;pingSeen=false;render()}});
        s.on('connect_error',()=>{if(current()){stop();fault='connect_error';render()}});
        timer=root.setInterval(()=>{if(!allowed())hide();else render()},5000);
        s.connect();
