@@ -265,5 +265,6 @@ function boot(state){
  },{once:true});
  reconcile();
  wake();
+ if(typeof window.dispatchEvent==='function'&&typeof Event==='function')window.dispatchEvent(new Event('dartarena:x01-score-ready'));
 }
 })();
