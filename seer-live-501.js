@@ -65,7 +65,7 @@
  function mount({setup,panel,format,context,current,manual,engine,submit,correct,modeKey='dartarena-seer-local-501-mode-v1',autoStartDefault=false,showManualPanel=()=>false}){
    const $=id=>document.getElementById(id),toggle=$('seer501Toggle'),hint=$('seer501SetupHint');
    const en=window.DartArenaI18n?.getLanguage?.()==='en',tr=(no,yes)=>en?yes:no;
-   let account=null,socket=null,epoch=0,enabled=false,online=false,tracker=null,phase='off',bound=null,overrides=[null,null,null],timer=null,pending=null,committing=false,records=[],aliases=Core.aliaser(),boardRun=0,last=null,editing=false,notice='',lastPing=0,boardOccupied=false,removedBy=null,sawMiss=false,sawOther=false;
+   let account=null,socket=null,epoch=0,enabled=false,online=false,tracker=null,phase='off',bound=null,overrides=[null,null,null],timer=null,pending=null,committing=false,records=[],aliases=Core.aliaser(),boardRun=0,last=null,editing=false,notice='',lastPing=0,hasData=false,fault='',boardOccupied=false,removedBy=null,sawMiss=false,sawOther=false;
    // Match-scoped preference is separate from score/undo snapshots and never contains Board ID.
    const restoredMatch=current()?.id||null;
    let selectedMode=null,modeMatch=null,startupMatch=null,startupAllowed=false,preparing=false,preflightEmptyAt=null,firstStartPending=false,setupChoice=false,picker=null,editDraft=null,editState=null;
@@ -186,7 +186,7 @@
    }
    function setupHint(){
      if(!account?.board||!supportsFormat(format.value))return;
-     hint.textContent=preparing?(!online?tr('Kobler til SEER …','Connecting to SEER …'):preflightReady()?tr('SEER klar – skiven er tom.','SEER ready – board empty.'):tr('SEER tilkoblet – venter på tom skive.','SEER connected – waiting for empty board.')):notice||tr('Lagret Board ID brukes automatisk.','Saved board ID is used automatically.');
+     hint.textContent=preparing?(!online?tr('Kobler til SEER …','Connecting to SEER …'):preflightReady()?tr('SEER klar – skiven er tom.','SEER ready – board empty.'):hasData?tr('SEER tilkoblet – venter på tom skive.','SEER connected – waiting for empty board.'):tr('SEER tilkoblet – venter på kastdata.','SEER connected – waiting for board data.')):notice||tr('Lagret Board ID brukes automatisk.','Saved board ID is used automatically.');
    }
    function prepareSelected(){
      if(current())return;
@@ -200,7 +200,7 @@
    function stop(reason='manual_disconnect'){
      epoch++;recovery.reset();diagnostic.reset();hitDiagnostic.reset();recoveryHint='';verifiedRecovery=null;cancelEdit();lastCompleteEmpty=false;calibrationBoundary=false;calibrationReview=false;reviewApproved=false;closePicker();startupWatch.cancel();startupAllowed=false;preparing=false;preflightEmptyAt=null;firstStartPending=false;clearPending();clearEmpty();boardOccupied=false;sawMiss=false;sawOther=false;removedBy=null;if(timer!==null){clearInterval(timer);timer=null}
      if(socket){log(reason);const s=socket;socket=null;Core.closeSocket(s)}
-     enabled=false;online=false;phase='off';bound=null;tracker=null;editing=false;overrides=[null,null,null];notice='';manual(true);sync();
+     enabled=false;online=false;phase='off';bound=null;tracker=null;editing=false;overrides=[null,null,null];hasData=false;fault=Core.connectionFault(reason,tr);notice=fault;if(fault)$('saDetails').open=true;manual(true);sync();
    }
    const cleanScore=input=>Core.cleanScore(input,alias);
    function schedule(){
@@ -276,9 +276,8 @@
        if(!committing&&phase==='removal')release();
      }
      manual(!enabled);
-     $('saConnection').textContent=online?'● '+tr('Tilkoblet','Connected'):enabled?tr('Kobler til …','Connecting …'):tr('Manuell','Manual');
-     $('saConnection').style.color=online?'#00eaf4':'';
-     $('saStatus').textContent=notice||(!enabled?tr('Manuell scoring aktiv.','Manual scoring active.'):!online?tr('Venter på SEER.','Waiting for SEER.'):!c?tr('Venter på spillerens tur.','Waiting for human turn.'):phase==='guard'?tr('Venter på stabil tom skive.','Waiting for stable empty board.'):phase==='removal'?tr('Venter på tom skive.','Waiting for empty board.'):phase==='resolve'?tr('Pilene er tatt ut – retter eller registrerer runden.','Darts removed – resolving or recording visit.'):boardOccupied?tr('Ta ut pilene for å registrere runden.','Remove darts to register the visit.'):tr('Klar for kast.','Ready for throws.'));
+     Core.renderConnectionStatus($('saConnection'),tr,{connected:online,connecting:enabled&&!online,hasData,ready:liveEditable()&&!calibrationReview,fault});
+     $('saStatus').textContent=notice||(!enabled?tr('Manuell scoring aktiv.','Manual scoring active.'):!online?tr('Venter på SEER.','Waiting for SEER.'):!hasData?tr('Venter på kastdata fra SEER. Første kast kan registreres etter Start.','Waiting for SEER board data. First throw can be captured after Start.'):!c?tr('Venter på spillerens tur.','Waiting for human turn.'):phase==='guard'?tr('Venter på stabil tom skive.','Waiting for stable empty board.'):phase==='removal'?tr('Venter på tom skive.','Waiting for empty board.'):phase==='resolve'?tr('Pilene er tatt ut – retter eller registrerer runden.','Darts removed – resolving or recording visit.'):boardOccupied?tr('Ta ut pilene for å registrere runden.','Remove darts to register the visit.'):tr('Klar for kast.','Ready for throws.'));
      if(editing&&!validEdit())cancelEdit();
      if(picker&&(picker.previous?(!validEdit()||picker.state!==editState):(!liveEditable()||picker.state!==bound)))closePicker();
      renderLive(c);
@@ -300,7 +299,7 @@
      $('saFooter').classList.toggle('seer-initial-start',initialStart);
      $('saRearm').hidden=!canRearm;
      $('saRearm').textContent=initialStart?'Start!':tr('Skiven er tom – fortsett','Board empty – continue');
-     if(initialStart)$('saStatus').textContent=tr('Sørg for at skiven er tom før du starter.','Make sure the board is empty before starting.');
+     if(initialStart)$('saStatus').textContent=hasData?tr('Sørg for at skiven er tom før du starter.','Make sure the board is empty before starting.'):tr('Bekreft tom skive med Start. Venter fortsatt på kastdata.','Confirm empty board with Start. Still waiting for board data.');
       if(recoveryTest&&recoveryHint)$('saStatus').textContent+=' · '+recoveryHint;
      const old=last&&s?.id===last.match?s.visits[last.index]:null;
      const editable=editableLast(s);
@@ -323,7 +322,7 @@
      const freshMatch=!!match&&match.id!==restoredMatch&&match.id!==startupMatch&&match.visits.length===0;
      firstStartPending=preflight||freshMatch;
      if(match){startupMatch=match.id;rememberMode('seer')}
-     const ticket=++epoch;enabled=true;online=false;notice='';phase='guard';sync();
+     const ticket=++epoch;enabled=true;online=false;hasData=false;fault='';notice='';phase='guard';sync();
      try{
        const fresh=await window.DartArenaSeerAccount.load();if(ticket!==epoch)return;
        if(!fresh?.board||fresh.userId!==account?.userId)throw Error('Owner/board');
@@ -339,6 +338,7 @@
          if(s!==socket||!online||!enabled)return;lastPing=Date.now();const score=cleanScore(input);if(!score?.throwId)return;
          if(score.calibrationError){log('score',{score,proposal:raw()});stop('calibration_error');notice=tr('Kalibreringsfeil. Manuell scoring aktiv.','Calibration error. Manual scoring active.');return sync()}
          if(tracker.seen.has(score.throwId))return;
+         if(!hasData&&Core.hasScoreData(score)){hasData=true;log('board_data_received',{calibrationId:score.calibrationId});}
          if(editing&&score.observations.some(o=>o.dx||o.dy))cancelEdit();
          const previousCalibration=tracker.calibrationId;
          const calibrationChanged=previousCalibration!=null&&score.calibrationId!=null&&previousCalibration!==score.calibrationId;
