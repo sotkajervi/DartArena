@@ -399,3 +399,17 @@ test('documented SEER join role and relay board health distinguish socket from b
  Core.renderConnectionStatus(el,tr,{connected:true,hasData:false,ready:true});
  a.equal(el.dataset.seerState,'waiting_data');
 });
+
+test('additional capture confirms only a verified four-camera empty board',()=>{
+ const ids=Core.aliaser(),empty=[0,1,2,3].map(Cam=>({Cam,dx:0,dy:0,score:0}));
+ const make=(obs,flag=1,error=false)=>Core.cleanScore([{id:'frame'},{is_additional_capture:flag,has_calibration_error:error},...obs],ids.alias);
+ const t={lastEmpty:true,emptyStreak:1};
+ a.equal(Core.confirmAdditionalEmpty(t,make(empty.slice(0,3))),false);
+ a.equal(Core.confirmAdditionalEmpty(t,make(empty,0)),false);
+ a.equal(Core.confirmAdditionalEmpty(t,make(empty,1,true)),false);
+ a.equal(Core.confirmAdditionalEmpty(t,make([...empty,{Cam:1,dx:20,dy:20,score:20}])),false);
+ a.equal(t.emptyStreak,1);
+ a.equal(Core.confirmAdditionalEmpty(t,make(empty)),true);a.equal(t.emptyStreak,2);
+ Core.invalidateEmpty(t);a.equal(t.emptyStreak,0);a.equal(t.lastEmpty,false);
+ a.equal(Core.confirmAdditionalEmpty(t,make(empty)),false);
+});
