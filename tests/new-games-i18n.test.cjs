@@ -152,3 +152,27 @@ test('online SEER Pentathlon uses existing engine and handles physical busts wit
  assert.ok(h.indexOf('seer-online-games.js?v=20261208-penta1')<h.indexOf('pentathlon-room-test.js?v=20261208-seer-penta1'));
  assert.match(read('seer-online-games.js'),/defaultEnabled:false/);
 });
+
+test('SEER lobby status distinguishes device readiness, response and real signal, with no raw identifiers',()=>{
+ const C=require('../seer-core'),L=require('../seer-lobby-status');
+ const raw={status:'idle',board_connected:true,problems:[],last_ping_at:1000,last_calibration_at:500,last_throw_at:900,game_active:false,app_count:1,board_id:'private'};
+ const h=L.boardInfo(C,raw);
+ assert.equal(h.ready,true);assert.equal(h.lastPingAt,1000);assert.equal(h.appCount,1);assert.equal(h.gameActive,false);assert.equal(h.board_id,undefined);
+ const state={connected:true,connecting:false,health:h,fault:'',lastPingAt:1000,now:2000};
+ assert.equal(L.view(state),'ready');assert.equal(L.view({...state,health:null}),'waiting');assert.equal(L.view({...state,connected:false}),'offline');
+ assert.equal(L.view({...state,now:37000}),'stale');
+ assert.equal(L.view({...state,health:L.boardInfo(C,{...raw,status:'slow_event'})}),'slow');
+ assert.equal(L.view({...state,health:L.boardInfo(C,{...raw,status:'very_slow_event'})}),'very_slow');
+ assert.equal(L.view({...state,health:L.boardInfo(C,{...raw,board_connected:false})}),'error');
+ assert.equal(L.view({...state,health:L.boardInfo(C,{...raw,board_connected:null})}),'waiting');
+ assert.deepEqual(L.pingInfo(JSON.stringify({rpi_code_version:'1.4.2',wifi:{signal_dbm:-65,throughput_mbps:24,ssid:'private'}})),{firmware:'1.4.2',signal:'-65 dBm',throughput:24});
+ assert.equal(L.pingInfo({}).signal,null);assert.equal(L.pingInfo('invalid'),null);
+ assert.equal(L.pingInfo({signal_strength:42}).signal,42);
+ const js=read('seer-lobby-status.js'),html=read('index.html');
+ assert.match(js,/!visible\(match\)&&!visible\(waiting\)&&!doc.hidden/);
+ assert.match(js,/DartArenaSeerAccount.load\(\)/);
+ assert.match(js,/s\.removeAllListeners\(\);s\.disconnect\(\)/);
+ assert.doesNotMatch(js,/\.on\(['"]score['"]/);
+ assert.match(html,/id="seerLobbyInfo" class="card" hidden/);
+ assert.match(html,/seer-lobby-status\.js\?v=20261208-lobby1/);
+});
