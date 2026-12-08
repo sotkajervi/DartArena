@@ -126,3 +126,29 @@ test('Online Pentathlon correction requests standard checkout darts and rechecks
   if(mode==='ok'){assert.equal(saved.action,'correct');assert.equal(saved.next.status,'review');assert.equal(saved.next.current.used[0],10)}else assert.equal(saved,null);
  }
 });
+
+test('online SEER Pentathlon uses existing engine and handles physical busts with replayable visits',()=>{
+ const E=require('../pentathlon-2p-engine'),P=require('../seer-pentathlon'),G=require('../seer-online-games'),C=require('../seer-core');
+ let s=E.create({name1:'A',name2:'B',starter:0});
+ for(const n of [180,0,180,0,125,0])s=E.submitX01(s,{score:n});
+ const before=JSON.stringify(s),close=G.pentathlonResolve(C,E,P,s,['D8',null,null],[true,true,false],false);
+ assert.equal(close.p.next.status,'review');assert.equal(close.p.next.current.used[0],10);
+ assert.deepEqual(close.hits,['D8']);assert.equal(JSON.stringify(s),before);
+ const bust=G.pentathlonPlan(E,P,s,['S16']);
+ assert.equal(bust.next.current.remaining[0],16);assert.equal(bust.next.current.entries.at(-1).attempt,0);
+ const over=G.pentathlonPlan(E,P,s,['T20']);
+ assert.equal(over.next.current.entries.at(-1).bust,true);
+ assert.equal(G.pentathlonResolve(C,E,P,s,['S1',null,'S2'],[true,true,true],false),null);
+ for(const [idx,kind,hits] of [[4,'shanghai',['S1','D1','T1']],[5,'clock',['D1','D2','D3']],[6,'half',['S20','D20','T20']]]){
+  const special=E.create({name1:'A',name2:'B',starter:0});
+  special.stageIndex=idx;special.current.kind=kind;special.current.start=null;special.current.remaining=[0,0];
+  const res=G.pentathlonResolve(C,E,P,special,hits,[true,true,true],false);
+  assert.ok(res);assert.deepEqual(res.p.next.current,P.plan(E,special,hits).next.current);
+ }
+ const js=read('pentathlon-room-test.js'),h=read('room.html');
+ assert.match(js,/seerContext\(\)\?\.state!==expected/);
+ assert.match(js,/save\('turn',turnState\(next\)\)/);
+ assert.match(js,/seerLocked\|\|!mine\(\)\|\|saving/);
+ assert.ok(h.indexOf('seer-online-games.js?v=20261208-penta1')<h.indexOf('pentathlon-room-test.js?v=20261208-seer-penta1'));
+ assert.match(read('seer-online-games.js'),/defaultEnabled:false/);
+});
