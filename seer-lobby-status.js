@@ -18,17 +18,17 @@
      appCount:Number.isInteger(raw.app_count)&&raw.app_count>=0?raw.app_count:null,
      problems:Array.isArray(raw.problems)?raw.problems.map(short).filter(Boolean).slice(0,12):null,
      calibrationMessage:short(raw.calibration_failure_message),
-     firmware:short(raw.rpi_code_version)};
+     firmware:short(raw.rpi_code_version)??short(raw.firmware_version)};
  }
  function pingInfo(input){
    const p=object(input);if(!p)return null;
    // Display only explicit operational fields, never identifiers, SSIDs, IPs or raw payloads.
    const wifi=object(p.wifi)||p;
-   const dbm=number(wifi.signal_dbm)??number(wifi.rssi_dbm)??number(wifi.rssi);
+   const dbm=number(wifi.signal_dbm)??number(wifi.rssi_dbm)??number(wifi.wifi_signal_dbm)??number(wifi.rssi);
    const signal=dbm!==null&&dbm>=-150&&dbm<0?dbm+' dBm':
      number(wifi.signal_percent)!==null&&wifi.signal_percent>=0&&wifi.signal_percent<=100?wifi.signal_percent+' %':
-     short(wifi.signal_strength)??number(wifi.signal_strength)??short(wifi.signal)??number(wifi.signal)??null;
-   return {firmware:short(p.rpi_code_version),signal,
+     short(wifi.signal_strength)??number(wifi.signal_strength)??short(wifi.wifi_signal)??number(wifi.wifi_signal)??short(wifi.signal)??number(wifi.signal)??null;
+   return {firmware:short(p.rpi_code_version)??short(p.firmware_version),signal,
      throughput:number(wifi.throughput_mbps)??number(wifi.bitrate_mbps)??null};
  }
  function view({connected,connecting,health,fault,lastPingAt,now=Date.now()}){
@@ -39,7 +39,7 @@
    if(lastPingAt&&now-lastPingAt>35000)return 'stale';
    if(health.status==='very_slow_event')return 'very_slow';
    if(health.status==='slow_event')return 'slow';
-   if(health.ready&&health.connected===true)return 'ready';
+   if(health.ready&&health.connected===true&&lastPingAt)return 'ready';
    return 'waiting';
  }
  function boot(root){
@@ -61,11 +61,12 @@
    const visible=el=>!!el&&!el.hidden&&!el.classList.contains('hidden');
    const allowed=()=>lobbyReady&&visible(lobby)&&!visible(match)&&!visible(waiting)&&!doc.hidden;
    const date=v=>v?new Date(v).toLocaleString(root.DartArenaI18n?.getLanguage?.()==='en'?'en-GB':'nb-NO'):'–';
-   const show=(id,value)=>{$(id).textContent=value??'–'};
+   const show=(id,value)=>{const el=$(id),text=String(value??'–');if(el.textContent!==text)el.textContent=text};
    function render(){
      const state=view({connected,connecting,health,fault,lastPingAt});
      box.dataset.state=state;
      show('seerLobbyState',tr(...labels[state]));
+     for(const el of box.querySelectorAll('[data-seer-no]')){const text=tr(el.dataset.seerNo,el.dataset.seerEn);if(el.textContent!==text)el.textContent=text}
      show('seerLobbyResponse',health?.slow?health.status==='very_slow_event'?tr('Svært treg','Very slow'):tr('Treg','Slow'):health?.ready&&state==='ready'?tr('Normal','Normal'):'–');
      show('seerLobbyBoard',health?.connected===true?tr('På nett','Online'):health?.connected===false?tr('Frakoblet','Offline'):'–');
      show('seerLobbyCalibration',health?.fault==='calibration_error'||fault==='calibration_error'?tr('Feil','Error'):health?.lastCalibrationAt?tr('Sist godkjent','Last successful'):'–');
