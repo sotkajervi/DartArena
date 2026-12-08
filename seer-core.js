@@ -396,7 +396,7 @@
    // Same compact SEER component; the caller owns game rules and turn binding.
    $('saDarts').hidden=true;
    for(let i=0;i<3;i++)$('saTile'+i).onclick=()=>openPicker(i);
-   let owner=true,socket=null,connecting=false,connected=false,timer=null,visit=null,phase='guard',bound=null,overrides=[null,null,null],records=[],aliases=Core.aliaser(),boardIndex=0,board=null,authEpoch=0,committing=false,notice='',picker=null,pending=null,occupied=false,sawMiss=false,sawOther=false,lastCompleteEmpty=false,lastPing=0,autoAttempted=false,recoveryHint='',verifiedRecovery=null,firstStartPending=false,startupAllowed=false,confirmationPending=false,holdUntil=0;
+   let owner=true,socket=null,connecting=false,connected=false,timer=null,visit=null,phase='guard',bound=null,overrides=[null,null,null],records=[],aliases=Core.aliaser(),boardIndex=0,board=null,authEpoch=0,committing=false,notice='',picker=null,pending=null,occupied=false,sawMiss=false,sawOther=false,lastCompleteEmpty=false,lastPing=0,autoAttempted=false,recoveryHint='',verifiedRecovery=null,firstStartPending=false,startupAllowed=false,confirmationPending=false,holdUntil=0,commitDirty=false;
    const recovery=Core.createSingleDartRecovery(),diagnostic=Core.createRemovalDiagnostic(),hitDiagnostic=Core.createHitEvidenceDiagnostic();
    const proposal=()=>visit?[1,2,3].map(n=>Core.select(visit.darts.get(n),SeerVisit)):[null,null,null];
    const tracked=()=>[1,2,3].map(n=>!!visit?.darts.has(n));
@@ -436,21 +436,40 @@
    const removalWatch=Core.createRemovalWatch({eligible:()=>!confirmationPending&&active()&&phase==='capture'&&occupied&&removalEvidence(),identity:()=>bound,finish:finishRemoval});
    function apply(c,result,reason){
      if(!active()||picker||context()?.state!==c.state||!result)return;
-     clearPending();const auto=proposal(),used=result.hits,verified=lastCompleteEmpty&&(removalEvidence()||(reason==='manual_end'&&visit.lastEmpty));
-     committing=true;
+     clearPending();
+     const auto=proposal(),used=result.hits,verified=lastCompleteEmpty&&(removalEvidence()||(reason==='manual_end'&&visit.lastEmpty));
+     const epoch=authEpoch,tracker=visit,corrections=overrides.slice(),throwId=visit.lastId;
+     committing=true;commitDirty=false;
+     function finish(accepted){
+       try{
+         // An asynchronous acknowledgement belongs to the original connection only.
+         if(authEpoch!==epoch||visit!==tracker)return;
+         if(!accepted)throw Error('Turn changed or score unconfirmed');
+         for(let i=0;i<used.length;i++)if(corrections[i]!==null&&used[i]!==auto[i])record('correction',{stage:c.stage,player:c.player,correction:{dart:i+1,hit:used[i],throwId}});
+         if(result.ignoredTrailing?.length)record('unused_darts_ignored',{stage:c.stage,player:c.player,slots:result.ignoredTrailing,used:used.length});
+         record('visit_confirmed',{stage:c.stage,player:c.player,confirmation:{hits:used,total:used.reduce((n,h)=>n+Core.points(h),0),credited:result.p.score,proposal:auto,assumedMisses:result.assumed||[],endReason:reason}});
+         const clear=verified&&!commitDirty;
+         if(clear)record('darts_removed',{reason});
+         guard('',clear);
+         if(clear&&postCommitGuardMs>0){
+           holdUntil=Date.now()+postCommitGuardMs;
+           record('post_commit_guard',{durationMs:postCommitGuardMs});
+         }
+       }catch(e){
+         guard(tr('SEER stoppet. Kontroller runden.','SEER stopped. Check the visit.'));
+         stop('commit_error');
+         notice=tr('SEER stoppet. Kontroller runden før du fortsetter.','SEER stopped. Check the visit before continuing.');
+       }finally{committing=false;sync()}
+     }
      try{
-       if(!commit(c.state,used))throw Error('Turn changed');
-       for(let i=0;i<used.length;i++)if(overrides[i]!==null&&used[i]!==auto[i])record('correction',{stage:c.stage,player:c.player,correction:{dart:i+1,hit:used[i],throwId:visit.lastId}});
-       if(result.ignoredTrailing?.length)record('unused_darts_ignored',{stage:c.stage,player:c.player,slots:result.ignoredTrailing,used:used.length});
-       record('visit_confirmed',{stage:c.stage,player:c.player,confirmation:{hits:used,total:used.reduce((n,h)=>n+Core.points(h),0),credited:result.p.score,proposal:auto,assumedMisses:result.assumed||[],endReason:reason}});
-       if(verified)record('darts_removed',{reason});
-       guard('',verified);
-       if(verified&&postCommitGuardMs>0){
-         holdUntil=Date.now()+postCommitGuardMs;
-         record('post_commit_guard',{durationMs:postCommitGuardMs});
-       }
-     }catch(e){guard(tr('SEER stoppet. Kontroller runden.','SEER stopped. Check the visit.'));stop('commit_error')}
-     finally{committing=false;sync()}
+       const accepted=commit(c.state,used);
+       // Local hosts remain synchronous; online hosts wait for the same
+       // guarded scoring controller's explicit acknowledgement.
+       if(accepted&&typeof accepted.then==='function'){
+         sync();
+         Promise.resolve(accepted).then(finish,()=>finish(false));
+       }else finish(accepted);
+     }catch(e){finish(false)}
    }
    function resultFor(c){
      if(!c||!active())return null;
@@ -459,12 +478,12 @@
    function sync(){
      if(!owner)return;
      const c=context(),now=Date.now();
-     if(!autoAttempted&&c&&account?.defaultEnabled&&account.board){autoAttempted=true;void connect()}
+     if(!committing&&!autoAttempted&&c&&account?.defaultEnabled&&account.board){autoAttempted=true;void connect()}
      if(!committing&&['capture','resolve'].includes(phase)&&(!c||c.state!==bound))guard(tr('Turen er endret. Tøm skiven.','Turn changed. Clear the board.'));
      if(connected&&now-lastPing>Core.timing.heartbeatTimeoutMs){stop('heartbeat_timeout');return}
-     if(connected&&phase==='guard'&&c&&now>=holdUntil&&(!visit.awaitEmpty||visit.ready(now)||Core.tryStartupRearm(visit,startupAllowed,now))){phase='capture';holdUntil=0;bound=c.state;notice='';firstStartPending=false;startupAllowed=false}
+     if(!committing&&connected&&phase==='guard'&&c&&now>=holdUntil&&(!visit.awaitEmpty||visit.ready(now)||Core.tryStartupRearm(visit,startupAllowed,now))){phase='capture';holdUntil=0;bound=c.state;notice='';firstStartPending=false;startupAllowed=false}
      const capture=active(),h=hits(),result=resultFor(c);
-     layout?.(connected||connecting);
+     layout?.(connected||connecting,!!socket);
      // Optional display-only hook; never changes tracking, removal or scoring.
      renderPreview?.(capture?{context:c,hits:h.slice(),tracked:tracked()}:null);
      $('saConnection').textContent=connected?'● '+tr('Tilkoblet','Connected'):connecting?tr('Kobler til …','Connecting …'):tr('Manuell','Manual');
@@ -481,14 +500,14 @@
        b.disabled=!capture;b.dataset.uncertain=String(tracked()[i]&&!h[i]);b.dataset.corrected=String(overrides[i]!==null);
        b.setAttribute('aria-label',tr('Korriger pil ','Correct dart ')+(i+1)+': '+label(h[i],i));
      }
-     const canRearm=!!(connected&&phase==='guard'&&c&&visit?.canManualRearm(now)),initialStart=canRearm&&firstStartPending;
+     const canRearm=!!(!committing&&connected&&phase==='guard'&&c&&visit?.canManualRearm(now)),initialStart=canRearm&&firstStartPending;
      $('saFooter').classList.toggle('seer-initial-start',initialStart);
      $('saRearm').hidden=!canRearm;$('saRearm').disabled=!canRearm||confirmationPending;
      $('saRearm').textContent=initialStart?'Start!':tr('Skiven er tom – fortsett','Board empty – continue');
      $('saStatus').textContent=initialStart?tr('Sørg for at skiven er tom før du starter.','Make sure the board is empty before starting.'):
-       notice||(connecting?tr('Kobler til …','Connecting …'):!connected?tr('Manuell scoring aktiv.','Manual scoring active.'):!c?tr('Venter på spillerens tur.','Waiting for human turn.'):phase==='guard'?tr('Venter på stabil tom skive.','Waiting for stable empty board.'):phase==='resolve'?tr('Kontroller uavklarte piler.','Check unresolved darts.'):occupied?tr('Ta ut pilene for å registrere runden.','Remove darts to register the visit.'):tr('Klar for kast.','Ready for throws.'));
+       notice||(committing?tr('Lagrer score …','Saving score …'):connecting?tr('Kobler til …','Connecting …'):!connected?tr('Manuell scoring aktiv.','Manual scoring active.'):!c?tr('Venter på spillerens tur.','Waiting for human turn.'):phase==='guard'?tr('Venter på stabil tom skive.','Waiting for stable empty board.'):phase==='resolve'?tr('Kontroller uavklarte piler.','Check unresolved darts.'):occupied?tr('Ta ut pilene for å registrere runden.','Remove darts to register the visit.'):tr('Klar for kast.','Ready for throws.'));
      if(connected&&recoveryHint)$('saStatus').textContent+=' · '+recoveryHint;
-     $('saResume').hidden=!!socket||connecting||!account?.board;
+     $('saResume').hidden=!!socket||connecting||committing||!account?.board;
      $('saManual').hidden=!socket&&!connecting;
      $('saEnd').hidden=!capture;
      $('saEnd').disabled=confirmationPending||!capture||!!picker||phase==='resolve'&&!result;
@@ -507,7 +526,7 @@
      guard('');visit=null;firstStartPending=false;layout?.(false);sync();
    }
    async function connect(){
-     if(!owner||socket||connecting||!account?.board)return;
+     if(!owner||socket||connecting||committing||!account?.board)return;
      autoAttempted=true;const ticket=++authEpoch;connecting=true;notice='';sync();
      try{
        const fresh=await window.DartArenaSeerAccount.load();if(ticket!==authEpoch||!owner)return;
@@ -531,6 +550,12 @@
          }
          if(score.calibrationId!=null)visit.calibrationId=score.calibrationId;
          const empty=Core.completeEmptySnapshot(score);
+         if(committing){
+           // Frames received while a write is in flight must not create
+           // another visit or replay after the acknowledgement.
+           visit.seen.add(score.throwId);if(!empty)commitDirty=true;
+           record('score',{score,proposal:proposal(),phase:'commit_pending'});return;
+         }
          // During the optional post-commit hold, a residual nonempty frame
          // invalidates the verified handoff. Reuse the tracker's existing
          // empty-board guard, which requires fresh empty evidence and quiet.

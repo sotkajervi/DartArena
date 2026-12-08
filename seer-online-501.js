@@ -1,0 +1,161 @@
+// Owner-only online 501 adapter. All tracking and visit resolution stay in
+// seer-core / seer-live-501. All writes stay in the existing X01 controller.
+(function(root){
+ 'use strict';
+ if(root.DartArenaSeerOnline)return;
+ const $=id=>document.getElementById(id);
+ const validId=id=>/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id||'');
+ const flag=v=>v===true||String(v).toLowerCase()==='true';
+ function supported(m){
+   return !!m&&validId(m.id)&&m.status==='playing'&&m.game_variant==='x01'&&Number(m.game)===501&&
+     !flag(m.game_config?.chicago)&&!flag(m.game_config?.double_in)&&!flag(m.game_config?.doubleIn);
+ }
+ const roomKey=(challenge,user)=>'dartarena-seer-online-room:'+challenge+':'+user;
+ const matchKey=(match,user)=>'dartarena-seer-online-match:'+match+':'+user;
+ function read(key){try{return sessionStorage.getItem(key)}catch{return null}}
+ function write(key,value){try{sessionStorage.setItem(key,value);return true}catch{return false}}
+ function remove(key){try{sessionStorage.removeItem(key)}catch{}}
+ const tr=(no,en)=>root.DartArenaI18n?.getLanguage?.()==='en'?en:no;
+ let roomAccount=null,roomChoice=null,roomChallenge=null,closed=false,booting=false,panel=null,mountedId=null,attemptedId=null;
+ const scripts=new Map();
+ async function load(src,ready){
+   if(ready())return;
+   if(!scripts.has(src))scripts.set(src,new Promise((resolve,reject)=>{
+     const script=document.createElement('script');script.src=src;
+     script.onload=()=>ready()?resolve():reject(Error('SEER module unavailable'));
+     script.onerror=()=>{script.remove();reject(Error('SEER module unavailable'))};
+     document.body.append(script);
+   }).catch(e=>{scripts.delete(src);throw e}));
+   await scripts.get(src);
+ }
+ async function account(){
+   await load('./seer-account.js?v=20261205-x01all1',()=>!!root.DartArenaSeerAccount);
+   return root.DartArenaSeerAccount.load();
+ }
+ function rememberMatch(match,user){
+   if(!supported(match)||roomAccount?.userId!==user||!roomChallenge||
+       ![match.player1_id,match.player2_id].includes(user))return;
+   // Preference is only a local UX choice, never an authorization claim.
+   const key=matchKey(match.id,user);
+   if(read(key)!==null)return; // preserve manual fallback during a rejoin
+   if(roomChoice?.checked&&read(roomKey(roomChallenge,user))==='seer')write(key,'seer');
+ }
+ root.DartArenaSeerOnline=Object.freeze({rememberMatch});
+ async function setupRoom(){
+   const game=$('roomGame'),state=root.DartArenaChallengeRoomState;
+   if(!game||!state||!validId(state.challengeId?.()))return;
+   const challenge=state.challengeId();
+   try{
+     const a=await account();
+     if(closed||!a?.board||!game.isConnected)return;
+     roomAccount=a;roomChallenge=challenge;
+     const label=document.createElement('label');label.className='warmup-option';label.id='seerOnlineRoomOption';
+     label.setAttribute('data-no-i18n','');
+     const check=document.createElement('input');check.type='checkbox';check.id='seerOnlineRoomToggle';
+     const copy=document.createElement('span'),title=document.createElement('strong'),hint=document.createElement('small');
+     title.textContent=tr('SEER · 501 (Owner beta)','SEER · 501 (Owner beta)');
+     hint.textContent=tr('Automatisk scoring i vanlig 501-kamp. Anbefalt: oppvarmingskamp først.','Automatic scoring in a regular 501 match. Recommended: warm-up match first.');
+     copy.append(title,hint);label.append(check,copy);game.closest('label').after(label);
+     roomChoice=check;const key=roomKey(challenge,a.userId);
+     check.checked=read(key)==='seer';
+     check.addEventListener('change',()=>{if(!write(key,check.checked?'seer':'manual'))check.checked=false});
+     a.db.auth.onAuthStateChange((event,session)=>{
+       if(event==='SIGNED_OUT'||event==='USER_UPDATED'||event==='SIGNED_IN'&&session?.user?.id!==a.userId){roomAccount=null;check.checked=false;label.hidden=true;remove(key)}
+     });
+   }catch(e){console.warn('Online SEER setup unavailable',e)}
+ }
+ function tournamentPage(){
+   return /tournament-match-room/.test(location.pathname)||new URLSearchParams(location.search).has('tournamentMatch');
+ }
+ async function maybeMount(){
+   if(closed||booting||panel||tournamentPage())return;
+   const state=root.DartArenaMatchEngineState,score=root.DartArenaX01AutoScore;
+   const m=state?.match?.(),me=state?.profile?.()?.id,entry=$('matchScoreInput')?.closest('.score-entry');
+   if(!score||!entry||!supported(m)||!me||![m.player1_id,m.player2_id].includes(me))return;
+   const id=m.id,key=matchKey(id,me),mode=read(key);
+   if(!['seer','manual'].includes(mode)||attemptedId===id)return;
+   attemptedId=id;booting=true;
+   let mount=null,preview=null,locked=false,token=null,terminal=false,unconfirmed=false;
+   try{
+     const a=await account();
+     if(closed||!a?.board||a.userId!==me||state.match()?.id!==id||!supported(state.match())||!entry.isConnected)return;
+     await load('./seer-core.js?v=20261208-online1',()=>!!root.DartArenaSeerCore);
+     await load('./seer-live-501.js?v=20261207-didorival1',()=>!!root.DartArenaSeerLive501);
+     if(closed||state.match()?.id!==id||!supported(state.match())||!entry.isConnected)return;
+     const Core=root.DartArenaSeerCore,X01=root.DartArenaSeerLive501;
+     if(!document.querySelector('link[data-seer-online-css]')){
+       const css=document.createElement('link');css.rel='stylesheet';css.href='./seer-core.css?v=20261208-online1';css.dataset.seerOnlineCss='1';document.head.append(css);
+     }
+     mount=document.createElement('div');mount.id='seerOnlineMount';mount.hidden=true;entry.before(mount);
+     preview=document.createElement('div');preview.id='seerOnlineRest';preview.className='seer-live-rest';preview.hidden=true;mount.after(preview);
+     const player=m.player1_id===me?0:1;
+     function context(){
+       const row=state.match(),rest=Number(player===0?row?.player1_score:row?.player2_score);
+       if(closed||terminal||!supported(row)||row.id!==id||row.turn_player_id!==me||
+           typeof row.updated_at!=='string'||!row.updated_at||!Number.isInteger(rest)||rest<2||!score.available())return null;
+       if(!token||token.revision!==row.updated_at||token.rest!==rest||token.leg!==row.current_leg||token.set!==row.current_set){
+         token={revision:row.updated_at,rest,leg:row.current_leg,set:row.current_set};
+       }
+       return {state:token,rest,player,stage:'online_501'};
+     }
+     function layout(enabled,pendingSocket=false){
+       const next=!closed&&!terminal&&(!!enabled||!!pendingSocket);
+       if(next!==locked){
+         locked=next;
+         // A write in flight survives page navigation in manual mode only.
+         if(!closed&&!terminal&&!unconfirmed)write(key,locked?'seer':'manual');
+       }
+       score.setLocked(next);
+       document.body.classList.toggle('seer-online-active',next);
+     }
+     function renderPreview(frame){
+       if(!frame||!frame.hits.some(Boolean)&&!frame.tracked.some(Boolean)){preview.hidden=true;return}
+       const p=X01.previewVisit(frame.context.rest,frame.hits,frame.tracked);
+       preview.hidden=false;preview.textContent=tr('Rest: ','Left: ')+(p.rest===null?'–':p.rest)+(p.kind==='bust'?' · BUST':p.kind==='checkout'?' · CHECKOUT':'');
+       preview.dataset.kind=p.kind;
+     }
+     async function commit(expected,hits){
+       const c=context();if(!c||c.state!==expected||!locked)return false;
+       const proposal=X01.proposal(c.rest,[...hits,...Array(3-hits.length).fill(null)]);
+       if(!proposal)return false;
+       unconfirmed=true;write(key,'manual');
+       let accepted=false;
+       try{accepted=await score.submit(expected.revision,proposal);return accepted===true}
+       finally{
+         unconfirmed=false;
+         if(!closed&&!terminal&&locked&&accepted===true)write(key,'seer');
+         setTimeout(update,0);
+       }
+     }
+     mountedId=id;
+     panel=Core.mountVisitPanel({element:mount,db:a.db,account:{...a,defaultEnabled:mode==='seer'},context,
+       resolveResult(c,hits,tracked,missOnly){
+         const r=X01.removedVisit(c.rest,hits,tracked,missOnly);
+         return r?.p?.kind==='bust'?{...r,p:{...r.p,score:0}}:r;
+       },
+       commit,layout,renderPreview,logFormat:'dartarena-seer-online-501-v1',logPrefix:'dartarena-seer-online-501',showTotal:()=>true});
+     function update(){
+       const row=state.match();
+       if(!row||row.id!==id||!supported(row)){
+         if(unconfirmed){panel.sync();return}
+         if(!terminal){terminal=true;remove(key);panel.stop();score.setLocked(false);document.body.classList.remove('seer-online-active');preview.hidden=true;mount.hidden=true}
+       }else panel.sync();
+     }
+     root.addEventListener('dartarena:score-state',update);
+     root.addEventListener('pagehide',()=>root.removeEventListener('dartarena:score-state',update),{once:true});
+     update();
+   }catch(e){
+     panel?.stop();panel=null;mountedId=null;mount?.remove();preview?.remove();
+     score.setLocked(false);document.body.classList.remove('seer-online-active');
+     write(key,'manual');console.warn('Online SEER unavailable; manual scoring remains active',e);
+   }finally{booting=false}
+ }
+ function boot(){
+   if($('roomGame'))void setupRoom();
+   void maybeMount();
+ }
+ root.addEventListener('dartarena:x01-score-ready',maybeMount);
+ root.addEventListener('dartarena:score-state',()=>{if(!mountedId)void maybeMount()});
+ root.addEventListener('pagehide',()=>{closed=true},{once:true});
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot,{once:true});else boot();
+})(window);
