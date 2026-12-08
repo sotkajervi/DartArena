@@ -19,7 +19,7 @@ let profile,m,state,visits=[],other,names={},channel,stream=null,publisherSfu=nu
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const roundCount=playerId=>visits.filter(v=>v.player_id===playerId).length;
 const nextRound=playerId=>Math.min(12,roundCount(playerId)+1);
-const canThrow=()=>!!m&&m.status==='playing'&&m.turn_player_id===profile?.id&&!submitting;
+const canThrow=()=>!!m&&m.status==='playing'&&m.turn_player_id===profile?.id&&!submitting&&!window.DartArenaHalfItSeer?.locked();
 function dartValue(d){return d.n===25?25*d.mult:d.n*d.mult}
 function dartColor(d){if(!d||d.n===0)return'miss';if(d.n===25)return d.mult===1?'green':'red';const idx=BOARD.indexOf(d.n);if(idx<0)return'?';if(d.mult===1)return idx%2===0?'black':'white';return idx%2===0?'red':'green'}
 function colorLabel(c){return({black:'SORT',white:'HVIT',red:'RØD',green:'GRØNN',miss:'MISS'})[c]||c.toUpperCase()}
