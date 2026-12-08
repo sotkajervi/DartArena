@@ -186,7 +186,6 @@
       next=submitX01(next,{
         score:i===index?score:old.attempt,
         darts:i===index&&closing?checkoutDarts:old.darts,
-        bust:i!==index&&old.bust,
         doubleConfirmed:i===index&&closing||!!old.checkout
       });
       const actual=next.current.entries[i];
