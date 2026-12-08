@@ -34,13 +34,20 @@ function fixture({owner=true,room=true,opted=false,game=501,tournament=false}={}
  window.DartArenaMatchEngineState={match:()=>row,profile:()=>({id:'me'}),client:()=>db,matchId:()=>id,applyScoreState:apply};
  window.DartArenaChallengeRoomState={challengeId:()=>challenge,user:()=>'me',client:()=>db};
  window.DartArenaChallengeSamePageHandoff={enter:async()=>{document.getElementById('waiting')?.remove();document.getElementById('matchArea').hidden=false;apply(server);return true}};
+ window.enterTournament=()=>{document.getElementById('waiting')?.remove();document.getElementById('matchArea').hidden=false;apply(server)};
  if(${opted})sessionStorage.setItem(${JSON.stringify(key)},'seer');
  `;
  return '<!doctype html><html><head><meta charset="utf-8"></head><body class="match-page">'+
-  (room?'<div id="waiting"><label>Spill<select id="roomGame"><option value="501">501</option></select></label></div>':'')+
+  (room?(tournament?'<div id="waiting">Tournament waiting room</div>':'<div id="waiting"><label>Spill<select id="roomGame"><option value="501">501</option></select></label></div>'):'')+
   '<section id="matchArea"'+(room?' hidden':'')+'><div class="score-entry"><input id="matchScoreInput"><button id="matchScoreBtn">Registrer</button></div><p id="matchMessage"></p><div id="matchFormat"></div><div id="matchLegs1"></div><div id="matchLegs2"></div></section>'+
   '<script>'+setup+'</script><script src="/challenge-x01-transition.js"></script><script src="/set-engine.js"></script><script src="/seer-online-501.js"></script></body></html>';
 }
+test('Tournament entrypoints load the shared adapter and current checked X01 controller',()=>{
+ a.match(fs.readFileSync('tournament-match-room.html','utf8'),/seer-online-501\.js\?v=20261208-tournament1/);
+ a.match(fs.readFileSync('tournament-match-room.html','utf8'),/tournament-same-page-handoff-dev\.js\?v=20261208-seer1/);
+ a.match(fs.readFileSync('tournament-same-page-handoff-dev.js','utf8'),/set-engine\.js\?v=20261208-seer-online1/);
+ a.match(fs.readFileSync('match.html','utf8'),/seer-online-501\.js\?v=20261208-tournament1/);
+});
 test('Online 501: explicit Owner choice, checked score revision, pending lock, opposite turn, bust and checkout',async()=>{
  const browser=await chromium.launch({headless:true});
  try{
@@ -98,7 +105,14 @@ test('Online 501: explicit Owner choice, checked score revision, pending lock, o
    a.deepEqual(errors,[]);await p.close();
   }
   for(const tournament of [true,'fallback']){
-   const {page:p,errors}=await open({owner:true,room:false,tournament});
+   const samePage=tournament===true;
+   const {page:p,errors}=await open({owner:true,room:samePage,tournament});
+   if(samePage){
+     await p.waitForTimeout(200);
+     a.equal(await p.locator('#seerOnlineMount').count(),0);
+     a.equal(await p.evaluate(()=>window.authChecks),0);
+     await p.evaluate(()=>window.enterTournament());
+   }
    await p.locator('#seerOnlineMount').waitFor();
    a.equal(await p.locator('#matchScoreInput').isDisabled(),false);
    a.equal(await p.evaluate(()=>window.socketCount||0),0);
