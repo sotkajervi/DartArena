@@ -204,7 +204,8 @@
   $('cricketSubmitBtn').onclick=()=>submitVisit();
 
   document.addEventListener('keydown',e=>{
-    if(modal?.isOpen()||seerLocked||e.target?.closest?.('.seer-online-game-panel'))return;
+    if(modal?.isOpen())return;
+    if(seerLocked||e.target?.closest?.('.seer-online-game-panel'))return;
     const tag=(document.activeElement?.tagName||'').toLowerCase();
     if(['input','textarea','select'].includes(tag)||e.ctrlKey||e.metaKey||e.altKey||e.repeat)return;
     const key=e.key.toLowerCase(),target=KEY_TARGETS[key];
