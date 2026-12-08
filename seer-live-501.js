@@ -65,7 +65,7 @@
  function mount({setup,panel,format,context,current,manual,engine,submit,correct,modeKey='dartarena-seer-local-501-mode-v1',autoStartDefault=false,showManualPanel=()=>false}){
    const $=id=>document.getElementById(id),toggle=$('seer501Toggle'),hint=$('seer501SetupHint');
    const en=window.DartArenaI18n?.getLanguage?.()==='en',tr=(no,yes)=>en?yes:no;
-   let account=null,socket=null,epoch=0,enabled=false,online=false,tracker=null,phase='off',bound=null,overrides=[null,null,null],timer=null,pending=null,committing=false,records=[],aliases=Core.aliaser(),boardRun=0,last=null,editing=false,notice='',lastPing=0,hasData=false,fault='',health=null,boardOccupied=false,removedBy=null,sawMiss=false,sawOther=false;
+   let account=null,socket=null,epoch=0,enabled=false,online=false,tracker=null,phase='off',bound=null,overrides=[null,null,null],timer=null,pending=null,committing=false,records=[],aliases=Core.aliaser(),boardRun=0,last=null,editing=false,notice='',lastPing=0,hasData=false,fault='',health=null,collecting=false,boardOccupied=false,removedBy=null,sawMiss=false,sawOther=false;
    // Match-scoped preference is separate from score/undo snapshots and never contains Board ID.
    const restoredMatch=current()?.id||null;
    let selectedMode=null,modeMatch=null,startupMatch=null,startupAllowed=false,preparing=false,preflightEmptyAt=null,firstStartPending=false,setupChoice=false,picker=null,editDraft=null,editState=null;
@@ -169,7 +169,7 @@
      identity:()=>bound,finish:()=>finishRemoval('empty_board')
    });
    function watchRemoval(){removalWatch.sync()}
-   function guard(reason,reset=true){recovery.reset();diagnostic.reset();hitDiagnostic.reset();recoveryHint='';verifiedRecovery=null;cancelEdit();lastCompleteEmpty=false;calibrationBoundary=false;calibrationReview=false;reviewApproved=false;closePicker();startupWatch.cancel();startupAllowed=false;clearPending();clearEmpty();boardOccupied=false;sawMiss=false;sawOther=false;removedBy=null;bound=null;overrides=[null,null,null];phase='guard';notice=reason||'';if(reset&&tracker)tracker.remove()}
+   function guard(reason,reset=true){collecting=false;recovery.reset();diagnostic.reset();hitDiagnostic.reset();recoveryHint='';verifiedRecovery=null;cancelEdit();lastCompleteEmpty=false;calibrationBoundary=false;calibrationReview=false;reviewApproved=false;closePicker();startupWatch.cancel();startupAllowed=false;clearPending();clearEmpty();boardOccupied=false;sawMiss=false;sawOther=false;removedBy=null;bound=null;overrides=[null,null,null];phase='guard';notice=reason||'';if(reset&&tracker)tracker.remove()}
    function waitRemoval(reason){closePicker();clearPending();clearEmpty();bound=null;phase='removal';notice=reason||'';tracker?.confirm()}
    function release(){
      if(!tracker||phase!=='removal'||!Core.hasEmptyEvidence(tracker))return;
@@ -198,7 +198,7 @@
    toggle.addEventListener('change',()=>{if(!current()&&!toggle.disabled)setupChoice=toggle.checked;prepareSelected()});
    function resetSetup(){if(current())return;setupChoice=account?.defaultEnabled===true;refreshSetup();prepareSelected()}
    function stop(reason='manual_disconnect'){
-     epoch++;recovery.reset();diagnostic.reset();hitDiagnostic.reset();recoveryHint='';verifiedRecovery=null;cancelEdit();lastCompleteEmpty=false;calibrationBoundary=false;calibrationReview=false;reviewApproved=false;closePicker();startupWatch.cancel();startupAllowed=false;preparing=false;preflightEmptyAt=null;firstStartPending=false;clearPending();clearEmpty();boardOccupied=false;sawMiss=false;sawOther=false;removedBy=null;if(timer!==null){clearInterval(timer);timer=null}
+     epoch++;collecting=false;recovery.reset();diagnostic.reset();hitDiagnostic.reset();recoveryHint='';verifiedRecovery=null;cancelEdit();lastCompleteEmpty=false;calibrationBoundary=false;calibrationReview=false;reviewApproved=false;closePicker();startupWatch.cancel();startupAllowed=false;preparing=false;preflightEmptyAt=null;firstStartPending=false;clearPending();clearEmpty();boardOccupied=false;sawMiss=false;sawOther=false;removedBy=null;if(timer!==null){clearInterval(timer);timer=null}
      if(socket){log(reason);const s=socket;socket=null;Core.closeSocket(s)}
      enabled=false;online=false;phase='off';bound=null;tracker=null;editing=false;overrides=[null,null,null];hasData=false;health=null;fault=Core.connectionFault(reason,tr);notice=fault;if(fault)$('saDetails').open=true;manual(true);sync();
    }
@@ -277,7 +277,7 @@
      }
      manual(!enabled);
      Core.renderConnectionStatus($('saConnection'),tr,{connected:online,connecting:enabled&&!online,hasData,ready:liveEditable()&&!calibrationReview,fault,health});
-     $('saStatus').textContent=notice||(!enabled?tr('Manuell scoring aktiv.','Manual scoring active.'):!online?tr('Venter på SEER.','Waiting for SEER.'):!(hasData||health?.ready)?tr('Venter på kastdata fra SEER. Første kast kan registreres etter Start.','Waiting for SEER board data. First throw can be captured after Start.'):!c?tr('Venter på spillerens tur.','Waiting for human turn.'):phase==='guard'?tr('Venter på stabil tom skive.','Waiting for stable empty board.'):phase==='removal'?tr('Venter på tom skive.','Waiting for empty board.'):phase==='resolve'?tr('Pilene er tatt ut – retter eller registrerer runden.','Darts removed – resolving or recording visit.'):boardOccupied?tr('Ta ut pilene for å registrere runden.','Remove darts to register the visit.'):tr('Klar for kast.','Ready for throws.'));
+     $('saStatus').textContent=notice||(!enabled?tr('Manuell scoring aktiv.','Manual scoring active.'):!online?tr('Venter på SEER.','Waiting for SEER.'):!(hasData||health?.ready)?tr('Venter på kastdata fra SEER. Første kast kan registreres etter Start.','Waiting for SEER board data. First throw can be captured after Start.'):!c?tr('Venter på spillerens tur.','Waiting for human turn.'):phase==='guard'?tr('Venter på stabil tom skive.','Waiting for stable empty board.'):phase==='removal'?tr('Venter på tom skive.','Waiting for empty board.'):phase==='resolve'?tr('Pilene er tatt ut – retter eller registrerer runden.','Darts removed – resolving or recording visit.'):collecting?tr('Piluttak – venter på tom skive.','Collecting darts – waiting for empty board.'):boardOccupied?tr('Ta ut pilene for å registrere runden.','Remove darts to register the visit.'):tr('Klar for kast.','Ready for throws.'));
      if(editing&&!validEdit())cancelEdit();
      if(picker&&(picker.previous?(!validEdit()||picker.state!==editState):(!liveEditable()||picker.state!==bound)))closePicker();
      renderLive(c);
@@ -343,6 +343,10 @@
        s.on('join_refused',()=>{if(s===socket)stop('join_refused')});
        s.on('calibration-successfully',()=>{if(s===socket){log('calibration-successfully');sync()}});
        for(const name of ['calibration-failed','board-calibration-error'])s.on(name,()=>{if(s===socket){log(name);stop('calibration_error');notice=tr('Kalibreringsfeil. Manuell scoring aktiv.','Calibration error. Manual scoring active.');sync()}});
+       s.on('hand_detected',()=>{
+         if(s!==socket||!liveEditable()||collecting||!(boardOccupied||tracked().some(Boolean)||overrides.some(Boolean)))return;
+         collecting=true;tracker.confirm();log('hand_detected',{phase,proposal:raw()});sync();
+       });
        s.on('score',input=>{
          if(s!==socket||!online||!enabled)return;lastPing=Date.now();const score=cleanScore(input);if(!score?.throwId)return;
          if(score.calibrationError){log('score',{score,proposal:raw()});stop('calibration_error');notice=tr('Kalibreringsfeil. Manuell scoring aktiv.','Calibration error. Manual scoring active.');return sync()}
@@ -359,7 +363,7 @@
            if(!tracker.seen.has(score.throwId)){
              if(calibrationChanged)log('calibration_changed',{previous:previousCalibration,next:score.calibrationId,phase:'setup',review:false});
              if(score.calibrationId!=null)tracker.calibrationId=score.calibrationId;
-             tracker.closed=true;tracker.receive(score);tracker.awaitEmpty=true;
+             tracker.closed=true;tracker.receive(score);Core.confirmAdditionalEmpty(tracker,score);tracker.awaitEmpty=true;
              if(Core.completeEmptySnapshot(score))preflightEmptyAt??=Date.now();
              else preflightEmptyAt=null;
              log('setup_score',{score,completeEmpty:preflightEmptyAt!==null});
@@ -382,6 +386,12 @@
            calibrationReview=true;reviewApproved=false;clearPending();tracker.confirm();boardOccupied=true;
            notice=tr('SEER rekalibrert. Kontroller treffene og bekreft runden etter at pilene er tatt ut.','SEER recalibrated. Check the hits and confirm the visit after removing the darts.');
          }
+         if(collecting&&freshFrame&&!Core.completeEmptySnapshot(score)){
+           tracker.seen.add(score.throwId);Core.invalidateEmpty(tracker);lastCompleteEmpty=false;
+           clearPending();clearEmpty();
+           if(phase==='resolve'&&removedBy==='empty_board'){phase='capture';removedBy=null;tracker.confirm();reviewApproved=false;}
+           log('collecting_score_ignored',{score,phase});sync();return;
+         }
          // Before committing an automatically ended round, reopen the tracker
          // so a fresh nonempty frame can cancel a false removal boundary.
          if(phase==='resolve'&&removedBy==='empty_board'&&freshFrame&&!Core.completeEmptySnapshot(score)){
@@ -391,7 +401,8 @@
          lastCompleteEmpty=Core.completeEmptySnapshot(score);
           if(phase==='guard'&&!context()&&!tracker.awaitEmpty){tracker.confirm();tracker.receive(score);tracker.remove()}
          else if(['capture','resolve','removal','guard'].includes(phase))tracker.receive(score);
-         if(phase==='capture'&&freshFrame&&!tracker.awaitEmpty){
+         if(freshFrame&&Core.confirmAdditionalEmpty(tracker,score))log('additional_empty_confirmed',{throwId:score.throwId});
+         if(phase==='capture'&&freshFrame&&!tracker.awaitEmpty&&!collecting){
            const evidence=missEvidence(score);
            if(evidence.other)sawOther=true;
            if(evidence.cameras>=2)sawMiss=true;
@@ -399,7 +410,7 @@
          }
          if(verifiedRecovery){const v=raw()[verifiedRecovery.dart-1];if(v&&v!==verifiedRecovery.hit){log('recovery_conflict',{dart:verifiedRecovery.dart,hit:verifiedRecovery.hit,direct:v});verifiedRecovery=null;recoveryHint=''}}
          log('score',{score,proposal:raw(),phase});
-         if(recoveryTest&&phase==='capture'&&bound===context()&&!editing&&!picker&&!calibrationBoundary&&!tracker.awaitEmpty&&!overrides.some(h=>h!==null)){
+         if(recoveryTest&&!collecting&&phase==='capture'&&bound===context()&&!editing&&!picker&&!calibrationBoundary&&!tracker.awaitEmpty&&!overrides.some(h=>h!==null)){
            for(const {event,...details} of hitDiagnostic.observe(score,raw(),tracked()))log(event,details);
             const shadow=diagnostic.observe(score,raw());if(shadow){const {event,...details}=shadow;log(event,details)}
            const observed=recovery.observe(score,raw());
