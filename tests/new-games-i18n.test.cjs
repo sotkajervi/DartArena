@@ -201,3 +201,34 @@ test('SEER Cricket maps physical darts, preserves order and stops on an actual w
  const sql=read('sql/seer_cricket_guard.sql');
  assert.match(sql,/for update/i);assert.match(sql,/not public.is_owner\(\)/i);assert.match(sql,/updated_at is distinct from p_expected_updated_at/i);
 });
+
+test('online SEER X01 routes all formats, honors Chicago double-in and rejects stale stage',()=>{
+ const win={addEventListener(){}},doc={readyState:'loading',addEventListener(){}};
+ vm.runInNewContext(read('seer-online-501.js'),{window:win,document:doc});
+ const A=win.DartArenaSeerOnline,X=require('../seer-live-501');
+ const m={id:'11111111-1111-4111-8111-111111111111',status:'playing',game_variant:'x01',game:501,game_config:{}};
+ for(const game of [170,301,501,1001,2001])assert.equal(A.supported({...m,game}),true);
+ assert.equal(A.supported({...m,game:601}),false);
+ assert.equal(A.supported({...m,game_variant:'cricket'}),false);
+ assert.equal(A.supported({...m,status:'finished'}),false);
+ const c1={...m,game:301,game_config:{chicago:true,chicago_stage:1}},c3={...m,game_config:{chicago:true,chicago_stage:3}};
+ assert.equal(A.supported(c1),true);assert.equal(A.supported(c3),true);
+ assert.equal(A.supported({...c1,game:501}),false);
+ assert.equal(A.supported({...c1,game_config:{chicago:true,chicago_stage:2}}),false);
+ assert.equal(A.needsOpening(c1,301),true);assert.equal(A.needsOpening(c1,261),false);
+ assert.equal(A.needsOpening({...m,game:301},301),false);
+ assert.equal(A.needsOpening({...m,game:301,game_config:{double_in:true}},301),true);
+ assert.equal(A.needsOpening(c3,501),false);
+ assert.notEqual(A.stageKey(c1),A.stageKey(c3));
+ assert.equal(X.proposal(301,['T20','D20','T20'],true).score,100);
+ assert.equal(X.proposal(301,['T20','T20','T20'],true).score,0);
+ assert.equal(X.removedVisit(301,['S20','D20','T20'],[true,true,true],false,true).p.score,100);
+ assert.equal(X.proposal(2001,['T20','T20','T20']).score,180);
+ assert.equal(X.proposal(40,['D20',null,null]).darts,1);
+ assert.equal(X.proposal(40,['S20','S20',null]).kind,'bust');
+ const js=read('seer-online-501.js');
+ assert.match(js,/stageKey\(row\)!==initialStage/);
+ assert.match(js,/score\.submit\(expected\.revision,proposal\)/);
+ assert.match(js,/X01\.removedVisit\(c\.rest,hits,tracked,missOnly,c\.opening\)/);
+ for(const file of ['match.html','room.html','tournament-match-room.html'])assert.match(read(file),/seer-online-501\.js\?v=20261209-x01formats1/);
+});
