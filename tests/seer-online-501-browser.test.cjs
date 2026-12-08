@@ -2,11 +2,11 @@ const {test}=require('node:test'),a=require('node:assert/strict'),fs=require('no
 const matchId='11111111-1111-4111-8111-111111111111',challengeId='22222222-2222-4222-8222-222222222222';
 const key='dartarena-seer-online-match:'+matchId+':me';
 const mime={js:'application/javascript',css:'text/css'};
-function fixture({owner=true,room=true,opted=false,game=501,tournament=false}={}){
+function fixture({owner=true,room=true,opted=false,game=501,tournament=false,gameConfig={}}={}){
  const setup=`
  window.calls=[];window.authChecks=0;window.visits=0;window.checkoutPrompts=0;window.holdRpc=false;
  const id=${JSON.stringify(matchId)},challenge=${JSON.stringify(challengeId)},owner=${owner};
- let stamp=0,server={id,status:'playing',game_variant:'x01',game:${game},game_config:{},turn_player_id:'me',player1_id:'me',player2_id:'opp',player1_score:${game},player2_score:${game},current_leg:1,current_set:1,updated_at:'v0'},row=${room?'null':'{...server}'};
+ let stamp=0,server={id,status:'playing',game_variant:'x01',game:${game},game_config:${JSON.stringify(gameConfig)},turn_player_id:'me',player1_id:'me',player2_id:'opp',player1_score:${game},player2_score:${game},current_leg:1,current_set:1,updated_at:'v0'},row=${room?'null':'{...server}'};
  const apply=x=>{row={...x};window.dispatchEvent(new Event('dartarena:score-state'))};
  window.turnBack=rest=>{server={...server,turn_player_id:'me',player1_score:rest,updated_at:'v'+(++stamp)};apply(server)};
  window.DartArenaCheckout={possibleDarts:()=>[1,2,3],askDarts:async()=>{window.checkoutPrompts++;return 1}};
@@ -35,7 +35,7 @@ function fixture({owner=true,room=true,opted=false,game=501,tournament=false}={}
  window.DartArenaChallengeRoomState={challengeId:()=>challenge,user:()=>'me',client:()=>db};
  window.DartArenaChallengeSamePageHandoff={enter:async()=>{document.getElementById('waiting')?.remove();document.getElementById('matchArea').hidden=false;apply(server);return true}};
  window.enterTournament=()=>{document.getElementById('waiting')?.remove();document.getElementById('matchArea').hidden=false;apply(server)};
- if(${opted})sessionStorage.setItem(${JSON.stringify(key)},'seer');
+ if(${opted})sessionStorage.setItem(${JSON.stringify(key+(gameConfig.chicago?':chicago_'+gameConfig.chicago_stage:''))},'seer');
  `;
  return '<!doctype html><html><head><meta charset="utf-8"></head><body class="match-page">'+
   (room?(tournament?'<div id="waiting">Tournament waiting room</div>':'<div id="waiting"><label>Spill<select id="roomGame"><option value="501">501</option></select></label></div>'):'')+
@@ -43,10 +43,10 @@ function fixture({owner=true,room=true,opted=false,game=501,tournament=false}={}
   '<script>'+setup+'</script><script src="/challenge-x01-transition.js"></script><script src="/set-engine.js"></script><script src="/seer-online-501.js"></script></body></html>';
 }
 test('Tournament entrypoints load the shared adapter and current checked X01 controller',()=>{
- a.match(fs.readFileSync('tournament-match-room.html','utf8'),/seer-online-501\.js\?v=20261208-tournament1/);
+ a.match(fs.readFileSync('tournament-match-room.html','utf8'),/seer-online-501\.js\?v=20261209-x01formats1/);
  a.match(fs.readFileSync('tournament-match-room.html','utf8'),/tournament-same-page-handoff-dev\.js\?v=20261208-seer1/);
  a.match(fs.readFileSync('tournament-same-page-handoff-dev.js','utf8'),/set-engine\.js\?v=20261208-seer-online1/);
- a.match(fs.readFileSync('match.html','utf8'),/seer-online-501\.js\?v=20261208-tournament1/);
+ a.match(fs.readFileSync('match.html','utf8'),/seer-online-501\.js\?v=20261209-x01formats1/);
 });
 test('Online 501: explicit Owner choice, checked score revision, pending lock, opposite turn, bust and checkout',async()=>{
  const browser=await chromium.launch({headless:true});
@@ -89,9 +89,32 @@ test('Online 501: explicit Owner choice, checked score revision, pending lock, o
    a.equal(await p.locator('#seerOnlineMount').count(),0);a.equal(await p.locator('#matchScoreInput').isDisabled(),false);
    a.equal(await p.evaluate(()=>window.socketCount||0),0);a.deepEqual(errors,[]);await p.close();
   }
-  for(const opts of [{owner:true,room:false,opted:false},{owner:true,room:false,opted:true,game:301},{owner:true,room:false,opted:true,tournament:true,game:301}]){
+  for(const opts of [{owner:true,room:false,opted:false},{owner:true,room:false,opted:true,game:601},{owner:true,room:false,opted:true,tournament:true,game:601}]){
    const {page:p,errors}=await open(opts);await p.waitForFunction(()=>!!window.DartArenaX01AutoScore);await p.waitForTimeout(150);
    a.equal(await p.locator('#seerOnlineMount').count(),0);a.equal(await p.evaluate(()=>window.authChecks),0);a.deepEqual(errors,[]);await p.close();
+  }
+  // Newly supported formats use the same guarded submission and require explicit activation.
+  for(const game of [170,301,1001,2001]){
+   const {page:p,errors}=await open({owner:true,room:false,opted:true,game});
+   await start(p);await visit(p,[[20,1],[20,1],[20,1]],1);
+   await p.waitForFunction(()=>window.visits===1);
+   a.equal(await p.evaluate(()=>window.calls[0].p_score),60);
+   a.equal(await p.evaluate(()=>window.DartArenaMatchEngineState.match().player1_score),game-60);
+   a.deepEqual(errors,[]);await p.close();
+  }
+  // Chicago DIDO: a triple before the opening double is not credited.
+  {
+   const {page:p,errors}=await open({owner:true,room:false,opted:true,game:301,gameConfig:{chicago:true,chicago_stage:1}});
+   await start(p);await visit(p,[[20,3],[20,3],[20,3]],1);
+   await p.waitForFunction(()=>window.visits===1);
+   a.equal(await p.evaluate(()=>window.calls[0].p_score),0);
+   await turn(p,301);await visit(p,[[20,3],[20,2],[20,3]],2);
+   await p.waitForFunction(()=>window.visits===2);
+   a.equal(await p.evaluate(()=>window.calls[1].p_score),100);
+   await turn(p,201);await visit(p,[[20,3],[20,3],[20,3]],3);
+   await p.waitForFunction(()=>window.visits===3);
+   a.equal(await p.evaluate(()=>window.calls[2].p_score),180);
+   a.deepEqual(errors,[]);await p.close();
   }
   // The tournament handoff and fallback both use the authenticated live match,
   // never the tournament match ID, and begin in manual mode for a fresh match.
