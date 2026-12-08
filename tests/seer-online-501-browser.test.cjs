@@ -192,10 +192,16 @@ test('Online 501: explicit Owner choice, checked score revision, pending lock, o
    a.equal(await state(),'ready');
    await p.evaluate(()=>window.throwDarts([[20,3]]));
    a.equal(await state(),'ready');
-   await p.evaluate(()=>window.emptyBoard());
+   await p.evaluate(()=>{window.mockScore('hand_detected',{});window.mockScore('hand_detected',{});window.throwDarts([[20,3],[5,1]])});
+   a.equal(await p.locator('#saTileHit0').textContent(),'T20');
+   a.equal(await p.locator('#saTileHit1').textContent(),'–');
+   await p.evaluate(()=>window.mockScore('score',[{id:'invalid-confirmation'},{calibration_id:'c',is_additional_capture:1},...[0,1,2,3].map(Cam=>({Cam,dx:20,dy:20,score:5,base_score:5,multiplier:1}))]));
+   await p.waitForTimeout(700);a.equal(await p.evaluate(()=>window.calls.length),0);
+   await p.evaluate(()=>window.mockScore('score',[{id:'confirmed-empty'},{calibration_id:'c',is_additional_capture:1},...[0,1,2,3].map(Cam=>({Cam,darts:0,dx:0,dy:0,score:0}))]));
    await p.waitForFunction(()=>window.visits===1);
    a.equal(await p.evaluate(()=>window.calls.length),1);
    a.equal(await p.evaluate(()=>window.calls[0].p_score),60);
+   await p.waitForTimeout(700);a.equal(await p.evaluate(()=>window.calls.length),1);
    a.deepEqual(errors,[]);await p.close();
   }
   // A joined socket does not imply an online board. Errors restore manual mode.
