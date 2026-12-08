@@ -59,7 +59,7 @@ test('Online 501: explicit Owner choice, checked score revision, pending lock, o
    await page.goto('http://dartarena.test/'+path);
    return {page,errors};
   }
-  async function ready(p){await p.waitForFunction(()=>!document.querySelector('#saLiveDarts')?.hidden&&!document.querySelector('#saTile0')?.disabled)}
+  async function ready(p){await p.waitForFunction(()=>{const d=document.querySelector('#saLiveDarts'),t=document.querySelector('#saTile0');return !!d&&!!t&&!d.hidden&&!t.disabled})}
   async function start(p){
    await p.locator('#seerOnlineMount').waitFor();
    await p.locator('#saRearm').waitFor({timeout:8000});await p.locator('#saRearm').click();await ready(p);
@@ -75,7 +75,9 @@ test('Online 501: explicit Owner choice, checked score revision, pending lock, o
   // A normal player cannot activate SEER even if local preference is forged.
   {
    const {page:p,errors}=await open({owner:false,room:false,opted:true});
-   await p.waitForFunction(()=>window.authChecks>0&&!!window.DartArenaX01AutoScore);
+   await p.waitForFunction(()=>window.authChecks>0&&!!window.DartArenaX01AutoScore,null,{timeout:8000}).catch(async e=>{
+     throw Error('Owner denial bootstrap: '+JSON.stringify({errors,...await p.evaluate(k=>({authChecks:window.authChecks,scoreReady:!!window.DartArenaX01AutoScore,adapterReady:!!window.DartArenaSeerOnline,accountReady:!!window.DartArenaSeerAccount,preference:sessionStorage.getItem(k),match:window.DartArenaMatchEngineState?.match(),scripts:[...document.scripts].map(s=>s.src)}),key)})+'; '+e.message)
+   });
    await p.waitForTimeout(150);
    a.equal(await p.locator('#seerOnlineMount').count(),0);a.equal(await p.locator('#matchScoreInput').isDisabled(),false);
    a.equal(await p.evaluate(()=>window.socketCount||0),0);a.deepEqual(errors,[]);await p.close();
