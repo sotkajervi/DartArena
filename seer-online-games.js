@@ -11,6 +11,18 @@
    const p=P.plan(E,state,hits),entry=p.next.current.entries.at(-1);
    if(state.current.kind==='x01'&&entry?.bust&&entry.attempt===state.current.remaining[state.current.turn])
      return {...p,next:E.submitX01(state,{score:0}),score:0};
+   // The manual online special-game log stores only target hits or misses.
+   // Preserve this format so existing per-dart correction remains usable;
+   // the shared SEER diagnostic log still retains every physical hit.
+   if(state.current.kind!=='x01'){
+     let next=state;
+     for(const h of hits){
+       const d=P.dart(h),target=E.currentTarget(next);
+       const legal=d.n===target.number&&(target.mult?d.m===target.mult:target.type==='double'?d.m===2:true);
+       next=E.submitDart(next,legal?d:{n:0,m:0});
+     }
+     return {...p,next};
+   }
    return p;
  }
  function pentathlonResolve(Core,E,P,state,hits,tracked,missOnly){
