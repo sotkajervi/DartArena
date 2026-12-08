@@ -42,6 +42,7 @@ const db=R.client(),challengeId=R.challengeId();
 if(!challengeId)return;
 let uid=null,challenge=null,record=null,channel=null,poll=null,pending=[],saving=false,lastInputTurn=null,sceneReady=false,sceneConfigured=false,sceneLoading=null,activeMatchId=null,entering=null;
 let bootReady=false,resumeMatchId=null;
+let seerPanel=null,seerLocked=false,seerToken=null;
 let lastCompletionPopupKey=null,stageReadyError='',cancelled=false;
 const copy=o=>JSON.parse(JSON.stringify(o));
 const clean=o=>{const a=copy(o);delete a.undo;return a};
@@ -57,7 +58,7 @@ function node(tag,cls,value){const el=document.createElement(tag);if(cls)el.clas
 
 function presentCancellation(){
  if(cancelled)return;
- cancelled=true;pending=[];
+ cancelled=true;pending=[];seerPanel?.stop();
  for(const id of ['ptStageOverlay','ptResultsOverlay','ptPointsOverlay']){
    const el=$(id);if(el)el.hidden=true;
  }
@@ -71,6 +72,7 @@ function setup(){
  document.addEventListener('keydown',e=>{
    if(!sceneReady||!record||isCancelled()||saving||e.repeat||e.isComposing||e.ctrlKey||e.metaKey||e.altKey)return;
    if(['INPUT','TEXTAREA','SELECT'].includes(e.target?.tagName)||e.target?.isContentEditable)return;
+   if(seerLocked&&game().status==='playing')return;
    if(e.key==='Enter'){
      if(game().status==='review'){e.preventDefault();advance()}
      else if(mine()){e.preventDefault();stage().kind==='x01'?$('ptInput')?.focus():submitSpecial()}
@@ -324,7 +326,7 @@ function choice(key,label,dart){
      node('span','pt-special-hit-key',key)
    );
  }
- const c=stage();b.disabled=saving||!mine()||pending.length>=Math.min(3-c.pending.length,c.kind==='clock'?42-c.used[c.turn]:3);
+ const c=stage();b.disabled=seerLocked||saving||!mine()||pending.length>=Math.min(3-c.pending.length,c.kind==='clock'?42-c.used[c.turn]:3);
  b.onclick=()=>{if(b.disabled)return;pending.push(dart);render()};
  $('ptChoices').append(b);
 }
@@ -493,6 +495,7 @@ function renderPentathlonThrows(s,c){
  draw('myThrowRows',own);draw('oppThrowRows',other);
 }
 async function correctPentathlonClockDart(index){
+ if(seerLocked){msg('Bytt til manuell scoring for å korrigere et registrert kast.',true);return}
  if(saving||!record||game()?.status!=='playing'||stage()?.kind!=='clock')return;
  const entry=stage().entries[index],me=player();
  const own=stage().entries.map((e,i)=>e.player===me&&e.type==='dart'?i:-1).filter(i=>i>=0);
@@ -534,6 +537,7 @@ async function correctPentathlonClockDart(index){
  }finally{saving=false;if(record)render()}
 }
 async function correctPentathlonShanghaiDart(index){
+ if(seerLocked){msg('Bytt til manuell scoring for å korrigere et registrert kast.',true);return}
  if(saving||!record||game()?.status!=='playing'||stage()?.kind!=='shanghai')return;
  const entry=stage().entries[index],me=player();
  const own=stage().entries.map((e,i)=>e.player===me&&e.type==='dart'?i:-1).filter(i=>i>=0);
@@ -577,6 +581,7 @@ async function correctPentathlonShanghaiDart(index){
  }finally{saving=false;if(record)render()}
 }
 async function correctPentathlonHalfDart(index){
+ if(seerLocked){msg('Bytt til manuell scoring for å korrigere et registrert kast.',true);return}
  if(saving||!record||isCancelled()||game()?.status!=='playing'||stage()?.kind!=='half')return;
  const entry=stage().entries[index],me=player(),version=record.version;
  const own=stage().entries.map((e,i)=>e.player===me&&e.type==='dart'?i:-1).filter(i=>i>=0);
@@ -600,6 +605,7 @@ async function correctPentathlonHalfDart(index){
  finally{saving=false;if(record)render()}
 }
 async function correctPentathlonVisit(index){
+ if(seerLocked){msg('Bytt til manuell scoring for å korrigere et registrert kast.',true);return}
  if(saving||checkoutPending||!record||game()?.status!=='playing'||stage()?.kind!=='x01')return;
  const current=game(),selected=current.current.entries[index],me=player();
  const mineEntries=current.current.entries.map((e,i)=>e.type==='visit'&&e.player===me?i:-1).filter(i=>i>=0);
@@ -895,11 +901,11 @@ function render(){
    const remain=Math.max(0,Math.min(3-c.pending.length,c.kind==='clock'?42-c.used[c.turn]:3)-pending.length);
    $('ptSpecialRemaining').textContent=remain+' piler denne turen';
    $('ptPending').textContent=[...c.pending,...pending].map(E.labelDart).join(' · ')||'–';
-   $('ptRemove').disabled=saving||!mine()||!pending.length;
-   $('ptSSubmit').disabled=saving||!mine();
+   $('ptRemove').disabled=seerLocked||saving||!mine()||!pending.length;
+   $('ptSSubmit').disabled=seerLocked||saving||!mine();
  }
- $('ptInput').disabled=saving||!mine();
- $('ptXSubmit').disabled=saving||!mine();
+ $('ptInput').disabled=seerLocked||saving||!mine();
+ $('ptXSubmit').disabled=seerLocked||saving||!mine();
  if(live&&c.kind==='x01'&&mine()&&!saving){
    const key=s.stageIndex+':'+c.turn+':'+c.used[c.turn];
    if(lastInputTurn!==key){
@@ -929,6 +935,7 @@ function render(){
    }
  }
  if(finished){
+   seerPanel?.stop();
    const victor=s.total[0]===s.total[1]?'Uavgjort':s.players[s.total[0]>s.total[1]?0:1]+' vant';
    renderPentathlonWinner(victor,s.total[0]!==s.total[1]);
    $('ptFinalText').textContent='Endelig resultat etter sju øvelser';
@@ -1006,6 +1013,7 @@ async function enter({matchId,resuming=false,mediaManaged=false}={}){
    if(initError||!data)throw initError||Error('Kunne ikke hente Pentathlon-kampen');
    record=data;pending=[];
    await ensureScene();render();msg('Pentathlon Online · X01-kampmotor aktiv');
+   void mountSeer();
  })();
  try{await entering}
  catch(error){
@@ -1076,6 +1084,25 @@ async function showFinishedResult(matchId){
    console.error('[Pentathlon finished result]',error);
  }
 }
+function seerContext(){
+ if(!sceneReady||!record||!mine()||saving||checkoutPending||pending.length||stage()?.pending?.length||$('ptInput')?.value.trim())return null;
+ if(!seerToken||seerToken.version!==record.version||seerToken.matchId!==activeMatchId)seerToken={version:record.version,matchId:activeMatchId,game:game()};
+ return {state:seerToken,player:player(),stage:E.STAGES[game().stageIndex].id};
+}
+async function mountSeer(){
+ if(seerPanel||!window.DartArenaSeerOnlineGames)return;
+ const id=activeMatchId;
+ const panel=await window.DartArenaSeerOnlineGames.mountPentathlon({anchor:$('ptThrowLog'),userId:uid,matchId:id,engine:E,context:seerContext,
+   layout(locked){if(seerLocked===locked)return;seerLocked=locked;if(sceneReady&&!isCancelled())render()},
+   async commit(expected,hits){
+     if(!seerLocked||seerContext()?.state!==expected||expected.matchId!==activeMatchId)return false;
+     const next=window.DartArenaSeerOnlineGames.pentathlonPlan(E,window.DartArenaSeerPentathlon,game(),hits).next;
+     return await save('turn',turnState(next))===true;
+   }
+ });
+ if(isCancelled()||id!==activeMatchId||game()?.status==='finished'){panel?.stop();return}
+ seerPanel=panel;
+}
 async function save(action,next){
  if(!record||saving||isCancelled())return;
  saving=true;const version=record.version;render();
@@ -1083,15 +1110,15 @@ async function save(action,next){
    const {data,error}=await db.rpc('apply_pentathlon_room_test',{
      p_challenge_id:challengeId,p_expected_version:version,p_action:action,p_next:next
    });
-   if(error)throw error;
-   if(!record||data.version>=record.version)record=data;pending=[];$('ptInput').value='';stageReadyError='';render();msg('Registrert.');await broadcast();
+   if(error||!data||!Number.isInteger(data.version))throw error||Error('Mangler bekreftet kampstatus');
+   if(!record||data.version>=record.version)record=data;pending=[];$('ptInput').value='';stageReadyError='';render();msg('Registrert.');await broadcast();return true;
  }catch(e){if(action==='advance')stageReadyError='Kunne ikke bekrefte. Henter kampstatus. Prøv igjen om nødvendig.';msg('Kunne ikke lagre: '+(e.message||e)+'. Henter ny kampstatus.',true);await refresh()}
  finally{saving=false;if(record)render()}
 }
 function turnState(next){const n=clean(next);n.undo=[clean(game())];return n}
 let checkoutPending=false;
 async function submitX01(){
- if(!mine()||saving||checkoutPending||stage().kind!=='x01')return;
+ if(seerLocked||!mine()||saving||checkoutPending||stage().kind!=='x01')return;
  const raw=$('ptInput').value.trim(),n=Number(raw);
  if(!raw||!E.isScore(n)){msg('Skriv score fra 0 til 180.',true);return}
  const expectedVersion=record.version,expectedPlayer=player(),expectedStage=game().stageIndex;
@@ -1108,7 +1135,7 @@ async function submitX01(){
    if(!darts){msg('Checkout avbrutt.');return}
    confirmed=true;
  }
- if(!record||record.version!==expectedVersion||game().stageIndex!==expectedStage||!mine()||player()!==expectedPlayer){
+ if(seerLocked||!record||record.version!==expectedVersion||game().stageIndex!==expectedStage||!mine()||player()!==expectedPlayer){
    $('ptInput').value='';
    msg('Kampstatus er endret. Kontroller scoren før du prøver igjen.',true);
    return;
@@ -1117,7 +1144,7 @@ async function submitX01(){
  catch(e){msg(e.message||String(e),true)}
 }
 function submitSpecial(){
- if(!mine()||saving||stage().kind==='x01')return;
+ if(seerLocked||!mine()||saving||stage().kind==='x01')return;
  try{
    let next=game(),c=stage();
    if(c.kind==='shanghai')next=E.submitShanghaiTurn(next,pending);
@@ -1136,6 +1163,7 @@ function advance(){
  catch(e){msg(e.message||String(e),true)}
 }
 function undo(){
+ if(seerLocked){msg('Bytt til manuell scoring for å angre.',true);return}
  if(!record||record.last_actor!==uid||saving||!['playing','review'].includes(game()?.status))return;
  try{const n=clean(E.undo(game()));n.undo=[];save('undo',n)}
  catch(e){msg(e.message||String(e),true)}
