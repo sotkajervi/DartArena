@@ -31,7 +31,8 @@
    return {firmware:short(p.rpi_code_version)??short(p.firmware_version),signal,
      throughput:number(wifi.throughput_mbps)??number(wifi.bitrate_mbps)??null};
  }
- function view({connected,connecting,health,fault,lastPingAt,now=Date.now()}){
+ function view({connected,connecting,health,fault,lastPingAt,sleeping=false,now=Date.now()}){
+   if(sleeping)return 'sleeping';
    if(fault||health?.fault)return 'error';
    if(connecting)return 'connecting';
    if(!connected)return 'offline';
@@ -42,14 +43,38 @@
    if(health.ready&&health.connected===true&&lastPingAt)return 'ready';
    return 'waiting';
  }
+ // Only one timeout; pointer movement updates the deadline without creating
+ // a timer per event. No socket heartbeat or DOM mutation counts as activity.
+ function idleController({now=Date.now,setTimer,clearTimer,onSleep,onWake,delay=300000}){
+   let active=false,sleeping=false,last=0,timer=null;
+   const cancel=()=>{if(timer!==null){clearTimer(timer);timer=null}};
+   function arm(){
+     cancel();if(!active||sleeping)return;
+     timer=setTimer(check,Math.max(0,delay-(now()-last)));
+   }
+   function check(){
+     timer=null;if(!active||sleeping)return;
+     if(now()-last<delay){arm();return}
+     sleeping=true;onSleep();
+   }
+   function enable(){if(active)return;active=true;sleeping=false;last=now();arm()}
+   function disable(){active=false;sleeping=false;cancel()}
+   function activity(){
+     if(!active)return;
+     last=now();
+     if(sleeping){sleeping=false;arm();onWake()}
+   }
+   return Object.freeze({enable,disable,activity,sleeping:()=>sleeping});
+ }
  function boot(root){
    const doc=root.document,db=root.DartArenaSupabaseClient;
    const box=doc.getElementById('seerLobbyInfo'),lobby=doc.getElementById('lobbyView');
    const match=doc.getElementById('activeMatchCard'),waiting=doc.getElementById('activeWaitingRoomCard');
    if(!box||!lobby||!db)return;
    const $=id=>doc.getElementById(id),tr=(no,en)=>root.DartArenaI18n?.getLanguage?.()==='en'?en:no;
-   const labels={ready:['Tilkoblet · Klar','Connected · Ready'],slow:['Tilkoblet · Treg','Connected · Slow'],very_slow:['Tilkoblet · Svært treg','Connected · Very slow'],connecting:['Kobler til …','Connecting …'],waiting:['Venter på enhetsstatus','Waiting for board status'],offline:['Frakoblet','Disconnected'],stale:['Ingen fersk respons','No recent response'],error:['Enhets-/tilkoblingsfeil','Device / connection error']};
+   const labels={sleeping:['Hvilemodus · Venter på aktivitet','Sleep mode · Waiting for activity'],ready:['Tilkoblet · Klar','Connected · Ready'],slow:['Tilkoblet · Treg','Connected · Slow'],very_slow:['Tilkoblet · Svært treg','Connected · Very slow'],connecting:['Kobler til …','Connecting …'],waiting:['Venter på enhetsstatus','Waiting for board status'],offline:['Frakoblet','Disconnected'],stale:['Ingen fersk respons','No recent response'],error:['Enhets-/tilkoblingsfeil','Device / connection error']};
    let account=null,lobbyReady=false,epoch=0,socket=null,connecting=false,connected=false,health=null,ping=null,fault='',lastPingAt=null,pingSeen=false,timer=null,loading=false;
+   const idle=idleController({setTimer:(fn,ms)=>root.setTimeout(fn,ms),clearTimer:id=>root.clearTimeout(id),onSleep:()=>stop(),onWake:()=>{if(allowed())void refresh()}});
    const scripts=new Map();
    function load(src,ready){
      if(ready())return Promise.resolve();
@@ -63,7 +88,7 @@
    const date=v=>v?new Date(v).toLocaleString(root.DartArenaI18n?.getLanguage?.()==='en'?'en-GB':'nb-NO'):'–';
    const show=(id,value)=>{const el=$(id),text=String(value??'–');if(el.textContent!==text)el.textContent=text};
    function render(){
-     const state=view({connected,connecting,health,fault,lastPingAt});
+     const state=view({connected,connecting,health,fault,lastPingAt,sleeping:idle.sleeping()});
      box.dataset.state=state;
      show('seerLobbyState',tr(...labels[state]));
      for(const el of box.querySelectorAll('[data-seer-no]')){const text=tr(el.dataset.seerNo,el.dataset.seerEn);if(el.textContent!==text)el.textContent=text}
@@ -76,7 +101,7 @@
      show('seerLobbyActivity',health?.gameActive==null?null:health.gameActive?tr('Nylig kastaktivitet','Recent throw activity'):tr('Inaktiv','Idle'));
      show('seerLobbyApps',health?.appCount);
      show('seerLobbyProblems',health?.problems?.length?health.problems.join(' · '):health?.problems?.length===0?tr('Ingen rapportert','None reported'):'–');
-     show('seerLobbyDetail',health?.calibrationMessage|| (fault?tr('Kontroller SEER og nettverket.','Check SEER and the network.'):''));
+     show('seerLobbyDetail',idle.sleeping()?tr('SEER er frakoblet for å spare ressurser. Beveg musen, trykk på siden eller koble til på nytt.','SEER disconnected to save resources. Move the mouse, interact with the page or reconnect.'):health?.calibrationMessage|| (fault?tr('Kontroller SEER og nettverket.','Check SEER and the network.'):''));
      $('seerLobbyReconnect').disabled=connecting;
    }
    function stop(){
@@ -85,16 +110,16 @@
      if(timer!==null){root.clearInterval(timer);timer=null}
      health=null;ping=null;lastPingAt=null;pingSeen=false;fault='';render();
    }
-   function hide(){box.hidden=true;if(socket||connecting||loading||timer!==null||health||ping||fault)stop()}
+   function hide(){idle.disable();box.hidden=true;if(socket||connecting||loading||timer!==null||health||ping||fault)stop()}
    async function start(){
-     if(!allowed()||!account?.board||socket||connecting)return;
+     if(!allowed()||idle.sleeping()||!account?.board||socket||connecting)return;
      const ticket=++epoch;connecting=true;fault='';render();
      try{
        await load('./seer-core.js?v=20261208-health1',()=>!!root.DartArenaSeerCore);
        await load('https://cdn.jsdelivr.net/npm/socket.io-client@4.8.1/dist/socket.io.min.js',()=>typeof root.io==='function');
-       if(ticket!==epoch||!allowed())return;
+       if(ticket!==epoch||!allowed()||idle.sleeping())return;
        const Core=root.DartArenaSeerCore,s=Core.createSocket();socket=s;
-       const current=()=>socket===s&&ticket===epoch&&allowed();
+       const current=()=>socket===s&&ticket===epoch&&allowed()&&!idle.sleeping();
        s.on('connect',()=>{if(!current())return;connecting=false;connected=true;health=null;ping=null;lastPingAt=null;pingSeen=false;fault='';Core.join(s,account.board);render()});
        s.on('board_status',input=>{if(!current())return;const h=boardInfo(Core,input);if(!h)return;health=h;fault=h.fault;if(h.lastPingAt)lastPingAt=Math.max(lastPingAt||0,h.lastPingAt);render()});
        s.on('ping',input=>{if(!current())return;const p=pingInfo(input);if(p){ping={firmware:p.firmware??ping?.firmware,signal:p.signal,throughput:p.throughput};}if(pingSeen)lastPingAt=Date.now();pingSeen=true;render()});
@@ -109,7 +134,7 @@
    }
    async function refresh(){
      if(!allowed()){hide();return}
-     if(account?.board){box.hidden=false;void start();return}
+     if(account?.board){box.hidden=false;idle.enable();if(!idle.sleeping())void start();return}
      if(loading)return;
      const ticket=++epoch;loading=true;
      try{
@@ -118,11 +143,13 @@
        if(ticket!==epoch||!allowed())return;
        account=a;
        if(!a?.board){hide();return}
-       box.hidden=false;void start();
+       box.hidden=false;idle.enable();void start();
      }catch{if(ticket===epoch)hide()}finally{if(ticket===epoch)loading=false}
    }
    function revoke(){account=null;hide()}
-   $('seerLobbyReconnect').onclick=()=>{stop();void refresh()};
+   $('seerLobbyReconnect').onclick=()=>{if(idle.sleeping()){idle.activity();return}idle.activity();stop();void refresh()};
+   const activity=event=>{if(event.isTrusted!==false&&allowed()&&account?.board)idle.activity()};
+   for(const event of ['pointermove','pointerdown','keydown','touchstart','wheel'])doc.addEventListener(event,activity,{passive:true,capture:true});
    root.addEventListener('dartarena:lobby-ready',()=>{lobbyReady=true;void refresh()});
    root.addEventListener('dartarena:lobby-left',()=>{lobbyReady=false;revoke()});
    root.addEventListener('dartarena:lobby-entered',()=>{lobbyReady=false;revoke()});
@@ -133,5 +160,5 @@
    for(const el of [lobby,match,waiting].filter(Boolean))observer.observe(el,{attributes:true,attributeFilter:['class','hidden']});
    db.auth.onAuthStateChange((event,session)=>{if(event==='SIGNED_OUT'||event==='USER_UPDATED'||event==='SIGNED_IN'&&account&&session?.user?.id!==account.userId){revoke();if(event!=='SIGNED_OUT')root.setTimeout(refresh,0)}});
  }
- return Object.freeze({boardInfo,pingInfo,view,boot});
+ return Object.freeze({boardInfo,pingInfo,view,idleController,boot});
 });
