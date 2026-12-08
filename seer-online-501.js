@@ -83,7 +83,7 @@
    const isTournament=tournamentPage();
    // Tournament 501 starts in manual mode unless this exact match was opted in.
    // Account authorization is still checked before mounting any controls.
-   const id=m.id,key=matchKey(m,me),initialStage=stageKey(m),mode=read(key)??'manual';
+   const id=m.id,key=matchKey(m,me),initialStage=stageKey(m),mode=read(key)??(isTournament||flag(m.game_config?.chicago)?'manual':null);
    if(!['seer','manual'].includes(mode)||attemptedId===id)return;
    attemptedId=id;booting=true;
    let mount=null,preview=null,locked=false,token=null,terminal=false,unconfirmed=false;
