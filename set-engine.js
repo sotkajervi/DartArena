@@ -17,7 +17,7 @@ function boot(state){
  const mine=m=>m?.status==='playing'&&m.turn_player_id===me&&(m.game_variant||'x01')==='x01';
  const revision=m=>m?.updated_at||null;
  const message=t=>{const e=$('matchMessage');if(e)e.textContent=t};
- let busy=false,closed=false,fetching=null,entryRevision=revision(current()),uncertain=null,logSeen=new Map();
+ let busy=false,closed=false,fetching=null,entryRevision=revision(current()),uncertain=null,logSeen=new Map(),autoLocked=false;
  let refreshFailures=0,nextRefreshAt=0,lastRefreshError=null;
  const offline=()=>navigator.onLine===false;
  // Place the blinking caret in X01 as each turn becomes playable.
@@ -77,7 +77,7 @@ function boot(state){
        ?'CHICAGO STYLE • GAME '+stage+'/3 • '+(stage===1?'301 DOUBLE IN / DOUBLE OUT':stage===3?'501 DOUBLE OUT':'CRICKET')
        :setMode?m.game+' • BEST OF '+m.best_of_sets+' SETS • BEST OF '+m.legs+' LEGS':m.game+' • BEST OF '+m.legs+' LEGS';
    }
-   input.disabled=btn.disabled=busy||!mine(m)||!!(uncertain&&!uncertain.verified);
+   input.disabled=btn.disabled=busy||autoLocked||!mine(m)||!!(uncertain&&!uncertain.verified);
  }
  function reconcile(){
    const m=current();if(!m)return;
@@ -142,15 +142,16 @@ function boot(state){
    fetching=task;
    try{return await task}finally{if(fetching===task)fetching=null}
  }
- async function submit(){
-   if(closed||busy)return;
+ async function submit(auto=null){
+   if(closed||busy||(!auto&&autoLocked)||auto&&!autoLocked)return false;
    if(offline()){message('Ingen nettforbindelse. Vent til forbindelsen er tilbake.');return}
    if(uncertain&&!uncertain.verified){message('Venter på bekreftet kampstatus. Kastet sendes ikke på nytt.');return}
-   const raw=String(input.value??'').trim(),n=Number(raw);
+   const raw=String(auto?auto.score:input.value??'').trim(),n=Number(raw);
    if(!raw||!Number.isInteger(n)||n<0||n>180){message('Skriv en gyldig score fra 0 til 180.');return}
    const before=current(),expected=revision(before);
    if(!expected){message('Kampstatus mangler. Prøv igjen.');log('no_revision');return}
-   if(entryRevision!==expected){
+   if(auto&&auto.expected!==expected)return false;
+   if(!auto&&entryRevision!==expected){
      input.value='';entryRevision=expected;message('Kampstatus er endret. Skriv poengsummen på nytt.');log('stale_input');return;
    }
    busy=true;draw();
@@ -165,7 +166,13 @@ function boot(state){
        return;
      }
      const m=before,remaining=Number(me===m.player1_id?m.player1_score:m.player2_score);
-     if(n===remaining){
+     if(auto){
+       // The shared SEER proposal supplies the actual terminal dart; never infer checkout from the sum alone.
+       if(auto.kind==='checkout'){
+         if(n!==remaining||!window.DartArenaCheckout.possibleDarts(n).includes(auto.darts))return false;
+         darts=auto.darts;
+       }else if(n===remaining)return false;
+     }else if(n===remaining){
        if(!window.DartArenaCheckout.possibleDarts(n).length){message(n+' kan ikke avsluttes på tre piler.');return}
        message('');
        darts=await window.DartArenaCheckout.askDarts(n);
@@ -186,7 +193,8 @@ function boot(state){
      if(darts){
        const won=next.status==='finished',setWon=Number(next.current_set||1)>Number(before.current_set||1);
        message('Checkout '+n+' på '+darts+' '+(darts===1?'pil':'piler')+' • '+(won?'Kamp vunnet!':setWon?'Set vunnet!':'Leg vunnet!'));
-     }else message(data.bust?'Bust.':'');
+     }else message(data.bust||auto?.kind==='bust'?'Bust.':'');
+     return true;
    }catch(error){
      const reason=String(error?.message||'');
      const rejected=sent&&/DA_STALE_SCORE_STATE|DA_INVALID_SCORE_TURN/.test(reason);
@@ -218,7 +226,20 @@ function boot(state){
      if(!input.disabled)focusScoreWhenReady(true);
    }
  }
- function onInput(){if(!busy)entryRevision=revision(current())}
+ // Shared submission lock and guarded RPC/recovery path for manual and SEER.
+ function autoAvailable(){return !closed&&!busy&&!offline()&&!uncertain&&mine(current())&&!input.value.trim()}
+ window.DartArenaX01AutoScore=Object.freeze({
+   setLocked(value){autoLocked=!!value;draw()},
+   available:autoAvailable,
+   async submit(expected,proposal){
+     if(!autoLocked||!proposal||!['score','bust','checkout'].includes(proposal.kind)||!autoAvailable()||revision(current())!==expected)return false;
+     // Non-double finishing at zero: server accepts an ordinary zero visit, not a checkout.
+     const rest=Number(me===current().player1_id?current().player1_score:current().player2_score);
+     const score=proposal.kind==='bust'&&proposal.score===rest?0:proposal.score;
+     return (await submit({expected,score,kind:proposal.kind,darts:proposal.darts}))===true;
+   }
+ });
+ function onInput(){if(!busy&&!autoLocked)entryRevision=revision(current())}
  function click(e){e.preventDefault();e.stopImmediatePropagation();submit()}
  function key(e){if(e.key==='Enter'&&!e.repeat&&!e.isComposing){e.preventDefault();e.stopImmediatePropagation();submit()}}
  function wake(){if(!closed&&!document.hidden&&!busy&&current()?.status==='playing'){focusScoreWhenReady();refresh()}}
