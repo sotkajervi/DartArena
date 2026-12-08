@@ -296,7 +296,9 @@ test('Half-It adapter binds exact target and round revision; manual mode cannot 
 test('Online SEER 61 and JDC preserve actual checkout and ordered targets',()=>{
  const A=require('../seer-online-special'),C=require('../seer-core'),X=require('../seer-live-501'),S=require('../seer-local-special');
  assert.equal(A.sixtyPlan(X,61,['T15','D8']).result,'hit');
- assert.equal(A.sixtyPlan(X,61,['T20','S1']).result,'miss');
+ // T20 leaves 1 and ends the attempt immediately. A subsequent positive
+ assert.equal(A.sixtyPlan(X,61,['T20','S1']),null); // hit must not be silently discarded.
+ assert.equal(A.sixtyPlan(X,61,['T19','S4']).result,'miss');
  assert.equal(A.sixtyPlan(X,61,['T20']).result,'miss');
  assert.equal(A.sixtyPlan(X,61,['T15']),null);
  assert.equal(A.sixtyPlan(X,40,['S20','S20']).result,'miss');
