@@ -157,6 +157,40 @@ test('Online 501: explicit Owner choice, checked score revision, pending lock, o
    a.equal(await p.locator('#saTile0').isVisible(),true);
    a.deepEqual(errors,[]);await p.close();
   }
+  // Real log regression: ping-only connection, manual Start, interrupted calibration,
+  // manual fallback, reconnect, and a subsequent healthy first throw.
+  {
+   const {page:p,errors}=await open({owner:true,room:false,opted:true});await start(p);
+   const status=p.locator('#saConnection'),state=()=>status.getAttribute('data-seer-state');
+   a.equal(await state(),'waiting_data');
+   await p.evaluate(()=>window.mockScore('ping'));
+   a.equal(await state(),'waiting_data');
+   a.match(await p.locator('#saStatus').textContent(),/Venter på kastdata/);
+   await p.evaluate(()=>window.throwDarts([[20,1]]));
+   a.equal(await state(),'ready');a.equal(await p.locator('#saTileHit0').textContent(),'S20');
+   await p.evaluate(()=>window.mockScore('score',[{id:'calibration-change'},{calibration_id:'new-calibration',has_calibration_error:false},...[0,1,2,3].map(Cam=>({Cam,darts:1,dx:100+Cam*10,dy:100,score:20,base_score:20,multiplier:1}))]));
+   a.equal(await state(),'error');
+   a.match(await p.locator('#saStatus').textContent(),/Kalibrering endret/);
+   a.equal(await p.locator('#matchScoreInput').isDisabled(),false);
+   a.equal(await p.evaluate(()=>window.calls.length),0);
+   await p.locator('#saResume').click();await p.locator('#saRearm').waitFor();await p.locator('#saRearm').click();await ready(p);
+   a.equal(await state(),'waiting_data');
+   await p.evaluate(()=>window.mockScore('ping'));
+   a.equal(await state(),'waiting_data');
+   await p.evaluate(()=>window.mockScore('calibration-failed'));
+   a.equal(await state(),'error');a.match(await p.locator('#saStatus').textContent(),/Kalibreringsfeil/);
+   await p.waitForTimeout(300);a.equal(await state(),'error');
+   a.equal(await p.locator('#matchScoreInput').isDisabled(),false);
+   await p.locator('#saResume').click();await p.locator('#saRearm').waitFor();await p.locator('#saRearm').click();await ready(p);
+   a.equal(await state(),'waiting_data');
+   await p.evaluate(()=>window.throwDarts([[20,3]]));
+   a.equal(await state(),'ready');
+   await p.evaluate(()=>window.emptyBoard());
+   await p.waitForFunction(()=>window.visits===1);
+   a.equal(await p.evaluate(()=>window.calls.length),1);
+   a.equal(await p.evaluate(()=>window.calls[0].p_score),60);
+   a.deepEqual(errors,[]);await p.close();
+  }
   // Lost reply: server accepted exactly once, refresh reconciles it, SEER stops and never retries.
   {
    const {page:p,errors}=await open({owner:true,room:false,opted:true});await start(p);
