@@ -375,3 +375,27 @@ test('shared X01 double-in counts only opening double and subsequent darts, with
  a.equal(S.removedVisit(40,['S20','D20','S1'],[true,true,true],false,true),null);
  a.equal(S.needsOpeningBefore(next,0),true);
 });
+
+test('documented SEER join role and relay board health distinguish socket from board',()=>{
+ const calls=[];Core.join({emit:(...a)=>calls.push(a)},'case-Sensitive');
+ a.deepEqual(calls,[['join',{board_id:'case-Sensitive',client_role:'app'}]]);
+ const healthy={status:'idle',problems:[],board_connected:true,last_calibration_at:1234,calibration_failure_message:null};
+ a.equal(Core.readBoardStatus(healthy).ready,true);
+ a.equal(Core.readBoardStatus(JSON.stringify({...healthy,status:'in_game'})).ready,true);
+ a.equal(Core.readBoardStatus({...healthy,board_connected:null}).ready,true);
+ a.equal(Core.readBoardStatus({...healthy,last_calibration_at:null}).ready,false);
+ a.equal(Core.readBoardStatus({...healthy,board_connected:false}).fault,'board_offline');
+ a.equal(Core.readBoardStatus({...healthy,status:'no_ping'}).fault,'board_offline');
+ a.equal(Core.readBoardStatus({...healthy,status:'error',problems:['calibration_failed']}).fault,'calibration_error');
+ a.equal(Core.readBoardStatus({...healthy,calibration_failure_message:'failed'}).fault,'calibration_error');
+ a.equal(Core.readBoardStatus({...healthy,status:'slow_event'}).slow,true);
+ a.equal(Core.readBoardStatus({...healthy,status:'new_status'}).ready,false);
+ a.equal(Core.readBoardStatus('bad JSON'),null);
+ const el={dataset:{},style:{}},tr=(no,en)=>no;
+ Core.renderConnectionStatus(el,tr,{connected:true,hasData:false,ready:true,health:Core.readBoardStatus(healthy)});
+ a.equal(el.dataset.seerState,'ready');
+ Core.renderConnectionStatus(el,tr,{connected:true,hasData:false,ready:false,health:Core.readBoardStatus(healthy)});
+ a.equal(el.dataset.seerState,'waiting_board');
+ Core.renderConnectionStatus(el,tr,{connected:true,hasData:false,ready:true});
+ a.equal(el.dataset.seerState,'waiting_data');
+});
