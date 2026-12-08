@@ -5,6 +5,56 @@ const PREFIX='dartarena-pentathlon-history-v1:';
 const clone=x=>JSON.parse(JSON.stringify(x));
 const nameKey=n=>String(n||'').trim().toLocaleLowerCase('nb-NO');
 const mode=s=>s.ghost?'ghost':s.rival?'rival':'human';
+// Lossless disk representation: completed summaries and cast entries are repeated
+// in up to 80 undo snapshots. Store identical records only once. Legacy saves
+// are still readable; the envelope is intentionally not a playable engine state.
+const STATE_FORMAT='dartarena-pentathlon-state-v2';
+function encodeState(state){
+ const pool=[],index=new Map();
+ function intern(value){
+  const json=JSON.stringify(value);
+  if(index.has(json))return index.get(json);
+  const i=pool.length;index.set(json,i);pool.push(value);return i;
+ }
+ function pack(s){
+  return {...s,summaries:s.summaries.map(intern),current:{...s.current,entries:s.current.entries.map(intern)}};
+ }
+ const packed=pack(state);
+ packed.undo=(state.undo||[]).map(pack);
+ return JSON.stringify({format:STATE_FORMAT,state:packed,pool});
+}
+function decodeState(json){
+ const value=JSON.parse(json||'null');
+ if(value?.format!==STATE_FORMAT)return value;
+ const {state,pool}=value;
+ if(!Array.isArray(pool)||!Array.isArray(state?.undo))throw Error('Invalid Pentathlon save');
+ function lookup(i){
+  if(!Number.isInteger(i)||i<0||i>=pool.length)throw Error('Invalid Pentathlon record reference');
+  return clone(pool[i]);
+ }
+ function unpack(s){
+  return {...s,summaries:s.summaries.map(lookup),current:{...s.current,entries:s.current.entries.map(lookup)}};
+ }
+ const restored=unpack(state);restored.undo=state.undo.map(unpack);return restored;
+}
+function storageIssue(error){
+ if(error?.name==='QuotaExceededError'||error?.name==='NS_ERROR_DOM_QUOTA_REACHED'||error?.code===22||error?.code===1014)return 'quota';
+ if(error?.name==='SecurityError'||error?.name==='NotAllowedError')return 'blocked';
+ return 'unknown';
+}
+// Size is a local estimate, not a browser quota guarantee. No values or names
+// from other applications are returned, only aggregate lengths and counts.
+function storageUsage(storage){
+ let total=0,history=0,count=0,active=0;
+ for(let i=0;i<storage.length;i++){
+  const key=storage.key(i);if(key===null)continue;
+  const value=storage.getItem(key);if(value===null)continue;
+  const bytes=2*(key.length+value.length);total+=bytes;
+  if(key.startsWith(PREFIX)){history+=bytes;count++}
+  if(key.startsWith('dartarena-pentathlon-local-2p-v1'))active+=bytes;
+ }
+ return {total,history,count,active};
+}
 function archive(storage,s){
  if(s?.status!=='finished'||s.summaries?.length!==7||!Number.isFinite(s.createdAt))return false;
  const id=mode(s)+':'+s.createdAt;
@@ -107,5 +157,5 @@ function comparison(s,p){
  const n=s.summaries.length,reference=p.record.summaries.slice(0,n).reduce((sum,x)=>sum+x.pent[p.player],0);
  return {completed:n,target:p.total,reference,difference:s.total[0]-reference};
 }
-root.DartArenaPentathlonGhost=Object.freeze({archive,get,list,candidates,profile,step,starter,comparison});
+root.DartArenaPentathlonGhost=Object.freeze({archive,get,list,candidates,profile,step,starter,comparison,encodeState,decodeState,storageIssue,storageUsage});
 })(window);
