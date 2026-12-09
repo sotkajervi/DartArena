@@ -84,7 +84,7 @@
      let row;try{row=JSON.parse(storage.getItem(key))}catch{continue}
      if(!row||!Number.isFinite(row.at)||row.at+hour<=now-retention){storage.removeItem(key);continue}
      if(row.at>now+hour||typeof row.session!=='string'||!row.counts)continue;
-     rows.push({at:row.at,session:row.session,mode:String(row.mode||'SEER').slice(0,64),
+     rows.push({at:row.at,lastAt:Number.isFinite(row.lastAt)?row.lastAt:row.at,session:row.session,mode:String(row.mode||'SEER').slice(0,64),
        counts:Object.fromEntries(performanceFields.map(k=>[k,Number.isFinite(row.counts[k])&&row.counts[k]>=0?row.counts[k]:0])),
        corrections:Object.fromEntries(Object.entries(row.corrections||{}).filter(([k,v])=>points(k)!==null&&Number.isFinite(v)&&v>=0))});
    }}catch{}
@@ -117,6 +117,7 @@
      function bucket(){
        const at=Math.floor(now()/hour)*hour;
        if(row?.at!==at){flush();row={at,session,mode:String(mode||'SEER').slice(0,64),counts:Object.fromEntries(performanceFields.map(k=>[k,0])),corrections:{}}}
+       row.lastAt=now();
        if(timer===null)timer=schedule(flush,5000);
        return row;
      }
