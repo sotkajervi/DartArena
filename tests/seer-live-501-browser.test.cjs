@@ -359,24 +359,27 @@ test('owner 501 connects with stored ID, auto scores once, removes automatically
 test('DIDO and AI Rival share owner SEER, including human-only capture',async()=>{
  const b=await chromium.launch({headless:true});
  try{
- for(const scenario of ['dido','rival','rival-training','rival-tournament','rival-nonowner']){
-  const rival=scenario.startsWith('rival'),owner=scenario!=='rival-nonowner',allowed=scenario==='dido'||scenario==='rival';
+ for(const scenario of ['dido','rival','rival-training','rival-tournament','rival-tournament-valid','rival-nonowner']){
+  const tournament=scenario==='rival-tournament-valid',rival=scenario.startsWith('rival'),owner=scenario!=='rival-nonowner',allowed=scenario==='dido'||scenario==='rival'||tournament;
+  const format=tournament?501:301,firstRest=tournament?341:201,secondRest=firstRest-60;
   const p=await b.newPage({viewport:{width:1440,height:900}}),errors=[];p.on('pageerror',e=>errors.push(e.message));
   await p.route('**/*',async r=>{
    const u=new URL(r.request().url());
+   if(tournament&&u.hostname==='cdn.jsdelivr.net'&&u.pathname.includes('supabase'))return r.fulfill({contentType:'application/javascript',body:`window.finishCalls=[];window.supabase={createClient:()=>({auth:{getUser:async()=>({data:{user:{id:"owner",user_metadata:{seer_board_id:"test-board",seer_default_enabled:false}}}}),getSession:async()=>({data:{session:{user:{id:"owner"}}}}),onAuthStateChange:()=>{}},from(table){const data={tournament_ai_group_matches:{id:"test",tournament_id:"tour",human_id:"owner",status:"pending",best_of:3},tournament_ai_rivals:{model_player_id:"model"},tournaments:{game:501,game_variant:"x01"}}[table];return {select(){return this},eq(){return this},async single(){return {data}}}},async rpc(name,p){if(name==="is_owner")return {data:true};window.finishCalls.push({name,p});return {data:true}}})}`});
    if(u.hostname==='cdn.jsdelivr.net'&&u.pathname.includes('supabase'))return r.fulfill({contentType:'application/javascript',body:'window.supabase={createClient:()=>({auth:{getUser:async()=>({data:{user:{id:"owner",user_metadata:{seer_board_id:"test-board",seer_default_enabled:false}}}}),getSession:async()=>({data:{session:null}}),onAuthStateChange:()=>{}},rpc:async()=>({data:'+JSON.stringify(owner)+'})})}'});
    if(u.hostname==='cdn.jsdelivr.net'&&u.pathname.includes('socket.io'))return r.fulfill({contentType:'application/javascript',body:'window.io=()=>{window.socketCount=(window.socketCount||0)+1;const h={};window.mockScore=(name,payload)=>h[name]?.(payload);return {on:(n,f)=>h[n]=f,emit:(n,v)=>{window.joined=v.board_id;window.joinRole=v.client_role},connect:()=>h.connect(),disconnect:()=>{},removeAllListeners:()=>{}}}'});
    if(u.hostname==='cdn.jsdelivr.net'&&u.pathname.includes('tfjs'))return r.fulfill({contentType:'application/javascript',body:''});
    if(u.hostname!=='dartarena.test')return r.abort();
    const path=u.pathname.slice(1);
    if(!/^[A-Za-z0-9_./-]+$/.test(path)||path.includes('..')||!fs.existsSync(path)||!fs.statSync(path).isFile())return r.fulfill({status:404,body:''});
+   if(tournament&&path==='tournament-ai-rival-match.js')return r.fulfill({contentType:'application/javascript',body:fs.readFileSync(path)});
    if(['practice-cloud.js','role-visuals.js','ai-rival-501-bridge.js','ai-rival-capture.js','ai-rival-owner-score-assist.js','tournament-ai-rival-match.js'].includes(path))return r.fulfill({contentType:'application/javascript',body:''});
    const type=path.endsWith('.html')?'text/html':path.endsWith('.js')?'application/javascript':path.endsWith('.css')?'text/css':'application/octet-stream';
    return r.fulfill({contentType:type,body:path.endsWith('.html')?fs.readFileSync(path,'utf8').replace(/ integrity="[^"]+" crossorigin="anonymous"/g,''):fs.readFileSync(path)});
   });
-  await p.goto('http://dartarena.test/'+(rival?'ai-rival-501.html?format=301'+(scenario==='rival-training'?'&training=1':scenario==='rival-tournament'?'&tournamentAiMatch=test':''):'local-head-to-head.html'));
+  await p.goto('http://dartarena.test/'+(rival?'ai-rival-501.html?format='+format+(scenario==='rival-training'?'&training=1':tournament?'&tournamentAiMatch=test&tournament=tour&player=model&legs=3':scenario==='rival-tournament'?'&tournamentAiMatch=test':''):'local-head-to-head.html'));
   if(!allowed){await p.waitForTimeout(400);a.equal(await p.locator('#seer501Setup').isVisible(),false);a.equal(await p.evaluate(()=>window.socketCount||0),0);await p.close();continue}
-  await p.locator('#seer501Toggle').waitFor();await p.locator('#localFormat').selectOption('301');
+  await p.locator('#seer501Toggle').waitFor();await p.locator('#localFormat').selectOption(String(format));
   if(rival){
    await p.locator('#localOpponentType').selectOption('bot');
    await p.evaluate(()=>{window.DartArenaRivalProfile={name:'Rival'};window.DartArenaBotEngine.visit=()=>({score:40,bust:false,checkout:false,darts:3,doubleInConfirmed:true,throws:[{hit:'D20'}]})});
@@ -392,20 +395,21 @@ test('DIDO and AI Rival share owner SEER, including human-only capture',async()=
   await p.locator('#localStarter').selectOption('0');await p.locator('#localSetupForm button[type="submit"]').click();
   await p.waitForFunction(()=>!document.querySelector('#saDart0').disabled);
   await p.evaluate(()=>window.didoThrow([[20,3],[20,2],[20,3]]));
-  a.equal(await p.locator('#saRest0').textContent(),'Rest: 201');a.equal(await p.locator('#localScore0').textContent(),'301');
-  const key=rival?'dartarena-ai-rival-301-state-v1':'dartarena-local-h2h-state-v1';
+  a.equal(await p.locator('#saRest0').textContent(),'Rest: '+firstRest);a.equal(await p.locator('#localScore0').textContent(),String(format));
+  const key=tournament?'dartarena-ai-rival-tournament-state-test':rival?'dartarena-ai-rival-301-state-v1':'dartarena-local-h2h-state-v1';
   await p.evaluate(()=>window.didoEmpty());await p.waitForFunction(k=>JSON.parse(localStorage.getItem(k))?.visits.length>=1,key);
   const first=await p.evaluate(k=>JSON.parse(localStorage.getItem(k)),key);
-  a.equal(first.scores[0],201);a.equal(first.entered[0],true);a.deepEqual(first.visits[0].seerHits,['T20','D20','T20']);
+  a.equal(first.scores[0],firstRest);a.equal(first.entered[0],true);a.deepEqual(first.visits[0].seerHits,['T20','D20','T20']);
   if(rival){
    await p.evaluate(()=>window.didoThrow([[20,3],[20,3],[20,3]]));
    await p.waitForFunction(k=>JSON.parse(localStorage.getItem(k))?.visits.length===2,key);
    const bot=await p.evaluate(k=>JSON.parse(localStorage.getItem(k)),key);
-   a.equal(bot.visits[1].player,1);a.equal(bot.visits[1].seerHits,undefined);a.equal(bot.scores[1],261);a.equal(bot.scores[0],201);
+   a.equal(bot.visits[1].player,1);a.equal(bot.visits[1].seerHits,undefined);a.equal(bot.scores[1],format-40);a.equal(bot.scores[0],firstRest);
    await p.evaluate(()=>window.didoEmpty());await p.waitForFunction(()=>!document.querySelector('#saDart0').disabled);
-   await p.evaluate(()=>window.didoThrow([[20,1],[20,1],[20,1]]));a.equal(await p.locator('#saRest0').textContent(),'Rest: 141');
+   await p.evaluate(()=>window.didoThrow([[20,1],[20,1],[20,1]]));a.equal(await p.locator('#saRest0').textContent(),'Rest: '+secondRest);
    await p.evaluate(()=>window.didoEmpty());await p.waitForFunction(k=>JSON.parse(localStorage.getItem(k))?.visits.length>=3,key);
-   const second=await p.evaluate(k=>JSON.parse(localStorage.getItem(k)),key);a.equal(second.visits[2].player,0);a.equal(second.scores[0],141);
+   const second=await p.evaluate(k=>JSON.parse(localStorage.getItem(k)),key);a.equal(second.visits[2].player,0);a.equal(second.scores[0],secondRest);
+   if(tournament){a.equal(await p.evaluate(()=>window.finishCalls.length),0);a.equal(await p.evaluate(()=>JSON.parse(localStorage.getItem('dartarena-ai-rival-tournament-session')).fixtureId),'test');}
   }else{
    await p.waitForFunction(()=>!document.querySelector('#saDart0').disabled);
    await p.evaluate(()=>window.didoThrow([[20,3],[20,3],[20,3]]));a.equal(await p.locator('#saRest1').textContent(),'Rest: 301');
