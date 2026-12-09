@@ -52,7 +52,7 @@
      await load('./seer-account.js?v=20261205-x01all1',()=>!!window.DartArenaSeerAccount);
      const a=await window.DartArenaSeerAccount.load();
      if(a?.userId!==userId||!a.board||!anchor.isConnected){release();return null}
-     await load('./seer-core.js?v=20261209-nativetour1',()=>!!window.DartArenaSeerCore);
+     await load('./seer-core.js?v=20261209-nativefast1',()=>!!window.DartArenaSeerCore);
      if(prepare)await prepare(load);
      if(!anchor.isConnected){release();return null}
      if(!document.querySelector('link[data-seer-online-css]')){
