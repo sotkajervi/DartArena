@@ -165,16 +165,17 @@ test('SEER lobby status distinguishes device readiness, response and real signal
  assert.equal(L.view({...state,health:L.boardInfo(C,{...raw,status:'very_slow_event'})}),'very_slow');
  assert.equal(L.view({...state,health:L.boardInfo(C,{...raw,board_connected:false})}),'error');
  assert.equal(L.view({...state,health:L.boardInfo(C,{...raw,board_connected:null})}),'waiting');
- assert.deepEqual(L.pingInfo(JSON.stringify({rpi_code_version:'1.4.2',wifi:{signal_dbm:-65,throughput_mbps:24,ssid:'private'}})),{firmware:'1.4.2',signal:'-65 dBm',throughput:24});
+ assert.deepEqual(L.pingInfo(JSON.stringify({rpi_code_version:'1.4.2',wifi:{signal_dbm:-65,throughput_mbps:24,ssid:'private'}})),{firmware:'1.4.2',signal:'-65 dBm',download:null,upload:null,throughput:24,lastCalibrationAt:null});
  assert.equal(L.pingInfo({}).signal,null);assert.equal(L.pingInfo('invalid'),null);
  assert.equal(L.pingInfo({signal_strength:42}).signal,42);
+ assert.deepEqual(L.pingInfo({rpi_code_version:'1.4.2',signal_level:'-60 dBm',signal_level_description:'Good',download_speed:'40 Mbps',upload_speed:'10 Mbps',last_calibration_time:1756631401,current_ssid:'private'}),{firmware:'1.4.2',signal:'-60 dBm · Good',download:'40 Mbps',upload:'10 Mbps',throughput:null,lastCalibrationAt:1756631401000});
  const js=read('seer-lobby-status.js'),html=read('index.html');
  assert.match(js,/!visible\(match\)&&!visible\(waiting\)&&!doc.hidden/);
  assert.match(js,/DartArenaSeerAccount.load\(\)/);
  assert.match(js,/s\.removeAllListeners\(\);s\.disconnect\(\)/);
  assert.doesNotMatch(js,/\.on\(['"]score['"]/);
  assert.match(html,/id="seerLobbyInfo" class="card" hidden/);
- assert.match(html,/seer-lobby-status\.js\?v=20261209-perf1/);
+ assert.match(html,/seer-lobby-status\.js\?v=20261209-manual2/);
 });
 
 test('SEER Cricket maps physical darts, preserves order and stops on an actual winning dart',()=>{
