@@ -2,7 +2,7 @@ const {test}=require('node:test'),a=require('node:assert/strict'),fs=require('no
 test('Same SEER panel across six local games, Owner-only, automatic scoring and manual fallback',async()=>{
  const browser=await chromium.launch({headless:true});
  try{
-  async function open(game,allowed=true){
+  async function open(game,allowed=true,native=false){
    const p=await browser.newPage(),errors=[];p.on('pageerror',e=>errors.push(e.message));
    await p.route('**/*',async r=>{
      const u=new URL(r.request().url());
@@ -13,6 +13,7 @@ test('Same SEER panel across six local games, Owner-only, automatic scoring and 
      if(!/^[A-Za-z0-9_./-]+$/.test(path)||path.includes('..')||!fs.existsSync(path)||!fs.statSync(path).isFile())return r.fulfill({status:404,body:''});
      return r.fulfill({contentType:path.endsWith('.html')?'text/html':path.endsWith('.js')?'application/javascript':path.endsWith('.css')?'text/css':'application/octet-stream',body:path.endsWith('.html')?fs.readFileSync(path,'utf8').replace(/ integrity="[^"]+" crossorigin="anonymous"/g,''):fs.readFileSync(path)});
    });
+   if(native)await p.addInitScript(()=>localStorage.setItem('dartarena-seer-native-helper-v1:owner','helper'));
    await p.goto('http://dartarena.test/local-special.html?game='+game);
    a.equal(await p.locator('#specialModeField').isVisible(),false);
    a.equal(await p.locator('#specialMode').isDisabled(),true);
@@ -232,5 +233,28 @@ test('Same SEER panel across six local games, Owner-only, automatic scoring and 
     a.deepEqual(errors,[]);await p.close();
   }
 
+
+  // Native vendor payloads through an actual local match, without the extension.
+  {
+    const {p,errors}=await open('cricket',true,true);
+    await p.waitForFunction(()=>document.querySelector('#saDetails summary strong')?.textContent==='SEER · Helper');
+    await p.waitForFunction(()=>typeof window.mockScore==='function'&&window.DartArenaSeerPayloadHelper);
+    await p.evaluate(()=>{
+      let i=0;
+      window.nativeFrame=n=>{
+        const k=++i,t=10000000000+k*2000000000;
+        const payload=[{id:'native-local-'+k},{calibration_id:'synthetic-cal',has_calibration_error:false,time:{rpi_change_time:t,rpi_capture_finished_time:t,rpi_to_api_duration:300000000,unit:'ns'}},...[0,1,2,3].flatMap(Cam=>[1,2,3].map(darts=>({Cam,darts,dx:darts<=n?100+60*darts+Cam*10:0,dy:darts<=n?300+darts*40+Cam*12:0,bbx:darts<=n?110+darts*60+Cam*10:0,bby:darts<=n?270+darts*40+Cam*12:0,c:darts<=n?180:0,score:darts<=n?60:0,multiplier:darts<=n?3:1,base_score:darts<=n?20:0})))];
+        window.mockScore('score',payload);
+      };
+      window.nativeFrame(0);
+    });
+    await p.waitForFunction(()=>!document.querySelector('#saTile0').disabled);
+    await p.evaluate(()=>{for(let n=1;n<=3;n++)window.nativeFrame(n);window.mockScore('hand_detected',{});window.nativeFrame(0)});
+    await p.waitForFunction(()=>document.querySelector('#specialScore0').textContent==='120');
+    a.equal(await p.locator('#specialDarts0').textContent(),'3');
+    const saved=await p.evaluate(()=>{const archive=window.DartArenaSeerCore.createLogArchive(localStorage,'owner');return archive.list().some(s=>s.mode==='local-special'&&archive.read(s.id)?.events.some(e=>e.event==='visit_confirmed'&&e.accepted))});
+    a.equal(saved,true);
+    a.deepEqual(errors,[]);await p.close();
+  }
  }finally{await browser.close()}
 });

@@ -1553,7 +1553,7 @@
       if(user.error||!user.data?.user)return;
       const role=await db.rpc('is_owner');
       if(role.error||role.data!==true)return;
-      for(const src of ['seer-account.js?v=20261207-penta-v28','seer-core.js?v=20261209-order1','seer-pentathlon.js?v=20261207-localshared1']){
+      for(const src of ['seer-account.js?v=20261207-penta-v28','seer-core.js?v=20261209-nativelocal1','seer-pentathlon.js?v=20261207-localshared1']){
         await new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='./'+src;script.onload=resolve;script.onerror=reject;document.body.append(script)});
       }
       const account=await window.DartArenaSeerAccount.load();

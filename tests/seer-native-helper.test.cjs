@@ -61,3 +61,11 @@ test('Native helper covers known online adapters, while tournament scope remains
  for(const host of ['tournament-x01_301','tournament-x01_1001','online-61','online-jdc','online-chicago_1','online-x01_501'])a.equal(mode(prefix+host,true),null,host);
  for(const host of ['local-501','online-x01_601','online-chicago_2','online-unknown','tournament-x01_501'])a.equal(mode(prefix+host),null,host);
 });
+
+test('Native ScoringArena and solo adapters share the same selection, without expanding tournament or local X01 yet',()=>{
+ const {nativeHelperMode:mode}=require('../seer-core.js'),prefix='dartarena-seer-';
+ for(const [host,expected] of Object.entries({'local-special':'local-special','pentathlon':'local-pentathlon','solo-61':'solo-61','solo-half-standard':'solo-half-standard','solo-half-dartcounter':'solo-half-dartcounter','solo-jdc':'solo-jdc'})){
+   a.equal(mode(prefix+host),expected);a.equal(mode(prefix+host,true),null);
+ }
+ a.equal(mode(prefix+'local-501'),null);
+});
