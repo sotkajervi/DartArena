@@ -284,8 +284,8 @@ test('owner 501 connects with stored ID, auto scores once, removes automatically
   a.equal(await p.evaluate(()=>JSON.parse(localStorage.getItem('dartarena-local-h2h-state-v1')).visits.length),1);
   await p.locator('#saTile1').click();await p.locator('#saPicker [data-hit="S6"]').click();
   await p.locator('#saTile2').click();await p.locator('#saPicker [data-hit="S3"]').click();
-  p.once('dialog',d=>d.accept());
   await p.locator('#saEnd').click();
+  await p.locator('.da-dialog-confirm').click();
   await p.waitForFunction(()=>JSON.parse(localStorage.getItem('dartarena-local-h2h-state-v1')).visits.length===2);
   const calState=await p.evaluate(()=>JSON.parse(localStorage.getItem('dartarena-local-h2h-state-v1')));
   a.equal(calState.scores[1],972);a.deepEqual(calState.visits[1].seerHits,['S20','S6','S3']);
@@ -295,8 +295,8 @@ test('owner 501 connects with stored ID, auto scores once, removes automatically
   // another empty snapshot in between. The next visit must not be lost.
   await p.waitForFunction(()=>!document.querySelector('#saDart0').disabled);
   await p.evaluate(()=>{window.calFrame('auto4',[3]);window.calFrame('auto4',[3,3]);window.calFrame('auto4');});
-  p.once('dialog',d=>d.accept());
   await p.locator('#saEnd').click();
+  await p.locator('.da-dialog-confirm').click();
   await p.waitForFunction(()=>JSON.parse(localStorage.getItem('dartarena-local-h2h-state-v1')).visits.length===3);
   await p.evaluate(()=>{window.calFrame('auto4',[19]);window.calFrame('auto4',[19,3]);window.calFrame('auto4',[19,3,3]);});
   a.equal(await p.locator('#saLiveTotal').textContent(),'25 POENG');
@@ -339,8 +339,8 @@ test('owner 501 connects with stored ID, auto scores once, removes automatically
   // if a player mistakenly confirms that the board is empty.
   await p.waitForFunction(()=>!document.querySelector('#saDart0').disabled);
   await p.evaluate(()=>window.calFrame('auto4',[3]));
-  p.once('dialog',d=>d.accept());
   await p.locator('#saEnd').click();
+  await p.locator('.da-dialog-confirm').click();
   await p.waitForFunction(()=>JSON.parse(localStorage.getItem('dartarena-local-h2h-state-v1')).visits.length===5);
   a.equal(await p.locator('#saDart0').isDisabled(),true);
   await p.evaluate(()=>window.calFrame('auto4',[3,3]));
@@ -469,6 +469,11 @@ test('Native local 501 against bot: one engine, automatic removal, bot turn isol
   await p.locator('#localSetupForm button[type="submit"]').click();
   await p.waitForFunction(()=>document.querySelector('#saDetails summary strong')?.textContent==='SEER · Helper');
   await p.waitForFunction(()=>typeof window.mockScore==='function');
+  await p.locator('#saRearm').click();
+  await p.locator('.da-dialog-card').waitFor();
+  a.equal(await p.locator('.da-dialog-kicker').textContent(),'SEER');
+  await p.locator('.da-dialog-cancel').click();
+  a.equal(await p.locator('#saTile0').isDisabled(),true);
   await p.evaluate(()=>{
    let i=0;window.frame=n=>{
     const k=++i,t=10000000000+k*2000000000;

@@ -60,10 +60,13 @@
     $('seerV2Guide').textContent = tr('Kast tre piler. Korriger i faktisk kasterekkefølge, bekreft runden før du tar ut pilene, og trykk deretter Pilene tatt ut. Vent på Klar for neste kast. Ved låsing kan du bekrefte tom skive manuelt etter sperretiden.', 'Throw three darts. Correct in actual throw order, confirm the visit before removing darts, then press Darts removed. Wait for Ready for next throw. If stuck, manually confirm the empty board after the guard interval.');
     $('seerConfirm').textContent = tr('Bekreft runde', 'Confirm visit');
     $('seerManualRearm').textContent = tr('Skiven er tom – fortsett', 'Board is empty – continue');
-    $('seerManualRearm').addEventListener('click', () => {
-      if (!owner || !socket || !visit.canManualRearm()) return;
-      if (!window.confirm(tr('Bekreft at alle pilene er tatt ut, og at ingen står foran skiven.', 'Confirm all darts have been removed and nobody is in front of the board.'))) return;
-      if (!visit.manualRearm()) return;
+    $('seerManualRearm').addEventListener('click', async () => {
+      if (!owner || !socket || !visit.canManualRearm() || !window.DartArenaDialog?.confirm) return;
+      const expected=visit,connection=socket,epoch=authCheck,button=$('seerManualRearm');
+      button.disabled=true;
+      let ok=false;
+      try{ok=await window.DartArenaDialog.confirm(tr('Bekreft at alle pilene er tatt ut, og at ingen står foran skiven.', 'Confirm all darts have been removed and nobody is in front of the board.'),{kicker:'SEER',title:tr('Bekreft tom skive','Confirm empty board'),confirmText:tr('Bekreft','Confirm'),cancelText:tr('Avbryt','Cancel')})}finally{renderVisit()}
+      if (!ok || !owner || socket!==connection || visit!==expected || authCheck!==epoch || !visit.canManualRearm() || !visit.manualRearm()) return;
       addEvent('manual_rearm', null);
       renderVisit();
     });
