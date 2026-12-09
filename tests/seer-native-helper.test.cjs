@@ -45,3 +45,19 @@ test('Native history quota failure does not throw into scoring',()=>{
  const {createLogArchive}=require('../seer-core.js'),storage=storageMock(),archive=createLogArchive(storage,'owner',()=>1796850000000),id=archive.newSession('online','abcdef123456');
  storage.setItem=()=>{throw Error('quota')};a.equal(archive.append(id,1,{event:'score'}),false);
 });
+
+test('Native helper covers known online adapters, while tournament scope remains unchanged',()=>{
+ const {nativeHelperMode:mode}=require('../seer-core.js'),prefix='dartarena-seer-';
+ for(const [host,expected] of Object.entries({
+  'online-x01_170':'online-170','online-x01_301':'online-301','online-x01_501':'online',
+  'online-x01_1001':'online-1001','online-x01_2001':'online-2001',
+  'online-chicago_1':'online-chicago-1','online-chicago_3':'online-chicago-3',
+  'online-cricket':'online-cricket','online-half-it-standard':'online-half-it-standard',
+  'online-half-it-dartcounter':'online-half-it-dartcounter','online-pentathlon':'online-pentathlon',
+  'online-61':'online-61','online-jdc':'online-jdc'
+ }))a.equal(mode(prefix+host),expected,host);
+ a.equal(mode(prefix+'tournament-x01_501',true),'tournament');
+ a.equal(mode(prefix+'tournament-x01_170',true),'tournament-170');
+ for(const host of ['tournament-x01_301','tournament-x01_1001','online-61','online-jdc','online-chicago_1','online-x01_501'])a.equal(mode(prefix+host,true),null,host);
+ for(const host of ['local-501','online-x01_601','online-chicago_2','online-unknown','tournament-x01_501'])a.equal(mode(prefix+host),null,host);
+});
