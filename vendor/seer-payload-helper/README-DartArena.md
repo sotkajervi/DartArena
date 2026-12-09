@@ -1,0 +1,3 @@
+# SEER Payload Helper
+
+Unmodified runtime source imported from the supplier's archive at upstream commit `4256da00aa0bafa38241a83f5cb6935450c7e533` (package version `0.1.3`). Supplier permission to include the library in DartArena was confirmed on 2026-12-09. Keep our integration outside this directory. `UPSTREAM.json` records Git blob hashes of the imported runtime files. No board IDs, credentials, private test fixtures, logs or Git history are included. Future updates must be pinned and reviewed/tested before deployment. The supplier archive remains the source of truth for its full documentation and test suite.
