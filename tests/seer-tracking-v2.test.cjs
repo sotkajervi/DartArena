@@ -287,3 +287,62 @@ clusteredTest('clustered fallback requires three separated camera pairs and neve
    assert.equal(Core.recoverUnresolvedDuringRemoval(v,b,none),null);
    assert.equal(v.darts.size,2);
  });
+
+
+ // Dec 9 live log 06:52:55 UTC export, seq 579,581,584,586,595,597,599.
+ // Third T20 is next to first T20. S20 has only two agreeing anchored views.
+ function closePairFixture(){
+   const Core=require('../seer-core'),v=Core.createTracker(V2,{stablePlurality:true});
+   const frames=[
+     [579,[[0,754,557,20,3],[0,796,518,5,3],[1,414,545,20,3],[2,501,348,20,3],[3,824,361,1,3]]],
+     [581,[[0,754,556,20,3],[1,414,544,20,3],[2,501,348,20,3],[3,824,360,1,3]]],
+     [584,[[0,754,556,20,3],[0,778,588,20,1],[1,414,544,20,3],[1,373,560,20,1],[2,501,348,20,3],[3,824,360,1,3],[3,854,354,18,1]]],
+     [586,[[0,756,556,20,3],[0,802,489,5,1],[0,776,588,20,1],[1,415,546,20,3],[1,374,560,20,1],[1,420,545,20,3],[2,493,348,20,3],[2,501,349,20,3],[3,818,357,1,3],[3,853,354,18,1],[3,824,360,1,3]]],
+     [595,[[0,760,553,20,3],[1,420,550,20,3],[2,494,352,20,3],[3,818,357,1,3]]],
+     [597,[[0,761,552,20,3],[1,420,550,20,3],[2,494,352,20,3],[3,818,357,1,3]]],
+     [599,[[0,760,551,20,3],[1,420,550,20,3],[2,494,351,20,3],[3,818,357,1,3]]]
+   ].map(([id,obs])=>frame(String(id),obs.map(([cam,x,y,b,m],i)=>hit(cam,i+1,x,y,b,m))));
+   for(const f of frames.slice(0,4))v.receive(f);
+   v.confirm();
+   return {Core,v,frames:frames.slice(4),none:[null,null,null],hits:()=>[1,2,3].map(n=>Core.select(v.darts.get(n),V1))};
+ }
+ test('Dec 9 close T20 pair: use three co-visible camera witnesses and three stable singleton frames',()=>{
+   const {Core,v,frames,none,hits}=closePairFixture();
+   assert.deepEqual(hits(),['T20','S20',null]);
+   assert.equal(Core.recoverUnresolvedDuringRemoval(v,frames[0],none),null);
+   assert.equal(Core.recoverUnresolvedDuringRemoval(v,frames[1],none),null);
+   const r=Core.recoverUnresolvedDuringRemoval(v,frames[2],none);
+   assert.equal(r?.mode,'close_pair_removal');assert.equal(r?.dart,3);assert.equal(r?.hit,'T20');
+   assert.deepEqual(hits(),['T20','S20','T20']);
+   assert.equal(v.total,140);
+ });
+ test('close pair: remaining already scored dart must not be counted twice',()=>{
+   const {Core,v,frames,none,hits}=closePairFixture();
+   for(const [i,f] of frames.entries()){
+     const original={...f,observations:f.observations.map(o=>({...o,...v.darts.get(1).anchors.get(o.Cam)}))};
+     assert.equal(Core.recoverUnresolvedDuringRemoval(v,original,none),null);
+   }
+   assert.deepEqual(hits(),['T20','S20',null]);
+ });
+ test('close pair: missing origin, insufficient views, duplicate, empty or calibration change blocks recovery',()=>{
+   let {Core,v,frames,none,hits}=closePairFixture();
+   const rec=f=>Core.recoverUnresolvedDuringRemoval(v,f,none);
+   assert.equal(rec(frames[0]),null);assert.equal(rec(frames[0]),null);
+   assert.equal(rec(frames[1]),null);assert.equal(rec(frames[2]),null);
+   assert.equal(hits()[2],null);
+   ({Core,v,frames,none,hits}=closePairFixture());
+   v.recoveryFrames=v.recoveryFrames.filter(f=>f.id!=='586');
+   for(const f of frames)assert.equal(rec(f),null);
+   ({Core,v,frames,none,hits}=closePairFixture());
+   assert.equal(rec(frames[0]),null);assert.equal(rec(frames[1]),null);
+   v.receive(frame('e',empty()));
+   assert.equal(rec(frames[2]),null);
+   assert.equal(hits()[2],null);
+   ({Core,v,frames,none,hits}=closePairFixture());
+   assert.equal(rec(frames[0]),null);assert.equal(rec(frames[1]),null);
+   assert.equal(rec({...frames[2],calibrationId:'new'}),null);
+   assert.equal(hits()[2],null);
+   ({Core,v,frames,none,hits}=closePairFixture());
+   for(const f of frames)assert.equal(rec({...f,observations:f.observations.filter(o=>o.Cam!==2)}),null);
+   assert.equal(hits()[2],null);
+ });
