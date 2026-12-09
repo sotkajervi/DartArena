@@ -413,3 +413,56 @@ test('additional capture confirms only a verified four-camera empty board',()=>{
  Core.invalidateEmpty(t);a.equal(t.emptyStreak,0);a.equal(t.lastEmpty,false);
  a.equal(Core.confirmAdditionalEmpty(t,make(empty)),false);
 });
+
+test('passive SEER performance measures captures not darts and isolates owner accounts',()=>{
+ const Core=require('../seer-core'),data=new Map(),storage={get length(){return data.size},key:i=>[...data.keys()][i],getItem:k=>data.get(k),setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)};
+ let now=Date.UTC(2026,11,9,12),writes=0;const options={storage,now:()=>now,schedule:()=>++writes,cancel:()=>{},session:'test'};
+ const perf=Core.createPerformance('owner','Local X01',options);
+ const score={throwId:'id-1',observations:[{dx:4,dy:7}]};
+ const frame=(stamp,upload,analysis,total)=>[{id:'secret-capture'},{time:{unit:'ns',rpi_capture_finished_time:stamp,rpi_to_api_duration:upload,api_duration:analysis,total_duration:total}}];
+ perf.capture(frame(200,350e6,410e6,900e6),score);
+ perf.capture(frame(200,350e6,410e6,900e6),score);
+ perf.capture(frame(100,150e6,210e6),{...score,throwId:'id-2'});
+ perf.capture(frame(300,100e6,100e6),{throwId:'id-3',observations:[0,1,2,3].map(Cam=>({Cam,dx:0,dy:0,score:0}))});
+ perf.capture(frame(400,undefined,100e6),{...score,throwId:'id-4'});
+ perf.event('correction',{correction:{dart:1,hit:'S20',throwId:'secret-capture'}});
+ perf.event('visit_confirmed',{confirmation:{hits:['S20','T20','MISS'],proposal:[null,'T20',null],assumedMisses:[3]}});
+ perf.event('visit_corrected');perf.event('hand_detected');
+ a.equal(storage.length,0);a.equal(writes,1);perf.flush();
+ const rows=Core.readPerformance('owner',storage,now),s=Core.summarizePerformance(rows);
+ a.equal(s.counts.captures,4);a.equal(s.counts.duplicates,1);a.equal(s.counts.outOfOrder,1);a.equal(s.counts.empty,1);a.equal(s.counts.occupied,3);
+ a.equal(s.uploadMs,250);a.equal(s.analysisMs,240);a.equal(s.pipelineMs,560);a.equal(s.totalMs,900);a.equal(s.counts.pipelineN,2);
+ a.equal(s.counts.darts,3);a.equal(s.counts.corrected,1);a.equal(s.counts.assumed,1);a.equal(s.counts.unresolved,1);a.equal(s.counts.postEdits,1);a.equal(s.corrections.S20,1);
+ a.doesNotMatch(JSON.stringify(rows),/secret-capture|id-1/);
+ a.equal(Core.readPerformance('another',storage,now).length,0);
+ perf.close();perf.event('visit_corrected');a.equal(Core.summarizePerformance(Core.readPerformance('owner',storage,now)).counts.postEdits,1);
+ now+=31*24*3600000;a.equal(Core.readPerformance('owner',storage,now).length,0);a.equal(storage.length,0);
+});
+test('performance errors or missing timestamps never affect scoring',()=>{
+ const Core=require('../seer-core'),bad={get length(){throw Error('blocked')},setItem(){throw Error('quota')}};
+ const perf=Core.createPerformance('owner','X01',{storage:bad,schedule:()=>1,cancel:()=>{}});
+ a.doesNotThrow(()=>{perf.capture('broken',{throwId:'a',observations:[]});perf.event('visit_confirmed',{confirmation:{hits:['S20']}});perf.close()});
+ a.equal(S.proposal(501,['T20','T20','S20']).score,140);
+});
+
+
+test('manual timing contract rejects stale and older captures without requiring metadata from legacy frames',()=>{
+ const ids=Core.aliaser(),guard=Core.createCaptureGuard();
+ const score=(stamp,delay)=>Core.cleanScore([{id:String(stamp)},{time:{unit:'ns',rpi_capture_finished_time:stamp,rpi_to_api_duration:delay,private:'excluded'}},{Cam:0,dx:1,dy:2,score:20,color:'red'}],ids.alias);
+ const current=score(100e9,100e6);a.equal(current.time.rpi_capture_finished_time,100e9);a.equal(current.time.private,undefined);a.equal(current.observations[0].color,'red');
+ a.equal(guard.accept(current.time),null);a.equal(guard.accept(score(90e9,100e6).time),'out_of_order');
+ a.equal(guard.accept(score(200e9,5e9+1).time),'stale_upload');a.equal(guard.accept(score(110e9,5e9).time),null);
+ a.equal(guard.accept(Core.handTiming(JSON.stringify({time:{unit:'ns',rpi_capture_finished_time:109e9}}))),'out_of_order');
+ a.equal(guard.accept(null),null);a.equal(Core.handTiming('invalid'),null);a.equal(guard.accept(score(120e9,0).time),null);
+});
+test('three-camera empty evidence is diagnostic only; conflicting detections do not count as empty',()=>{
+ const empty=[0,1,2,3].map(Cam=>({Cam,dx:0,dy:0,score:0}));
+ const frame={observations:[...empty,{Cam:2,dx:30,dy:50,score:20}]};
+ a.equal(Core.emptyCameraCount(frame),3);a.equal(Core.completeEmptySnapshot(frame),false);
+ a.equal(Core.emptyCameraCount({...frame,calibrationError:true}),0);a.equal(Core.emptyCameraCount({observations:empty}),4);
+});
+test('lobby health consumes documented ping fields without guessing units or exposing SSID',()=>{
+ const Lobby=require('../seer-lobby-status');const p=Lobby.pingInfo(JSON.stringify({rpi_code_version:'1.4.2',signal_level:'-60 dBm',signal_level_description:'Good',download_speed:'40 Mbps',upload_speed:'10 Mbps',last_calibration_time:1756631401,current_ssid:'private'}));
+ a.equal(p.signal,'-60 dBm · Good');a.equal(p.download,'40 Mbps');a.equal(p.upload,'10 Mbps');a.equal(p.lastCalibrationAt,1756631401000);a.equal(p.firmware,'1.4.2');a.equal(p.current_ssid,undefined);
+ a.equal(Lobby.pingInfo({wifi:{signal_dbm:-65,throughput_mbps:12}}).throughput,12);
+});

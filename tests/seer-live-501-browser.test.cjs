@@ -420,3 +420,25 @@ test('DIDO and AI Rival share owner SEER, including human-only capture',async()=
  }
  }finally{await b.close()}
 });
+
+test('SEER Performance dashboard is Owner only, passive and renders stored measurements',async()=>{
+ const b=await chromium.launch({headless:true});
+ try{for(const owner of [true,false]){
+  const p=await b.newPage(),errors=[],requests=[];p.on('pageerror',e=>errors.push(e.message));p.on('request',r=>requests.push(r.url()));
+  await p.route('**/*',async r=>{
+   const u=new URL(r.request().url());
+   if(u.hostname==='cdn.jsdelivr.net'&&u.pathname.includes('supabase'))return r.fulfill({contentType:'application/javascript',body:'window.supabase={createClient:()=>({auth:{getUser:async()=>({data:{user:{id:"owner",user_metadata:{seer_board_id:"private-board"}}}}),onAuthStateChange:()=>{}},rpc:async()=>({data:'+JSON.stringify(owner)+'})})}'});
+   if(u.hostname!=='dartarena.test')return r.abort();
+   const path=u.pathname.slice(1);
+   if(!/^[A-Za-z0-9_./-]+$/.test(path)||path.includes('..')||!fs.existsSync(path)||!fs.statSync(path).isFile())return r.fulfill({status:404,body:''});
+   return r.fulfill({contentType:path.endsWith('.html')?'text/html':path.endsWith('.js')?'application/javascript':path.endsWith('.css')?'text/css':'application/octet-stream',body:path.endsWith('.html')?fs.readFileSync(path,'utf8').replace(/ integrity="[^"]+" crossorigin="anonymous"/g,''):fs.readFileSync(path)});
+  });
+  await p.addInitScript(()=>{const at=Math.floor(Date.now()/3600000)*3600000;localStorage.setItem('dartarena-seer-performance-v1:owner:test:'+at,JSON.stringify({at,lastAt:Date.now(),session:'test',mode:'Local X01',counts:{captures:3,occupied:2,visits:1,darts:3,corrected:1,uploadN:1,uploadSum:350,analysisN:1,analysisSum:410,pipelineN:1,pipelineSum:760},corrections:{S20:1}}))});
+  await p.goto('http://dartarena.test/seer-performance.html');
+  if(owner){
+   await p.locator('#perfContent').waitFor();a.match(await p.locator('#perfTiles').textContent(),/760\s*ms/);a.match(await p.locator('#perfCorrections').textContent(),/S20/);
+   await p.locator('#perfPeriod').selectOption('latest');a.equal(await p.locator('#perfExport').isEnabled(),true);
+  }else{await p.waitForFunction(()=>/Owner/.test(document.querySelector('#perfStatus').textContent));a.equal(await p.locator('#perfContent').isVisible(),false);a.equal(await p.locator('#perfExport').isVisible(),false);}
+  a.equal(requests.some(u=>u.includes('socket.io')||u.includes('autoscoring-socket')),false);a.deepEqual(errors,[]);await p.close();
+ }}finally{await b.close()}
+});

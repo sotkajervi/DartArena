@@ -70,7 +70,7 @@
    const restoredMatch=current()?.id||null;
    let selectedMode=null,modeMatch=null,startupMatch=null,startupAllowed=false,preparing=false,preflightEmptyAt=null,firstStartPending=false,setupChoice=false,picker=null,editDraft=null,editState=null;
    // A normal recalibration is not a fault. Never associate physical tracks across calibration epochs.
-   let calibrationBoundary=false,calibrationReview=false,reviewApproved=false,lastCompleteEmpty=false;
+   let calibrationBoundary=false,calibrationReview=false,reviewApproved=false,lastCompleteEmpty=false,captureGuard=Core.createCaptureGuard();
    // Owner-only SEER is already enforced by the account adapter; only exact-triplet recovery can affect scoring.
    const recoveryTest=true;
    const recovery=Core.createSingleDartRecovery(),diagnostic=Core.createRemovalDiagnostic(),hitDiagnostic=Core.createHitEvidenceDiagnostic();let recoveryHint='',verifiedRecovery=null;
@@ -149,7 +149,8 @@
    const alias=aliases.alias;
    const raw=()=>tracker?[1,2,3].map(n=>tracker.darts.has(n)?select(tracker.darts.get(n),SeerVisit):null):[null,null,null];
    const hits=()=>Core.mergeVerifiedRecovery(raw().map((h,i)=>overrides[i]===null?h:overrides[i]||null),verifiedRecovery);
-   function log(event,extra={}){records.push({seq:records.length+1,at:new Date().toISOString(),event,source:'live',board:'board-'+boardRun,...extra})}
+   let performance=null;
+   function log(event,extra={}){performance?.event(event,extra);records.push({seq:records.length+1,at:new Date().toISOString(),event,source:'live',board:'board-'+boardRun,...extra})}
    function clearPending(){if(pending){clearTimeout(pending.timer);pending=null}}
    function clearEmpty(){removalWatch.cancel()}
    function tracked(){return [1,2,3].map(n=>!!tracker?.darts.has(n))}
@@ -200,6 +201,7 @@
    function stop(reason='manual_disconnect'){
      epoch++;collecting=false;recovery.reset();diagnostic.reset();hitDiagnostic.reset();recoveryHint='';verifiedRecovery=null;cancelEdit();lastCompleteEmpty=false;calibrationBoundary=false;calibrationReview=false;reviewApproved=false;closePicker();startupWatch.cancel();startupAllowed=false;preparing=false;preflightEmptyAt=null;firstStartPending=false;clearPending();clearEmpty();boardOccupied=false;sawMiss=false;sawOther=false;removedBy=null;if(timer!==null){clearInterval(timer);timer=null}
      if(socket){log(reason);const s=socket;socket=null;Core.closeSocket(s)}
+     performance?.close();performance=null;
      enabled=false;online=false;phase='off';bound=null;tracker=null;editing=false;overrides=[null,null,null];hasData=false;health=null;fault=Core.connectionFault(reason,tr);notice=fault;if(fault)$('saDetails').open=true;manual(true);sync();
    }
    const cleanScore=input=>Core.cleanScore(input,alias);
@@ -327,7 +329,8 @@
        const fresh=await window.DartArenaSeerAccount.load();if(ticket!==epoch)return;
        if(!fresh?.board||fresh.userId!==account?.userId)throw Error('Owner/board');
        await Core.loadDependencies();if(ticket!==epoch)return;
-       tracker=Core.createTracker(SeerTrackingV2,{stablePlurality:true});boardRun++;log('connect_attempt',{setup:preflight});
+       performance=Core.createPerformance?.(fresh.userId,location.pathname.split('/').pop()==='ai-rival-501.html'?'AI Rival X01':'Local X01');
+       captureGuard=Core.createCaptureGuard();tracker=Core.createTracker(SeerTrackingV2,{stablePlurality:true});boardRun++;log('connect_attempt',{setup:preflight});
        const s=Core.createSocket();socket=s;
        s.on('connect',()=>{if(s!==socket)return;online=true;hasData=false;health=null;lastPing=Date.now();guard('',true);if(preparing)tracker.closed=true;startupAllowed=!preparing&&freshMatch&&current()?.id===match?.id&&!!context();log('connected',{startupGuard:startupAllowed,setup:preparing});Core.join(s,fresh.board);sync()});
        s.on('disconnect',()=>{if(s===socket){stop('disconnected');notice=tr('Forbindelsen brøt. Manuell scoring aktiv.','Disconnected. Manual scoring active.');sync()}});
@@ -343,8 +346,10 @@
        s.on('join_refused',()=>{if(s===socket)stop('join_refused')});
        s.on('calibration-successfully',()=>{if(s===socket){log('calibration-successfully');sync()}});
        for(const name of ['calibration-failed','board-calibration-error'])s.on(name,()=>{if(s===socket){log(name);stop('calibration_error');notice=tr('Kalibreringsfeil. Manuell scoring aktiv.','Calibration error. Manual scoring active.');sync()}});
-       s.on('hand_detected',()=>{
-         if(s!==socket||!liveEditable()||!(boardOccupied||tracked().some(Boolean)||overrides.some(Boolean)))return;
+       s.on('hand_detected',input=>{
+         if(s!==socket||!online||!enabled)return;
+         const rejected=captureGuard.accept(Core.handTiming(input));if(rejected){log('capture_ignored',{reason:rejected,type:'hand_detected'});return}
+         if(!liveEditable()||!(boardOccupied||tracked().some(Boolean)||overrides.some(Boolean)))return;
          const wasCollecting=collecting,hadEmpty=lastCompleteEmpty||tracker.lastEmpty||phase==='resolve';
          collecting=true;tracker.confirm();Core.invalidateEmpty(tracker);lastCompleteEmpty=false;
          clearPending();clearEmpty();
@@ -353,7 +358,9 @@
          sync();
        });
        s.on('score',input=>{
-         if(s!==socket||!online||!enabled)return;lastPing=Date.now();const score=cleanScore(input);if(!score?.throwId)return;
+         if(s!==socket||!online||!enabled)return;lastPing=Date.now();const score=cleanScore(input);performance?.capture(input,score);if(!score?.throwId||tracker.seen.has(score.throwId))return;
+         const rejected=captureGuard.accept(score.time);if(rejected){log('capture_ignored',{reason:rejected,type:'score',score});return}
+         if(Core.emptyCameraCount(score)===3&&!Core.completeEmptySnapshot(score))log('three_camera_empty_shadow',{throwId:score.throwId,additionalCapture:score.additionalCapture,phase});
          if(score.calibrationError){log('score',{score,proposal:raw()});stop('calibration_error');notice=tr('Kalibreringsfeil. Manuell scoring aktiv.','Calibration error. Manual scoring active.');return sync()}
          if(tracker.seen.has(score.throwId))return;
          if(!hasData&&Core.hasScoreData(score)){hasData=true;log('board_data_received',{calibrationId:score.calibrationId});}
