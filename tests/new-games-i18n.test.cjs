@@ -77,7 +77,7 @@ test('Pentathlon result cards translate all seven numbered events and both dialo
  assert.match(localTable,/\(i\+1\)\+'\. '\+stage\.label/);
  assert.match(onlineTable,/\(i\+1\)\+'\. '\+item\.label/);
  for(const page of ['pentathlon-2p.html','room.html'])assert.match(read(page),/dartarena-i18n\.js\?v=20261130-scorecard-i18n1/);
- assert.match(read('pentathlon-2p.html'),/pentathlon-2p\.js\?v=20261209-nativelocal1/);
+ assert.match(read('pentathlon-2p.html'),/pentathlon-2p\.js\?v=20261209-nativefast1/);
  assert.match(read('room.html'),/pentathlon-room-test\.js\?v=20261208-seer-penta1/);
 });
 
@@ -149,8 +149,8 @@ test('online SEER Pentathlon uses existing engine and handles physical busts wit
  assert.match(js,/seerContext\(\)\?\.state!==expected/);
  assert.match(js,/save\('turn',turnState\(next\)\)/);
  assert.match(js,/seerLocked\|\|!mine\(\)\|\|saving/);
- assert.ok(h.includes('seer-online-games.js?v=20261209-nativetour1'));
- assert.ok(h.indexOf('seer-online-games.js?v=20261209-nativetour1')<h.indexOf('pentathlon-room-test.js?v=20261208-seer-penta1'));
+ assert.ok(h.includes('seer-online-games.js?v=20261209-nativefast1'));
+ assert.ok(h.indexOf('seer-online-games.js?v=20261209-nativefast1')<h.indexOf('pentathlon-room-test.js?v=20261208-seer-penta1'));
  assert.match(read('seer-online-games.js'),/defaultEnabled:false/);
 });
 
@@ -232,7 +232,7 @@ test('online SEER X01 routes all formats, honors Chicago double-in and rejects s
  assert.match(js,/stageKey\(row\)!==initialStage/);
  assert.match(js,/score\.submit\(expected\.revision,proposal\)/);
  assert.match(js,/X01\.removedVisit\(c\.rest,hits,tracked,missOnly,c\.opening\)/);
- for(const file of ['match.html','room.html','tournament-match-room.html'])assert.match(read(file),/seer-online-501\.js\?v=20261209-nativetour1/);
+ for(const file of ['match.html','room.html','tournament-match-room.html'])assert.match(read(file),/seer-online-501\.js\?v=20261209-nativefast1/);
 });
 
 test('Half-It SEER preserves physical darts and exact target with the shared removal rules',()=>{
