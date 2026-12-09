@@ -916,7 +916,54 @@
    window.addEventListener('pagehide',()=>{autoAttempted=true;stop('page_left')});
    element.hidden=false;sync();return {sync,stop,reset(){stop('match_reset');autoAttempted=false;sync()}};
  }
- return Object.freeze({recoverUnresolvedDuringRemoval,createCaptureGuard,createCaptureOrder,handTiming,emptyCameraCount,createPerformance,readPerformance,summarizePerformance,mountVisitPanel,timing,points,missEvidence,createTracker,select,earlyResolvedVisit,resolveVisit,cleanScore,aliaser,hasBoardDart,completeEmptySnapshot,hasEmptyEvidence,hasRemovalEvidence,createSingleDartRecovery,createRemovalDiagnostic,createHitEvidenceDiagnostic,mergeVerifiedRecovery,tryStartupRearm,createStartupWatch,createRemovalWatch,loadDependencies,createSocket,closeSocket,join,hasScoreData,confirmAdditionalEmpty,invalidateEmpty,readBoardStatus,connectionFault,renderConnectionStatus,buildCompactPanel});
+
+ // Local-only diagnostic history. Store each event once, never rewrite the full visit log.
+ function createLogArchive(storage,userId,now=Date.now){
+   if(!storage||typeof userId!=='string'||!userId)throw Error('Owner storage required');
+   const prefix='da-seer-log-v1:'+encodeURIComponent(userId)+':',ttl=7*86400000,budget=1000000;
+   const sessionPattern=/^(\d{13})-([a-z0-9-]{1,64})-([a-z0-9]{8,64})$/;
+   function entries(){
+     const keys=[];for(let i=0;i<storage.length;i++){const k=storage.key(i);if(k?.startsWith(prefix))keys.push(k)}
+     return keys.flatMap(key=>{
+       const tail=key.slice(prefix.length),at=tail.lastIndexOf(':'),id=tail.slice(0,at),seq=Number(tail.slice(at+1)),m=sessionPattern.exec(id);
+       if(!m||!Number.isSafeInteger(seq)||seq<1)return [];
+       const value=storage.getItem(key);return value===null?[]:[{key,id,seq,started:Number(m[1]),mode:m[2],value}];
+     }).sort((a,b)=>a.started-b.started||a.id.localeCompare(b.id)||a.seq-b.seq);
+   }
+   function prune(limit=budget){
+     const all=entries(),cut=now()-ttl;let size=0;const live=[];
+     for(const e of all){if(e.started<cut)storage.removeItem(e.key);else{live.push(e);size+=e.key.length+e.value.length}}
+     for(const e of live){if(size<=limit)break;storage.removeItem(e.key);size-=e.key.length+e.value.length}
+   }
+   function newSession(mode,nonce){
+     const id=String(now())+'-'+mode+'-'+nonce;
+     if(!sessionPattern.test(id))throw Error('Invalid log session');prune();return id;
+   }
+   function append(id,seq,event){
+     if(!sessionPattern.test(id)||!Number.isSafeInteger(seq)||seq<1)return false;
+     try{
+       const key=prefix+id+':'+seq,value=JSON.stringify(event);if(typeof value!=='string'||value.length>64000)return false;
+       try{storage.setItem(key,value)}catch{prune(Math.floor(budget/2));storage.setItem(key,value)}
+       if(seq===1||seq%16===0)prune();return true;
+     }catch{return false}
+   }
+   function list(){
+     prune();const sessions=new Map();
+     for(const e of entries()){let s=sessions.get(e.id);if(!s){s={id:e.id,mode:e.mode,started:e.started,count:0,last:0,partial:false};sessions.set(e.id,s)}
+       if(e.seq!==s.last+1)s.partial=true;s.last=e.seq;s.count++}
+     return [...sessions.values()].reverse();
+   }
+   function read(id){
+     prune();const all=entries().filter(e=>e.id===id);if(!all.length)return null;
+     let previous=0,partial=false;const events=[];
+     for(const e of all){if(e.seq!==previous+1)partial=true;previous=e.seq;try{events.push(JSON.parse(e.value))}catch{partial=true}}
+     return {format:'dartarena-seer-helper-'+all[0].mode+'-native-v1',vendorVersion:'0.1.3',vendorCommit:'4256da00aa0bafa38241a83f5cb6935450c7e533',...(partial?{partial:true}:{}),events};
+   }
+   function remove(id){for(const e of entries())if(e.id===id)storage.removeItem(e.key)}
+   return Object.freeze({newSession,append,list,read,remove,prune});
+ }
+
+ return Object.freeze({createLogArchive,recoverUnresolvedDuringRemoval,createCaptureGuard,createCaptureOrder,handTiming,emptyCameraCount,createPerformance,readPerformance,summarizePerformance,mountVisitPanel,timing,points,missEvidence,createTracker,select,earlyResolvedVisit,resolveVisit,cleanScore,aliaser,hasBoardDart,completeEmptySnapshot,hasEmptyEvidence,hasRemovalEvidence,createSingleDartRecovery,createRemovalDiagnostic,createHitEvidenceDiagnostic,mergeVerifiedRecovery,tryStartupRearm,createStartupWatch,createRemovalWatch,loadDependencies,createSocket,closeSocket,join,hasScoreData,confirmAdditionalEmpty,invalidateEmpty,readBoardStatus,connectionFault,renderConnectionStatus,buildCompactPanel});
 });
 
 
@@ -964,10 +1011,15 @@ function makePanel(Core,args){
  details.open=true;details.querySelector('summary strong').textContent='SEER · Helper';
  $('saDarts').hidden=true;
  const log=[];let vendor=null,stopped=false,socket=null,connecting=false,online=false,board=null,turn=null,phase='idle',collecting=false,pending=null,cal=null,seen=new Set(),lastPing=0,ticket=0,busy=false,picker=null,overrides=['','',''],fault='',boardReady=false,lastSubmitted=null,autoTimer=null,autoReview=false;
- const record=(event,extra={})=>log.push({at:new Date().toISOString(),event,...extra});
+ const archiveNotice=document.createElement('p');archiveNotice.setAttribute('role','status');archiveNotice.hidden=true;details.querySelector('.seer-compact-content').append(archiveNotice);
+ let archive=null,archiveId=null,archiveEnabled=true;
+ function archiveFailure(){archiveNotice.hidden=false;archiveNotice.textContent=tr('Automatisk logglagring er ikke tilgjengelig. Bruk Lagre logg før du forlater kampen.','Automatic log saving unavailable. Use Save log before leaving the match.')}
+ try{archive=Core.createLogArchive(root.localStorage,account.userId);archiveId=archive.newSession(mode,Array.from(root.crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,'0')).join(''))}catch{archiveFailure()}
+ const record=(event,extra={})=>{const entry={at:new Date().toISOString(),event,...extra};log.push(entry);if(archiveEnabled&&archive&&!archive.append(archiveId,log.length,entry))archiveFailure()};
  const normal=document.createElement('button');normal.type='button';normal.className='outline';normal.textContent=tr('Vanlig SEER','Standard SEER');$('saManual').before(normal);
  normal.onclick=()=>{if(stopped||socket||connecting||busy)return;if(choose(account,'legacy'))root.location.reload()};
  const start=$('saResume'),disconnect=$('saManual'),arm=$('saRearm'),finish=$('saEnd'),send=$('saSaveEdit'),download=$('saLog');
+ const history=document.createElement('a');history.className='outline';history.href='./owner-seer-log.html';history.target='_blank';history.rel='noopener';history.textContent=tr('SEER-historikk','SEER history');download.after(history);
  start.textContent=tr('Koble til Payload Helper','Connect Payload Helper');start.onclick=connect;
  disconnect.onclick=()=>stop('manual_disconnect');
  arm.textContent=tr('Start!','Start!');arm.onclick=()=>{const c=context();if(!online||busy||phase!=='waiting'||!c||c.state===lastSubmitted||collecting||!window.confirm(tr('Er skiven helt tom?','Is the board completely empty?')))return;board.clear({keepLastReset:true});boardReady=true;armTurn(c,'manual');sync()};
@@ -1052,7 +1104,7 @@ function makePanel(Core,args){
    s.connect();
  }catch(e){if(n===ticket){record('connect_error',{message:String(e)});stop('connect_error')}}}
  const tick=setInterval(()=>{if(stopped){clearInterval(tick);return}sync()},500);
- db.auth.onAuthStateChange((e,session)=>{if(e==='SIGNED_OUT'||e==='USER_UPDATED'||e==='SIGNED_IN'&&session?.user?.id!==account.userId){stop('access_revoked');stopped=true;element.hidden=true;clearInterval(tick)}});
+ db.auth.onAuthStateChange((e,session)=>{if(e==='SIGNED_OUT'||e==='USER_UPDATED'||e==='SIGNED_IN'&&session?.user?.id!==account.userId){archiveEnabled=false;stop('access_revoked');stopped=true;element.hidden=true;clearInterval(tick)}});
  root.addEventListener('pagehide',()=>{stop('page_left');stopped=true;clearInterval(tick)},{once:true});
  sync();if(account.defaultEnabled)queueMicrotask(()=>{if(!stopped&&context())void connect()});return {sync,stop,reset(){stop('match_reset')}};
 }

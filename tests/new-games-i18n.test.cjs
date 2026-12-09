@@ -149,7 +149,7 @@ test('online SEER Pentathlon uses existing engine and handles physical busts wit
  assert.match(js,/seerContext\(\)\?\.state!==expected/);
  assert.match(js,/save\('turn',turnState\(next\)\)/);
  assert.match(js,/seerLocked\|\|!mine\(\)\|\|saving/);
- assert.ok(h.indexOf('seer-online-games.js?v=20261209-native-helper1')<h.indexOf('pentathlon-room-test.js?v=20261208-seer-penta1'));
+ assert.ok(h.indexOf('seer-online-games.js?v=20261209-archive1')<h.indexOf('pentathlon-room-test.js?v=20261208-seer-penta1'));
  assert.match(read('seer-online-games.js'),/defaultEnabled:false/);
 });
 
@@ -231,7 +231,7 @@ test('online SEER X01 routes all formats, honors Chicago double-in and rejects s
  assert.match(js,/stageKey\(row\)!==initialStage/);
  assert.match(js,/score\.submit\(expected\.revision,proposal\)/);
  assert.match(js,/X01\.removedVisit\(c\.rest,hits,tracked,missOnly,c\.opening\)/);
- for(const file of ['match.html','room.html','tournament-match-room.html'])assert.match(read(file),/seer-online-501\.js\?v=20261209-native-helper1/);
+ for(const file of ['match.html','room.html','tournament-match-room.html'])assert.match(read(file),/seer-online-501\.js\?v=20261209-archive1/);
 });
 
 test('Half-It SEER preserves physical darts and exact target with the shared removal rules',()=>{
