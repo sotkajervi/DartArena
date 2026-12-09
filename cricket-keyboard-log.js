@@ -43,7 +43,7 @@
     if(seerStarted||!m?.id||!profile?.id||m.status!=='playing')return;seerStarted=true;
     try{
       if(!window.DartArenaSeerOnlineGames)await new Promise((resolve,reject)=>{
-        const s=document.createElement('script');s.src='./seer-online-games.js?v=20261209-nativeclean1';s.onload=resolve;s.onerror=reject;document.body.append(s);
+        const s=document.createElement('script');s.src='./seer-online-games.js?v=20261209-seerdialog1';s.onload=resolve;s.onerror=reject;document.body.append(s);
       });
       seerPanel=await window.DartArenaSeerOnlineGames.mountCricket({
         anchor:$('cricketDarts'),userId:profile.id,matchId:m.id,context:seerContext,commit:commitSeer,
