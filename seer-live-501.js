@@ -329,7 +329,7 @@
        const fresh=await window.DartArenaSeerAccount.load();if(ticket!==epoch)return;
        if(!fresh?.board||fresh.userId!==account?.userId)throw Error('Owner/board');
        await Core.loadDependencies();if(ticket!==epoch)return;
-       performance=Core.createPerformance(fresh.userId,location.pathname.split('/').pop()==='ai-rival-501.html'?'AI Rival X01':'Local X01');
+       performance=Core.createPerformance?.(fresh.userId,location.pathname.split('/').pop()==='ai-rival-501.html'?'AI Rival X01':'Local X01');
        tracker=Core.createTracker(SeerTrackingV2,{stablePlurality:true});boardRun++;log('connect_attempt',{setup:preflight});
        const s=Core.createSocket();socket=s;
        s.on('connect',()=>{if(s!==socket)return;online=true;hasData=false;health=null;lastPing=Date.now();guard('',true);if(preparing)tracker.closed=true;startupAllowed=!preparing&&freshMatch&&current()?.id===match?.id&&!!context();log('connected',{startupGuard:startupAllowed,setup:preparing});Core.join(s,fresh.board);sync()});
