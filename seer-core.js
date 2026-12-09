@@ -596,8 +596,18 @@
        s.on('calibration-successfully',()=>{if(socket===s){record('calibration-successfully');sync()}});
        for(const name of ['calibration-failed','board-calibration-error'])s.on(name,()=>{if(socket===s)stop(name)});
        s.on('hand_detected',()=>{
-         if(socket!==s||!active()||collecting||!(occupied||tracked().some(Boolean)||overrides.some(Boolean)))return;
-         collecting=true;visit.confirm();record('hand_detected',{phase,proposal:proposal()});sync();
+         if(socket!==s||!owner||!connected)return;
+         if(committing){commitDirty=true;return}
+         if(!active()||!(occupied||tracked().some(Boolean)||overrides.some(Boolean)))return;
+         const wasCollecting=collecting,hadEmpty=lastCompleteEmpty||visit.lastEmpty||phase==='resolve';
+         collecting=true;visit.confirm();
+         // Every hand signal invalidates earlier empty evidence, even if we
+         // were already collecting. Keep the dart tracks and manual edits.
+         Core.invalidateEmpty(visit);lastCompleteEmpty=false;
+         clearPending();removalWatch.cancel();
+         if(phase==='resolve')phase='capture';
+         if(!wasCollecting||hadEmpty)record('hand_detected',{phase,proposal:proposal(),emptyReset:hadEmpty});
+         sync();
        });
        s.on('score',input=>{
          if(socket!==s||!owner||!connected)return;lastPing=Date.now();

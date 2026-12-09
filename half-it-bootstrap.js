@@ -19,7 +19,7 @@
       await loadScript('match-room-polish.js?v=20261002-matchrooms2');
       await loadScript('half-it-round-correction.js?v=20261209-seer1');
     await loadScript('half-it-leg-break.js?v=20261125-leg-popup1');
-    await loadScript('seer-online-games.js?v=20261208-penta1');
+    await loadScript('seer-online-games.js?v=20261209-hand1');
     await loadScript('seer-half-it.js?v=20261209-seer1');
       return;
     }
@@ -37,7 +37,7 @@
     await loadScript('match-controls.js?v=20261201-mic-sidebar1');
     await loadScript('half-it-round-correction.js?v=20261209-seer1');
     await loadScript('half-it-leg-break.js?v=20261125-leg-popup1');
-    await loadScript('seer-online-games.js?v=20261208-penta1');
+    await loadScript('seer-online-games.js?v=20261209-hand1');
     await loadScript('seer-half-it.js?v=20261209-seer1');
   })().catch(e=>{const m=document.getElementById('matchMessage');if(m)m.textContent=e?.message||'Kunne ikke laste Half-It.';console.error(e)});
 })();

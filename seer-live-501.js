@@ -344,8 +344,13 @@
        s.on('calibration-successfully',()=>{if(s===socket){log('calibration-successfully');sync()}});
        for(const name of ['calibration-failed','board-calibration-error'])s.on(name,()=>{if(s===socket){log(name);stop('calibration_error');notice=tr('Kalibreringsfeil. Manuell scoring aktiv.','Calibration error. Manual scoring active.');sync()}});
        s.on('hand_detected',()=>{
-         if(s!==socket||!liveEditable()||collecting||!(boardOccupied||tracked().some(Boolean)||overrides.some(Boolean)))return;
-         collecting=true;tracker.confirm();log('hand_detected',{phase,proposal:raw()});sync();
+         if(s!==socket||!liveEditable()||!(boardOccupied||tracked().some(Boolean)||overrides.some(Boolean)))return;
+         const wasCollecting=collecting,hadEmpty=lastCompleteEmpty||tracker.lastEmpty||phase==='resolve';
+         collecting=true;tracker.confirm();Core.invalidateEmpty(tracker);lastCompleteEmpty=false;
+         clearPending();clearEmpty();
+         if(phase==='resolve'&&removedBy==='empty_board'){phase='capture';removedBy=null;reviewApproved=false}
+         if(!wasCollecting||hadEmpty)log('hand_detected',{phase,proposal:raw(),emptyReset:hadEmpty});
+         sync();
        });
        s.on('score',input=>{
          if(s!==socket||!online||!enabled)return;lastPing=Date.now();const score=cleanScore(input);if(!score?.throwId)return;
