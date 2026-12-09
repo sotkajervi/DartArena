@@ -980,6 +980,8 @@
    if(chicago)return 'online-chicago-'+chicago[1];
    if(prefix==='dartarena-seer-online-61')return 'online-61';
    if(prefix==='dartarena-seer-online-jdc')return 'online-jdc';
+   const local=Object.freeze({'dartarena-seer-local-special':'local-special','dartarena-seer-pentathlon':'local-pentathlon','dartarena-seer-solo-61':'solo-61','dartarena-seer-solo-half-standard':'solo-half-standard','dartarena-seer-solo-half-dartcounter':'solo-half-dartcounter','dartarena-seer-solo-jdc':'solo-jdc'});
+   if(Object.hasOwn(local,prefix))return local[prefix];
    return null;
  }
 
@@ -1013,7 +1015,7 @@ const modeFor=args=>core.nativeHelperMode(args?.logPrefix,tournamentPage());
 const label=d=>!d?.detected?'':d.score===50&&(d.baseScore===25||d.baseScore===50)?'D25':d.score===25&&d.baseScore===25?'S25':d.score===0||d.score===-1?'MISS':Number.isInteger(d.baseScore)&&d.baseScore>=1&&d.baseScore<=20&&[1,2,3].includes(d.multiplier)&&d.baseScore*d.multiplier===d.score?['','S','D','T'][d.multiplier]+d.baseScore:'';
 function makePanel(Core,args){
  const {element,account,context,layout,commit,resolveResult,renderPreview,showTotal=()=>true,db}=args;
- const mode=modeFor(args);
+ const mode=modeFor(args),localMode=/^(local|solo)-/.test(mode);
  const en=root.DartArenaI18n?.getLanguage?.()==='en',tr=(no,yes)=>en?yes:no;
  const $=Core.buildCompactPanel(element,tr);
  element.setAttribute('data-no-i18n','');
@@ -1022,7 +1024,7 @@ function makePanel(Core,args){
  $('saDarts').hidden=true;
  const log=[];let vendor=null,stopped=false,socket=null,connecting=false,online=false,board=null,turn=null,phase='idle',collecting=false,pending=null,cal=null,seen=new Set(),lastPing=0,ticket=0,busy=false,picker=null,overrides=['','',''],fault='',boardReady=false,lastSubmitted=null,autoTimer=null,autoReview=false;
  const archiveNotice=document.createElement('p');archiveNotice.setAttribute('role','status');archiveNotice.hidden=true;details.querySelector('.seer-compact-content').append(archiveNotice);
- let archive=null,archiveId=null,archiveEnabled=true;
+ let archive=null,archiveId=null,archiveEnabled=true,autoAttempted=false;
  function archiveFailure(){archiveNotice.hidden=false;archiveNotice.textContent=tr('Automatisk logglagring er ikke tilgjengelig. Bruk Lagre logg før du forlater kampen.','Automatic log saving unavailable. Use Save log before leaving the match.')}
  try{archive=Core.createLogArchive(root.localStorage,account.userId);archiveId=archive.newSession(mode,Array.from(root.crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,'0')).join(''))}catch{archiveFailure()}
  const record=(event,extra={})=>{const entry={at:new Date().toISOString(),event,...extra};log.push(entry);if(archiveEnabled&&archive&&!archive.append(archiveId,log.length,entry))archiveFailure()};
@@ -1051,7 +1053,7 @@ function makePanel(Core,args){
  function clearTurn({preserveReset=false}={}){cancelAuto();closePicker();overrides=['','',''];turn=null;pending=null;autoReview=false;phase=online?'waiting':'idle';if(!preserveReset){boardReady=false;collecting=false;if(board)board.clear({keepLastReset:true})}selects.forEach(s=>s.value='')}
  function resolved(c){if(!c)return null;const all=shown().map(h=>h||null),r=resolveResult(c,all,all.map(Boolean),false);return r&&!r.assumed?.length&&r.hits.every((h,i)=>all[i]===h)&&!all.slice(r.hits.length).some(h=>h&&h!=='MISS')?r:null}
  function scheduleAuto(){if(!online||busy||picker||phase!=='review'||!valid()||!autoReview||!boardReady||collecting||!resolved(context())){cancelAuto();return}if(autoTimer!==null)return;const expected=turn,n=ticket;autoTimer=setTimeout(()=>{autoTimer=null;if(ticket===n&&turn===expected&&valid()&&autoReview&&boardReady&&!collecting&&!picker)void submit('auto_reset')},500)}
- function stop(reason='stopped'){fault=Core.connectionFault(reason,tr)||(['manual_disconnect','match_reset','page_left'].includes(reason)?'':tr('SEER stoppet: ','SEER stopped: ')+reason);ticket++;const old=socket;socket=null;connecting=false;online=false;clearTurn();if(old)Core.closeSocket(old);layout(false);renderPreview?.(null);record(reason);sync()}
+ function stop(reason='stopped'){autoAttempted=true;fault=Core.connectionFault(reason,tr)||(['manual_disconnect','match_reset','page_left'].includes(reason)?'':tr('SEER stoppet: ','SEER stopped: ')+reason);ticket++;const old=socket;socket=null;connecting=false;online=false;clearTurn();if(old)Core.closeSocket(old);layout(false);renderPreview?.(null);record(reason);sync()}
  function review(t,manual=false){if(!valid())return;closePicker();pending=t.darts.map(label);phase='review';autoReview=!manual;selects.forEach((s,i)=>s.value=pending[i]||'');record('visit_review',{proposal:pending,manual});sync()}
  async function submit(reason){
   if(!online||busy||picker||phase!=='review'||!valid()||reason==='auto_reset'&&(!autoReview||!boardReady||collecting))return;
@@ -1060,6 +1062,9 @@ function makePanel(Core,args){
   cancelAuto();busy=true;lastSubmitted=id;const proposal=pending?.slice();sync();let ok=false;try{ok=await commit(id,r.hits)===true}catch(e){record('commit_error',{message:String(e)})}finally{busy=false;record('visit_confirmed',{accepted:ok,proposal,hits:r.hits,rest:c.rest,stage:c.stage,reason});if(token===ticket){if(ok)clearTurn({preserveReset:reason==='auto_reset'||autoReview});else stop('commit_rejected')}sync()}
  }
  function sync(){if(stopped)return;
+  if(localMode&&!autoAttempted&&!busy&&!socket&&!connecting&&account.defaultEnabled&&context()){
+    autoAttempted=true;const n=ticket;queueMicrotask(()=>{if(!stopped&&ticket===n&&!socket&&!connecting&&context())void connect()});
+  }
   if(online&&!busy&&turn&&!valid()){record('turn_changed');const wasCollecting=collecting;clearTurn();collecting=wasCollecting}
   if(online&&Date.now()-lastPing>35000){stop('heartbeat_timeout');return}
   const c=context();if(online&&!busy&&phase==='waiting'&&boardReady&&!collecting&&c&&c.state!==lastSubmitted)armTurn(c,'verified_reset');const active=online&&valid()&&['capture','review'].includes(phase);layout(online||connecting,!!socket);
@@ -1074,7 +1079,7 @@ function makePanel(Core,args){
   status.textContent=busy?tr('Registrerer…','Saving…'):connecting?tr('Kobler til…','Connecting…'):!online?fault||tr('Manuell scoring aktiv.','Manual scoring active.'):!c?tr('Venter på din tur','Waiting for your turn'):phase==='waiting'?tr('Venter på tom skive','Waiting for empty board'):phase==='review'?(autoReview&&boardReady&&!collecting&&resolved(c)?tr('Registrerer runden automatisk …','Submitting visit automatically …'):tr('Kontroller uavklarte piler','Check unresolved darts')):collecting?tr('Piluttak – venter på reset','Collecting – waiting for reset'):tr('Klar for kast','Ready for throws');
   scheduleAuto();
  }
- async function connect(){if(stopped||socket||connecting||busy)return;const n=++ticket;fault='';connecting=true;sync();try{
+ async function connect(){if(stopped||socket||connecting||busy)return;autoAttempted=true;const n=++ticket;fault='';connecting=true;sync();try{
    const a=await root.DartArenaSeerAccount.load();if(n!==ticket||stopped)return;if(!a?.board||a.userId!==account.userId)throw Error('Owner access required');
    await Core.loadDependencies();if(n!==ticket||stopped)return;
    vendor=await loadVendor();if(n!==ticket||stopped)return;
@@ -1116,7 +1121,7 @@ function makePanel(Core,args){
  const tick=setInterval(()=>{if(stopped){clearInterval(tick);return}sync()},500);
  db.auth.onAuthStateChange((e,session)=>{if(e==='SIGNED_OUT'||e==='USER_UPDATED'||e==='SIGNED_IN'&&session?.user?.id!==account.userId){archiveEnabled=false;stop('access_revoked');stopped=true;element.hidden=true;clearInterval(tick)}});
  root.addEventListener('pagehide',()=>{stop('page_left');stopped=true;clearInterval(tick)},{once:true});
- sync();if(account.defaultEnabled)queueMicrotask(()=>{if(!stopped&&context())void connect()});return {sync,stop,reset(){stop('match_reset')}};
+ sync();if(!localMode&&account.defaultEnabled)queueMicrotask(()=>{if(!stopped&&context())void connect()});return {sync,stop,reset(){stop('match_reset');if(localMode){autoAttempted=false;sync()}}};
 }
 // Only existing Owner-gated hosts opt in. Do not run two scoring clients.
 // Switching engines requires a disconnected panel and reload; no stale callbacks survive.
