@@ -444,3 +444,25 @@ test('performance errors or missing timestamps never affect scoring',()=>{
  a.doesNotThrow(()=>{perf.capture('broken',{throwId:'a',observations:[]});perf.event('visit_confirmed',{confirmation:{hits:['S20']}});perf.close()});
  a.equal(S.proposal(501,['T20','T20','S20']).score,140);
 });
+
+
+test('manual timing contract rejects stale and older captures without requiring metadata from legacy frames',()=>{
+ const ids=Core.aliaser(),guard=Core.createCaptureGuard();
+ const score=(stamp,delay)=>Core.cleanScore([{id:String(stamp)},{time:{unit:'ns',rpi_capture_finished_time:stamp,rpi_to_api_duration:delay,private:'excluded'}},{Cam:0,dx:1,dy:2,score:20,color:'red'}],ids.alias);
+ const current=score(100e9,100e6);a.equal(current.time.rpi_capture_finished_time,100e9);a.equal(current.time.private,undefined);a.equal(current.observations[0].color,'red');
+ a.equal(guard.accept(current.time),null);a.equal(guard.accept(score(90e9,100e6).time),'out_of_order');
+ a.equal(guard.accept(score(200e9,5e9+1).time),'stale_upload');a.equal(guard.accept(score(110e9,5e9).time),null);
+ a.equal(guard.accept(Core.handTiming(JSON.stringify({time:{unit:'ns',rpi_capture_finished_time:109e9}}))),'out_of_order');
+ a.equal(guard.accept(null),null);a.equal(Core.handTiming('invalid'),null);a.equal(guard.accept(score(120e9,0).time),null);
+});
+test('three-camera empty evidence is diagnostic only; conflicting detections do not count as empty',()=>{
+ const empty=[0,1,2,3].map(Cam=>({Cam,dx:0,dy:0,score:0}));
+ const frame={observations:[...empty,{Cam:2,dx:30,dy:50,score:20}]};
+ a.equal(Core.emptyCameraCount(frame),3);a.equal(Core.completeEmptySnapshot(frame),false);
+ a.equal(Core.emptyCameraCount({...frame,calibrationError:true}),0);a.equal(Core.emptyCameraCount({observations:empty}),4);
+});
+test('lobby health consumes documented ping fields without guessing units or exposing SSID',()=>{
+ const Lobby=require('../seer-lobby-status');const p=Lobby.pingInfo(JSON.stringify({rpi_code_version:'1.4.2',signal_level:'-60 dBm',signal_level_description:'Good',download_speed:'40 Mbps',upload_speed:'10 Mbps',last_calibration_time:1756631401,current_ssid:'private'}));
+ a.equal(p.signal,'-60 dBm · Good');a.equal(p.download,'40 Mbps');a.equal(p.upload,'10 Mbps');a.equal(p.lastCalibrationAt,1756631401000);a.equal(p.firmware,'1.4.2');a.equal(p.current_ssid,undefined);
+ a.equal(Lobby.pingInfo({wifi:{signal_dbm:-65,throughput_mbps:12}}).throughput,12);
+});

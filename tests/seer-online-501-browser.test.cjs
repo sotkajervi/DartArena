@@ -222,7 +222,21 @@ test('Online 501: explicit Owner choice, checked score revision, pending lock, o
    a.equal(await p.locator('#saTile0').isVisible(),true);
    a.deepEqual(errors,[]);await p.close();
   }
-  // Real log regression: ping-only connection, manual Start, interrupted calibration,
+  // Automatic recalibration on a confirmed empty board must preserve the visit.
+  {
+    const {page:p,errors}=await open({owner:true,room:false,opted:true});await start(p);
+    const sockets=await p.evaluate(()=>window.socketCount);
+    await p.evaluate(()=>{
+      window.throwDarts([[20,1],[20,1],[20,1]]);
+      const obs=[0,1,2,3].map(Cam=>({Cam,dx:0,dy:0,score:0}));
+      for(let i=0;i<2;i++)window.mockScore('score',[{id:'new-cal-empty-'+i},{calibration_id:'after-removal'},...obs]);
+    });
+    await p.waitForFunction(()=>window.calls.length===1);
+    a.equal(await p.evaluate(()=>window.calls[0].p_score),60);
+    a.equal(await p.evaluate(()=>window.socketCount),sockets);
+    a.deepEqual(errors,[]);await p.close();
+  }
+  // Real log regression: ping-only connection, manual Start, protected recalibration,
   // manual fallback, reconnect, and a subsequent healthy first throw.
   {
    const {page:p,errors}=await open({owner:true,room:false,opted:true});await start(p);
@@ -235,11 +249,16 @@ test('Online 501: explicit Owner choice, checked score revision, pending lock, o
    await p.evaluate(()=>window.throwDarts([[20,1]]));
    a.equal(await state(),'ready');a.equal(await p.locator('#saTileHit0').textContent(),'S20');
    await p.evaluate(()=>window.mockScore('score',[{id:'calibration-change'},{calibration_id:'new-calibration',has_calibration_error:false},...[0,1,2,3].map(Cam=>({Cam,darts:1,dx:100+Cam*10,dy:100,score:20,base_score:20,multiplier:1}))]));
-   a.equal(await state(),'error');
-   a.match(await p.locator('#saStatus').textContent(),/Kalibrering endret/);
-   a.equal(await p.locator('#matchScoreInput').isDisabled(),false);
-   a.equal(await p.evaluate(()=>window.calls.length),0);
-   await p.locator('#saResume').click();await p.locator('#saRearm').waitFor();await p.locator('#saRearm').click();await ready(p);
+   a.equal(await state(),'waiting_board');
+    a.match(await p.locator('#saStatus').textContent(),/SEER rekalibrert/);
+    a.equal(await p.locator('#saTileHit0').textContent(),'S20');
+    await p.evaluate(()=>window.mockScore('score',[{id:'new-epoch-dart'},{calibration_id:'new-calibration'},...[0,1,2,3].map(Cam=>({Cam,dx:210+Cam*10,dy:210,score:6,base_score:6,multiplier:1}))]));
+    a.equal(await p.locator('#saTileHit1').textContent(),'–');
+    a.equal(await p.locator('#saEnd').isDisabled(),true);
+    a.equal(await p.evaluate(()=>window.calls.length),0);
+    await p.locator('#saManual').click();
+    a.equal(await p.locator('#matchScoreInput').isDisabled(),false);
+    await p.locator('#saResume').click();await p.locator('#saRearm').waitFor();await p.locator('#saRearm').click();await ready(p);
    a.equal(await state(),'waiting_data');
    await p.evaluate(()=>window.mockScore('ping'));
    a.equal(await state(),'waiting_data');

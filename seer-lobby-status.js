@@ -28,8 +28,13 @@
    const signal=dbm!==null&&dbm>=-150&&dbm<0?dbm+' dBm':
      number(wifi.signal_percent)!==null&&wifi.signal_percent>=0&&wifi.signal_percent<=100?wifi.signal_percent+' %':
      short(wifi.signal_strength)??number(wifi.signal_strength)??short(wifi.wifi_signal)??number(wifi.wifi_signal)??short(wifi.signal)??number(wifi.signal)??null;
-   return {firmware:short(p.rpi_code_version)??short(p.firmware_version),signal,
-     throughput:number(wifi.throughput_mbps)??number(wifi.bitrate_mbps)??null};
+   const value=v=>short(v)??number(v);
+   const level=value(p.signal_level)??value(wifi.signal_level)??signal;
+   const description=short(p.signal_level_description)??short(wifi.signal_level_description);
+   return {firmware:short(p.rpi_code_version)??short(p.firmware_version),signal:level!=null&&description&&String(level)!==description?String(level)+' · '+description:level??description??null,
+     download:value(p.download_speed)??value(wifi.download_speed),upload:value(p.upload_speed)??value(wifi.upload_speed),
+     throughput:number(wifi.throughput_mbps)??number(wifi.bitrate_mbps)??null,
+     lastCalibrationAt:time(p.last_calibration_time)&&p.last_calibration_time<1e11?p.last_calibration_time*1000:null};
  }
  function view({connected,connecting,health,fault,lastPingAt,sleeping=false,now=Date.now()}){
    if(sleeping)return 'sleeping';
@@ -95,9 +100,9 @@
      show('seerLobbyResponse',health?.slow?health.status==='very_slow_event'?tr('Svært treg','Very slow'):tr('Treg','Slow'):health?.ready&&state==='ready'?tr('Normal','Normal'):'–');
      show('seerLobbyBoard',health?.connected===true?tr('På nett','Online'):health?.connected===false?tr('Frakoblet','Offline'):'–');
      show('seerLobbyCalibration',health?.fault==='calibration_error'||fault==='calibration_error'?tr('Feil','Error'):health?.lastCalibrationAt?tr('Sist godkjent','Last successful'):'–');
-     show('seerLobbyCalTime',date(health?.lastCalibrationAt));show('seerLobbyPing',date(lastPingAt));show('seerLobbyThrow',date(health?.lastThrowAt));
+     show('seerLobbyCalTime',date(health?.lastCalibrationAt??ping?.lastCalibrationAt));show('seerLobbyPing',date(lastPingAt));show('seerLobbyThrow',date(health?.lastThrowAt));
      show('seerLobbyFirmware',ping?.firmware??health?.firmware);show('seerLobbySignal',ping?.signal);
-     show('seerLobbySpeed',ping?.throughput==null?null:ping.throughput+' Mbit/s');
+     show('seerLobbySpeed',ping?.download!=null||ping?.upload!=null?[ping.download!=null?'↓ '+ping.download:null,ping.upload!=null?'↑ '+ping.upload:null].filter(Boolean).join(' · '):ping?.throughput==null?null:ping.throughput+' Mbit/s');
      show('seerLobbyActivity',health?.gameActive==null?null:health.gameActive?tr('Nylig kastaktivitet','Recent throw activity'):tr('Inaktiv','Idle'));
      show('seerLobbyApps',health?.appCount);
      show('seerLobbyProblems',health?.problems?.length?health.problems.join(' · '):health?.problems?.length===0?tr('Ingen rapportert','None reported'):'–');
@@ -122,7 +127,7 @@
        const current=()=>socket===s&&ticket===epoch&&allowed()&&!idle.sleeping();
        s.on('connect',()=>{if(!current())return;connecting=false;connected=true;health=null;ping=null;lastPingAt=null;pingSeen=false;fault='';Core.join(s,account.board);render()});
        s.on('board_status',input=>{if(!current())return;const h=boardInfo(Core,input);if(!h)return;health=h;fault=h.fault;if(h.lastPingAt)lastPingAt=Math.max(lastPingAt||0,h.lastPingAt);render()});
-       s.on('ping',input=>{if(!current())return;const p=pingInfo(input);if(p){ping={firmware:p.firmware??ping?.firmware,signal:p.signal,throughput:p.throughput};}if(pingSeen)lastPingAt=Date.now();pingSeen=true;render()});
+       s.on('ping',input=>{if(!current())return;const p=pingInfo(input);if(p){ping={...p,firmware:p.firmware??ping?.firmware,lastCalibrationAt:p.lastCalibrationAt??ping?.lastCalibrationAt};}if(pingSeen)lastPingAt=Date.now();pingSeen=true;render()});
        for(const event of ['calibration-failed','board-calibration-error'])s.on(event,()=>{if(current()){fault='calibration_error';render()}});
        s.on('calibration-successfully',()=>{if(current()&&fault==='calibration_error'){fault='';render()}});
        s.on('join_refused',()=>{if(current()){stop();fault='join_refused';render()}});

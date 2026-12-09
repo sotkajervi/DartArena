@@ -63,12 +63,51 @@
    const filled=normalized.map(h=>h??'MISS'),p=plan(filled);
    return p?{p,hits:filled.slice(0,p.darts),assumed:filled.slice(0,p.darts).map((h,i)=>h==='MISS'&&hits[i]===null?i+1:null).filter(Boolean)}:null;
  }
+ // Keep only documented numeric timing data. Never copy raw capture IDs or image URLs.
+ function readCaptureTiming(time){
+   if(time?.unit!=='ns')return null;
+   const result={};
+   for(const key of ['rpi_capture_finished_time','rpi_to_api_duration','api_duration','total_duration']){
+     const v=time[key];if(Number.isFinite(v)&&v>=0)result[key]=v;
+   }
+   return Object.keys(result).length?{unit:'ns',...result}:null;
+ }
+ // Reject stale or older frames rather than reordering an already committed turn.
+ // Legacy payloads without timing remain supported; no buffering or added latency.
+ function createCaptureGuard(){
+   let latest=0;
+   return {accept(time){
+     if(time?.unit!=='ns')return null;
+     if(Number.isFinite(time.rpi_to_api_duration)&&time.rpi_to_api_duration>5e9)return 'stale_upload';
+     const stamp=time.rpi_capture_finished_time;
+     if(Number.isFinite(stamp)&&stamp>0){
+       if(stamp<latest)return 'out_of_order';
+       latest=Math.max(latest,stamp);
+     }
+     return null;
+   }};
+ }
+ function handTiming(input){
+   if(typeof input==='string'){try{input=JSON.parse(input)}catch{return null}}
+   return readCaptureTiming(input?.time);
+ }
+ // Diagnostic shadow only; the four-camera scoring guard remains unchanged.
+ function emptyCameraCount(score){
+   if(score?.calibrationError||!Array.isArray(score?.observations))return 0;
+   const cams=new Map();
+   for(const o of score.observations){
+     if(!Number.isInteger(o.Cam)||o.Cam<0||o.Cam>3)continue;
+     cams.set(o.Cam,(cams.get(o.Cam)??true)&&o.dx===0&&o.dy===0&&o.score===0);
+   }
+   return [...cams.values()].filter(Boolean).length;
+ }
    function cleanScore(input,alias){
      if(typeof input==='string'){try{input=JSON.parse(input)}catch{return null}}
      if(!Array.isArray(input))return null;
      const [id,meta,...obs]=input;
      return {throwId:typeof id?.id==='string'&&id.id.trim()?alias(id.id):null,calibrationId:typeof meta?.calibration_id==='string'?alias(meta.calibration_id):null,calibrationError:meta?.has_calibration_error===true,additionalCapture:meta?.is_additional_capture===1||meta?.is_additional_capture===true,
-       observations:obs.map(o=>Object.fromEntries(['Cam','darts','dx','dy','bbx','bby','c','score','multiplier','base_score'].filter(k=>Number.isFinite(o?.[k])).map(k=>[k,o[k]])))};
+       time:readCaptureTiming(meta?.time),
+       observations:obs.map(o=>({...Object.fromEntries(['Cam','darts','dx','dy','bbx','bby','c','score','multiplier','base_score'].filter(k=>Number.isFinite(o?.[k])).map(k=>[k,o[k]])),...(['red','green','black','white'].includes(o?.color)?{color:o.color}:{})}))};
    }
 
 
@@ -147,7 +186,7 @@
      function event(name,extra={}){
        if(closed)return;
        try{
-         if(!['visit_confirmed','correction','visit_corrected','hand_detected','calibration-successfully','calibration-failed','board-calibration-error','calibration_error','calibration_changed','disconnected','heartbeat_timeout','connect_error','join_refused'].includes(name))return;
+         if(!['visit_confirmed','correction','visit_corrected','hand_detected','calibration-successfully','calibration-failed','board-calibration-error','calibration_error','calibration_changed','calibration_id_changed','disconnected','heartbeat_timeout','connect_error','join_refused'].includes(name))return;
          const b=bucket(),c=b.counts;
          if(name==='visit_confirmed'){
            const v=extra.confirmation,h=v?.hits;if(!Array.isArray(h))return;
@@ -159,8 +198,8 @@
            if(points(h)!==null)b.corrections[h]=(b.corrections[h]||0)+1;
          }else if(name==='visit_corrected')c.postEdits++;
          else if(name==='hand_detected')c.handEvents++;
-         else if(name==='calibration-successfully')c.calibrationEvents++;
-         else if(['calibration-failed','board-calibration-error','calibration_error','calibration_changed'].includes(name))c.calibrationErrors++;
+         else if(['calibration-successfully','calibration_changed','calibration_id_changed'].includes(name))c.calibrationEvents++;
+         else if(['calibration-failed','board-calibration-error','calibration_error'].includes(name))c.calibrationErrors++;
          else c.disconnects++;
        }catch{}
      }
@@ -530,7 +569,7 @@
  }
  function mountVisitPanel({element,db,account,context,commit,layout,resolveResult,logFormat,logPrefix,showTotal=()=>true,renderPreview,postCommitGuardMs=0}){
    const Core=window.DartArenaSeerCore;
-   let performance=null;
+   let performance=null,captureGuard=Core.createCaptureGuard(),calibrationBoundary=false,calibrationReview=false;
    const en=window.DartArenaI18n?.getLanguage?.()==='en',tr=(no,yes)=>en?yes:no;
    const $=Core.buildCompactPanel(element,tr);
    element.setAttribute('data-no-i18n','');
@@ -566,12 +605,12 @@
      closePicker();sync();
    });
    function guard(reason='',verified=false){
-     holdUntil=0;collecting=false;
+     holdUntil=0;collecting=false;calibrationBoundary=false;calibrationReview=false;
      closePicker();clearPending();removalWatch.cancel();recovery.reset();diagnostic.reset();hitDiagnostic.reset();recoveryHint='';verifiedRecovery=null;phase='guard';bound=null;overrides=[null,null,null];occupied=false;startupAllowed=false;sawMiss=false;sawOther=false;notice=reason;
      if(visit){visit.remove();visit.emptyStreak=0;visit.lastEmpty=false;visit.startupEmptyAt=null;if(verified){visit.awaitEmpty=false;visit.rearmAfter=0;visit.manualAfter=0}}
      lastCompleteEmpty=false;
    }
-   const removalEvidence=()=>Core.hasRemovalEvidence(visit,lastCompleteEmpty,proposal(),tracked(),overrides);
+   const removalEvidence=()=>Core.hasRemovalEvidence(visit,lastCompleteEmpty,calibrationBoundary?[]:proposal(),tracked(),calibrationBoundary?[]:overrides);
    function finishRemoval(){
      if(!active()||phase!=='capture'||!removalEvidence())return;
      phase='resolve';visit.confirm();record('visit_end_detected',{proposal:proposal(),tracked:tracked(),reason:'empty_board'});sync();
@@ -629,7 +668,7 @@
      layout?.(connected||connecting,!!socket);
      // Optional display-only hook; never changes tracking, removal or scoring.
      renderPreview?.(capture?{context:c,hits:h.slice(),tracked:tracked()}:null);
-     Core.renderConnectionStatus($('saConnection'),tr,{connected,connecting,hasData,ready:capture,fault,health});
+     Core.renderConnectionStatus($('saConnection'),tr,{connected,connecting,hasData,ready:capture&&!calibrationReview,fault,health});
      const label=(v,i)=>v==='MISS'?tr('BOM','MISS'):v==='D25'?'BULL':v==='S25'?'25':v||(tracked()[i]?'?':'–');
      $('saLiveDarts').hidden=!capture;
      $('saCompactHits').textContent=h.map(label).join(' · ');
@@ -653,13 +692,13 @@
      $('saResume').hidden=!!socket||connecting||committing||!account?.board;
      $('saManual').hidden=!socket&&!connecting;
      $('saEnd').hidden=!capture;
-     $('saEnd').disabled=confirmationPending||!capture||!!picker||phase==='resolve'&&!result;
+     $('saEnd').disabled=confirmationPending||!capture||!!picker||phase==='resolve'&&!result||(calibrationReview&&(phase!=='resolve'||!removalEvidence()));
      $('saEnd').textContent=phase==='resolve'?tr('Bekreft runden','Confirm visit'):tr('Avslutt runden','End visit');
      $('saZero').hidden=!(capture&&!occupied&&!h.some(Boolean));$('saZero').disabled=confirmationPending;
      $('saLog').disabled=!records.length;
      removalWatch.sync();
-     if(!confirmationPending&&phase==='resolve'&&result&&!picker&&capture&&removalEvidence()){
-       if(pending===null)pending=setTimeout(()=>{pending=null;const live=context();if(live?.state===c.state&&phase==='resolve'&&lastCompleteEmpty&&removalEvidence()&&!picker&&!confirmationPending)apply(live,resultFor(live),'empty_board')},Core.timing.commitQuietMs);
+     if(!calibrationReview&&!confirmationPending&&phase==='resolve'&&result&&!picker&&capture&&removalEvidence()){
+       if(pending===null)pending=setTimeout(()=>{pending=null;const live=context();if(!calibrationReview&&live?.state===c.state&&phase==='resolve'&&lastCompleteEmpty&&removalEvidence()&&!picker&&!confirmationPending)apply(live,resultFor(live),'empty_board')},Core.timing.commitQuietMs);
      }else clearPending();
    }
    function stop(reason='manual_disconnect'){
@@ -680,7 +719,7 @@
        if(!fresh?.board||fresh.userId!==account.userId)throw Error('Owner');
        await Core.loadDependencies();if(ticket!==authEpoch||!owner)return;
        performance=Core.createPerformance(fresh.userId,logPrefix||'shared');
-       visit=Core.createTracker(SeerTrackingV2,{stablePlurality:true});guard();board='board-'+(++boardIndex);record('connect_attempt');
+       captureGuard=Core.createCaptureGuard();visit=Core.createTracker(SeerTrackingV2,{stablePlurality:true});guard();board='board-'+(++boardIndex);record('connect_attempt');
        const s=Core.createSocket();socket=s;connecting=false;
        s.on('connect',()=>{if(socket!==s||!owner)return;connected=true;hasData=false;health=null;lastPing=Date.now();guard();firstStartPending=true;startupAllowed=!!context();record('connected');Core.join(s,fresh.board);sync()});
        s.on('disconnect',()=>{if(socket===s)stop('disconnected')});
@@ -696,8 +735,9 @@
        s.on('join_refused',()=>{if(socket===s)stop('join_refused')});
        s.on('calibration-successfully',()=>{if(socket===s){record('calibration-successfully');sync()}});
        for(const name of ['calibration-failed','board-calibration-error'])s.on(name,()=>{if(socket===s)stop(name)});
-       s.on('hand_detected',()=>{
+       s.on('hand_detected',input=>{
          if(socket!==s||!owner||!connected)return;
+         const rejected=captureGuard.accept(Core.handTiming(input));if(rejected){record('capture_ignored',{reason:rejected,type:'hand_detected'});return}
          if(committing){commitDirty=true;return}
          if(!active()||!(occupied||tracked().some(Boolean)||overrides.some(Boolean)))return;
          const wasCollecting=collecting,hadEmpty=lastCompleteEmpty||visit.lastEmpty||phase==='resolve';
@@ -713,21 +753,32 @@
        s.on('score',input=>{
          if(socket!==s||!owner||!connected)return;lastPing=Date.now();
          const score=Core.cleanScore(input,aliases.alias);performance?.capture(input,score);if(!score?.throwId||visit.seen.has(score.throwId))return;
+         const rejected=captureGuard.accept(score.time);if(rejected){record('capture_ignored',{reason:rejected,type:'score',score});return}
+         if(Core.emptyCameraCount(score)===3&&!Core.completeEmptySnapshot(score))record('three_camera_empty_shadow',{throwId:score.throwId,additionalCapture:score.additionalCapture,phase});
          sync();if(socket!==s)return;
          if(score.calibrationError){record('score',{score,proposal:proposal(),phase});stop('calibration_error');return}
          if(!hasData&&Core.hasScoreData(score)){hasData=true;record('board_data_received',{calibrationId:score.calibrationId});}
-         const changed=visit.calibrationId!=null&&score.calibrationId!=null&&visit.calibrationId!==score.calibrationId;
-         if(changed)record('calibration_id_changed',{previous:visit.calibrationId,next:score.calibrationId,phase,occupied});
-         if(changed&&['capture','resolve'].includes(phase)&&(occupied||tracked().some(Boolean)||overrides.some(Boolean))){
-           record('calibration_review_required',{score,proposal:proposal()});stop('calibration_changed');return;
-         }
-         if(score.calibrationId!=null)visit.calibrationId=score.calibrationId;
          const empty=Core.completeEmptySnapshot(score);
          if(committing){
            // Frames received while a write is in flight must not create
            // another visit or replay after the acknowledgement.
            visit.seen.add(score.throwId);if(!empty)commitDirty=true;
            record('score',{score,proposal:proposal(),phase:'commit_pending'});return;
+         }
+         const changed=visit.calibrationId!=null&&score.calibrationId!=null&&visit.calibrationId!==score.calibrationId;
+         const activeVisit=['capture','resolve'].includes(phase)&&(occupied||tracked().some(Boolean)||overrides.some(Boolean));
+         if(changed){
+           record('calibration_id_changed',{previous:visit.calibrationId,next:score.calibrationId,phase,occupied});
+           recovery.reset();diagnostic.reset();hitDiagnostic.reset();verifiedRecovery=null;recoveryHint='';
+           if(activeVisit){
+             calibrationBoundary=true;collecting=true;visit.confirm();Core.invalidateEmpty(visit);lastCompleteEmpty=false;
+             clearPending();removalWatch.cancel();phase='capture';
+           }
+         }
+         if(score.calibrationId!=null)visit.calibrationId=score.calibrationId;
+         if(calibrationBoundary&&activeVisit&&!empty){
+           if(!calibrationReview){record('calibration_review_required',{score,proposal:proposal()});$('saDetails').open=true;}
+           calibrationReview=true;notice=tr('SEER rekalibrert. Kontroller treffene og bekreft runden etter at pilene er tatt ut.','SEER recalibrated. Check the hits and confirm the visit after removing the darts.');
          }
          // Hand occlusion and removal can resemble a new dart. Freeze tracks
          // until genuine empty evidence arrives; do not feed partial frames to
@@ -794,10 +845,10 @@
      void confirmAction(tr('Er skiven helt tom?','Is the board completely empty?'),tr('Bekreft tom skive','Confirm empty board'),valid,action);
    };
    $('saEnd').onclick=()=>{
-     if(!active()||picker||confirmationPending)return;
+     if(!active()||picker||confirmationPending||(calibrationReview&&(phase!=='resolve'||!removalEvidence())))return;
      const expected=bound,tracker=visit,epoch=authEpoch,signature=JSON.stringify([hits(),tracked()]);
      void confirmAction(tr('Er alle piler tatt ut? Manglende, ikke observerte piler regnes som bom.','Are all darts removed? Missing, unobserved darts count as misses.'),tr('Avslutte runden?','End visit?'),
-       ()=>active()&&!picker&&bound===expected&&visit===tracker&&authEpoch===epoch&&signature===JSON.stringify([hits(),tracked()]),
+       ()=>active()&&!picker&&bound===expected&&visit===tracker&&authEpoch===epoch&&(!calibrationReview||(phase==='resolve'&&removalEvidence()))&&signature===JSON.stringify([hits(),tracked()]),
        ()=>apply(context(),resultFor(context()),'manual_end'));
    };
    $('saZero').onclick=()=>{
@@ -817,5 +868,5 @@
    window.addEventListener('pagehide',()=>{autoAttempted=true;stop('page_left')});
    element.hidden=false;sync();return {sync,stop,reset(){stop('match_reset');autoAttempted=false;sync()}};
  }
- return Object.freeze({createPerformance,readPerformance,summarizePerformance,mountVisitPanel,timing,points,missEvidence,createTracker,select,earlyResolvedVisit,resolveVisit,cleanScore,aliaser,hasBoardDart,completeEmptySnapshot,hasEmptyEvidence,hasRemovalEvidence,createSingleDartRecovery,createRemovalDiagnostic,createHitEvidenceDiagnostic,mergeVerifiedRecovery,tryStartupRearm,createStartupWatch,createRemovalWatch,loadDependencies,createSocket,closeSocket,join,hasScoreData,confirmAdditionalEmpty,invalidateEmpty,readBoardStatus,connectionFault,renderConnectionStatus,buildCompactPanel});
+ return Object.freeze({createCaptureGuard,handTiming,emptyCameraCount,createPerformance,readPerformance,summarizePerformance,mountVisitPanel,timing,points,missEvidence,createTracker,select,earlyResolvedVisit,resolveVisit,cleanScore,aliaser,hasBoardDart,completeEmptySnapshot,hasEmptyEvidence,hasRemovalEvidence,createSingleDartRecovery,createRemovalDiagnostic,createHitEvidenceDiagnostic,mergeVerifiedRecovery,tryStartupRearm,createStartupWatch,createRemovalWatch,loadDependencies,createSocket,closeSocket,join,hasScoreData,confirmAdditionalEmpty,invalidateEmpty,readBoardStatus,connectionFault,renderConnectionStatus,buildCompactPanel});
 });
