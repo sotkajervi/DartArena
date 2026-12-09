@@ -52,7 +52,7 @@ class SeerTrackingV2 {
   }
   // Require two consecutive all-camera empty frames and a quiet interval after removal.
   ready(at=Date.now()) { return this.emptyStreak>=2 && at>=this.rearmAfter; }
-  remove(at=Date.now()) { this.recoveryFrames=[];this.removalCandidate=null;this.darts.clear(); this.closed=false; this.awaitEmpty=true; this.rearmAfter=at+1000; this.manualAfter=at+3000; }
+  remove(at=Date.now()) { this.recoveryFrames=[];this.removalCandidate=null;this.closePairCandidate=null;this.darts.clear(); this.closed=false; this.awaitEmpty=true; this.rearmAfter=at+1000; this.manualAfter=at+3000; }
   canManualRearm(at=Date.now()) { return this.awaitEmpty && !this.ready(at) && at>=this.manualAfter && !this.darts.size; }
   // Startup only: one complete four-camera empty snapshot, no other frames
   // in this connection, and a quiet interval after that snapshot.
@@ -81,6 +81,7 @@ class SeerTrackingV2 {
   // During removal, refine ONE already tracked unresolved dart only. Never
   // create a new physical slot, overwrite a lock, or associate different calibrations.
   recoverDuringRemoval(score) {
+    const closePair=this.recoverClosePairRemoval(score);if(closePair)return closePair;
     const fail=()=>{this.removalCandidate=null;return null};
     if(!this.lockConsensus||!this.closed||this.awaitEmpty||this.darts.size!==3||
        !score?.throwId||score.calibrationError||!score.calibrationId||
@@ -135,6 +136,76 @@ class SeerTrackingV2 {
   // One camera may disagree after calibration. Never add a physical slot
   // during removal: require an existing ambiguous track, two different locked
   // hits, and the same three independent views in two singleton captures.
+  // A close pair may have the same hit, and one of the other tracks may
+  // have only two agreeing views. Resolve the existing ambiguous slot only
+  // when the original two tips were co-visible in three cameras and the
+  // remaining tip is consistently closer to the ambiguous track in those
+  // same cameras. Do not relax ordinary matching or create a new slot.
+  recoverClosePairRemoval(score) {
+    const fail=()=>{if(this.closePairCandidate)this.closePairCandidate=null;return null};
+    if(!this.lockConsensus||!this.closed||this.awaitEmpty||this.darts.size!==3||
+       !score?.throwId||score.calibrationError||!score.calibrationId||
+       score.calibrationId!==this.calibrationId||!Array.isArray(score.observations))return fail();
+    if([...this.darts.values()].some(d=>d.corrected!==null||d.calibrationError))return fail();
+    const entries=[...this.darts],missing=entries.filter(([,d])=>!d.lockedHit&&d.hits.length>1);
+    if(missing.length!==1)return fail();
+    const [number,dart]=missing[0];
+    const known=entries.filter(([n])=>n!==number);
+    const selected=d=>d.lockedHit||(d.hits.length===1&&[...d.anchors.values()].filter(o=>o.hit===d.hits[0]).length>=2?d.hits[0]:null);
+    const groups=new Map();
+    for(const o of score.observations){
+      if(!Number.isInteger(o.Cam)||o.Cam<0||o.Cam>3||!Number.isFinite(o.dx)||!Number.isFinite(o.dy))return fail();
+      if(!groups.has(o.Cam))groups.set(o.Cam,[]);
+      if(!o.dx&&!o.dy){if(o.score!==0)return fail();continue}
+      const hit=SeerTrackingV2.hit(o);if(!hit||hit==='MISS')return fail();
+      groups.get(o.Cam).push({...o,hit});
+    }
+    if(groups.size!==4||[...groups.values()].some(g=>g.length!==1))return fail();
+    const current=new Map([...groups].map(([cam,g])=>[cam,g[0]])),votes=new Map();
+    for(const o of current.values())votes.set(o.hit,(votes.get(o.hit)||0)+1);
+    const hit=[...votes].find(([,n])=>n>=3)?.[0];
+    if(!hit||!dart.hits.includes(hit))return fail();
+    const same=known.filter(([,d])=>d.lockedHit===hit);
+    if(same.length!==1)return fail();
+    const [sameNumber,pair]=same[0],other=known.find(([n])=>n!==sameNumber)[1],otherHit=selected(other);
+    if(!otherHit||otherHit===hit||otherHit==='MISS')return fail();
+    const dist=SeerTrackingV2.distance;
+    // Require the other dart to have been independently confirmed in at least
+    // two earlier snapshots; a provisional two-view hit is otherwise unsafe.
+    const otherFrames=this.recoveryFrames.filter(f=>f.calibrationId===score.calibrationId&&
+      [...other.anchors].filter(([cam,a])=>(f.groups.get(cam)||[]).some(o=>o.hit===otherHit&&dist(a,o)<=10)).length>=2);
+    if(new Set(otherFrames.map(f=>f.id)).size<2)return fail();
+    // Use the actual frame that established the ambiguous track. Co-visible
+    // distinct tips are mandatory, not just repeated singleton score votes.
+    const origin=this.recoveryFrames.find(f=>f.id===dart.throwId&&f.calibrationId===score.calibrationId);
+    if(!origin)return fail();
+    const witnesses=[],strict=[],otherVisible=[];
+    for(const [cam,o] of current){
+      const a=dart.anchors.get(cam),b=pair.anchors.get(cam),c=other.anchors.get(cam);
+      if(!a||!b||a.hit!==b.hit||o.hit!==a.hit)continue;
+      const separation=dist(a,b);
+      if(separation<=5||separation>16||dist(o,a)>10||dist(o,a)>=dist(o,b))continue;
+      if(c&&dist(o,c)<=10)continue;
+      const list=origin.groups.get(cam)||[];
+      if(!list.some(x=>x.hit===a.hit&&dist(x,a)<=2&&list.some(y=>y!==x&&y.hit===b.hit&&dist(y,b)<=2&&dist(x,y)>5)))continue;
+      witnesses.push(cam);
+      if(dist(o,b)-dist(o,a)>=2)strict.push(cam);
+      if(c&&list.some(x=>dist(x,c)<=2&&dist(x,a)>10&&dist(x,b)>10))otherVisible.push(cam);
+    }
+    if(witnesses.length<3||strict.length<2||otherVisible.length<2||
+       witnesses.filter(cam=>current.get(cam).hit===hit).length<2||
+       !strict.some(cam=>current.get(cam).hit===hit))return fail();
+    const prev=this.closePairCandidate;
+    const consecutive=prev&&prev.number===number&&prev.hit===hit&&
+      prev.id!==score.throwId&&witnesses.length===prev.witnesses.length&&
+      witnesses.every(cam=>prev.witnesses.includes(cam))&&
+      [...current].every(([cam,o])=>prev.current.has(cam)&&prev.current.get(cam).hit===o.hit&&dist(prev.current.get(cam),o)<=5);
+    if(prev?.id===score.throwId)return fail();
+    this.closePairCandidate={id:score.throwId,number,hit,current,witnesses,count:consecutive?prev.count+1:1};
+    if(this.closePairCandidate.count<3)return null;
+    dart.lockedHit=hit;dart.hits=[hit];this.closePairCandidate=null;this.removalCandidate=null;
+    return {dart:number,hit,throwId:score.throwId,evidenceCameras:witnesses,mode:'close_pair_removal'};
+  }
   recoverThreeViewRemoval(score,known,number,dart,current) {
     const fail=()=>{this.removalCandidate=null;return null};
     const votes=new Map();
@@ -185,7 +256,7 @@ class SeerTrackingV2 {
     const wasReady=this.ready(at);
     this.lastEmpty = score.calibrationError!==true && new Set(score.observations.filter(o=>o.dx===0&&o.dy===0&&o.score===0).map(o=>o.Cam)).size===4 && !score.observations.some(o=>o.dx||o.dy);
     this.emptyStreak=this.lastEmpty?Math.min(2,this.emptyStreak+1):0;
-    if(this.lastEmpty)this.removalCandidate=null;
+    if(this.lastEmpty){this.removalCandidate=null;this.closePairCandidate=null;}
     this.startupEmptyAt=this.seen.size===1&&this.lastEmpty&&score.observations.every(o=>Number.isInteger(o.Cam)&&o.Cam>=0&&o.Cam<=3&&o.dx===0&&o.dy===0&&o.score===0)?at:null;
     if(this.awaitEmpty) {
       // Nonempty frames during the guard invalidate the empty streak and restart the quiet interval.
