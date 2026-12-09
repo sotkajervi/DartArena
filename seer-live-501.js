@@ -452,17 +452,27 @@
      }catch{if(ticket===epoch){stop('connect_error');notice=tr('SEER kunne ikke startes. Manuell scoring aktiv.','SEER could not start. Manual scoring active.');sync()}}
    }
    for(let i=0;i<3;i++)$('saDart'+i).onchange=()=>{if(editing)return;if(['capture','resolve'].includes(phase)){overrides[i]=$('saDart'+i).value;reviewApproved=false;clearPending();sync()}};
-   $('saRearm').onclick=()=>{if(!enabled||!context()||phase!=='guard'||!tracker?.canManualRearm())return;const initial=firstStartPending;if(!initial&&!window.confirm(tr('Er skiven helt tom?','Is the board completely empty?')))return;if(tracker.manualRearm()){preparing=false;preflightEmptyAt=null;tracker.closed=false;startupWatch.cancel();startupAllowed=false;log('manual_rearm',{reason:initial?'start_button':'board_clear_button'});sync()}};
+   let confirmationPending=false;
+   async function confirmAction(message,title,validAction,action){
+     if(confirmationPending)return;confirmationPending=true;
+     try{if(await Core.confirmDialog(message,{title,confirmText:tr('Bekreft','Confirm'),cancelText:tr('Avbryt','Cancel')})&&validAction())action()}finally{confirmationPending=false;sync()}
+   }
+   $('saRearm').onclick=()=>{
+     const expected=context(),t=tracker,e=epoch,initial=firstStartPending;
+     const valid=()=>enabled&&!!expected&&context()===expected&&phase==='guard'&&tracker===t&&epoch===e&&tracker?.canManualRearm();
+     const action=()=>{if(tracker.manualRearm()){preparing=false;preflightEmptyAt=null;tracker.closed=false;startupWatch.cancel();startupAllowed=false;log('manual_rearm',{reason:initial?'start_button':'board_clear_button'});sync()}};
+     if(!valid())return;if(initial){action();return}
+     void confirmAction(tr('Er skiven helt tom?','Is the board completely empty?'),tr('Bekreft tom skive','Confirm empty board'),valid,action);
+   };
    $('saEnd').onclick=()=>{
+     const expected=bound,t=tracker,e=epoch,signature=JSON.stringify([hits(),tracked()]),valid=()=>enabled&&online&&!!expected&&context()===expected&&bound===expected&&tracker===t&&epoch===e&&!editing&&!picker&&signature===JSON.stringify([hits(),tracked()]);
      if(enabled&&online&&calibrationReview&&phase==='resolve'&&context()&&context()===bound&&!editing&&!picker){
        const result=removedVisit(bound.scores[bound.turn],hits(),tracked(),missOnly(),needsDoubleIn(bound));if(!result)return;
        const label=result.hits.map(h=>h==='MISS'?tr('BOM','MISS'):h).join(' · ');
-       if(!window.confirm(tr('Kontroller alle kast: ','Verify every dart: ')+label+' = '+result.p.score+tr(' poeng. Er dette korrekt og er skiven tom?',' points. Is this correct and is the board empty?')))return;
-       reviewApproved=true;log('calibration_review_confirmed',{hits:result.hits,total:result.p.score});sync();return;
+       void confirmAction(tr('Kontroller alle kast: ','Verify every dart: ')+label+' = '+result.p.score+tr(' poeng. Er dette korrekt og er skiven tom?',' points. Is this correct and is the board empty?'),tr('Bekreft kast','Confirm darts'),()=>valid()&&calibrationReview&&phase==='resolve',()=>{reviewApproved=true;log('calibration_review_confirmed',{hits:result.hits,total:result.p.score});sync()});return;
      }
      if(!enabled||!online||phase!=='capture'||!context()||context()!==bound||editing)return;
-     if(!window.confirm(tr('Er runden ferdig og alle pilene tatt ut? Manglende piler registreres som bom.','Is the visit finished and all darts removed? Missing darts count as misses.')))return;
-     finishRemoval('manual_end');
+     void confirmAction(tr('Er runden ferdig og alle pilene tatt ut? Manglende piler registreres som bom.','Is the visit finished and all darts removed? Missing darts count as misses.'),tr('Avslutte runden?','End visit?'),()=>valid()&&phase==='capture',()=>finishRemoval('manual_end'));
    };
    $('saZero').onclick=()=>{
      if(!canZero())return;
