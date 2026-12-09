@@ -514,7 +514,7 @@
    const toggle=setup.querySelector('#seer501Toggle'),hint=setup.querySelector('#seer501SetupHint');
    const tournament=String(options.modeKey||'').includes('tournament-mode:')||new URLSearchParams(location.search).has('tournamentAiMatch');
    if(tournament)return mount(options);
-   let controller=null,queuedStart=false,closed=false;
+   let controller=null,queuedStart=false,closed=false,nativeChosen=false;
    const tr=(no,en)=>window.DartArenaI18n?.getLanguage?.()==='en'?en:no;
    function switchButton(a,helper){
      const b=document.createElement('button');b.type='button';b.className='outline';b.id='seerEngineChoice';
@@ -526,6 +526,7 @@
    Promise.resolve().then(()=>window.DartArenaSeerAccount.load()).then(a=>{
      if(closed)return;
      let helper=false;try{helper=!!a?.board&&localStorage.getItem('dartarena-seer-native-helper-v1:'+a.userId)==='helper'}catch{}
+     nativeChosen=helper;
      if(helper)controller=mountNativeX01(options,a);
      else {
        controller=mount(options);
@@ -539,7 +540,7 @@
      if(helper)switchButton(a,true);
      if(queuedStart)controller.startSelected();
      controller.sync();
-   }).catch(()=>{if(!closed&&!controller)controller=mount(options)});
+   }).catch(()=>{if(!closed&&!controller&&!nativeChosen)controller=mount(options);else if(nativeChosen){panel.hidden=true;options.manual(true);console.warn('Native local SEER unavailable; manual scoring remains active')}});
    return {sync:()=>controller?.sync(),active:()=>!!controller?.active(),stop:()=>controller?.stop(),resetSetup:()=>controller?.resetSetup(),prepareSelected:()=>controller?.prepareSelected(),startSelected(){if(controller)controller.startSelected();else queuedStart=true}};
  }
  function mountNativeX01({setup,panel,format,context,current,manual,engine,submit,correct,modeKey='dartarena-seer-local-501-mode-v1',autoStartDefault=false,showManualPanel=()=>false},account){
@@ -571,12 +572,16 @@
      cancel.onclick=cancelEdit;
      save.onclick=()=>{if(!edit||current()!==edit.s||!host?.canEditPrevious?.()){cancelEdit();return}const target=edit,h=selects.slice(0,target.v.seerHits.length).map(s=>s.value);if(h.some(x=>points(x)===null))return;const p=proposal(target.v.remaining+target.v.score,[...h,...Array(3-h.length).fill(null)],needsOpeningBefore(target.s,target.index));if(!p)return;try{if(correct(target.s,target.index,p,h)){host.recordPreviousCorrection?.({index:target.index,hits:h,score:p.score});cancelEdit();sync()}}catch(e){msg.textContent=e.message}};
    }
+   function updatePrevious(){
+     if(edit&&(current()!==edit.s||!host?.canEditPrevious?.()))cancelEdit();
+     const b=panel.querySelector('#saPreviousEdit');if(b)b.disabled=!lastEditable()||!host?.canEditPrevious?.();
+   }
    function ensureHost(){
      if(host||revoked||initializing)return;
      initializing=true;
      try{
        host=Core.mountVisitPanel({element:panel,db:account.db,account:{...account,defaultEnabled:false},context:wrappedContext,layout(connected,pending){
-         const next=!!(connected||pending);if(next!==enabled){enabled=next;if(current()?.status!=='finished')remember(next?'seer':'manual')}manual(!enabled);
+         const next=!!(connected||pending);if(next!==enabled){enabled=next;if(current()?.status!=='finished')remember(next?'seer':'manual')}manual(!enabled);updatePrevious();
        },resolveResult:(c,hits,tracked,missOnly)=>removedVisit(c.rest,hits,tracked,missOnly,c.opening),commit(expected,hits){
          if(context()!==expected)return false;const p=proposal(expected.scores[expected.turn],[...hits,...Array(3-hits.length).fill(null)],needsDoubleIn(expected));return !!p&&submit(expected,p,hits)
        },renderPreview:preview,logPrefix:prefix,logFormat:prefix+'-v1'});
@@ -590,8 +595,7 @@
      if(s.id!==matchId){matchId=s.id;selectedMode=read(s);cancelEdit();ensureHost();if(s.status!=='finished'&&(selectedMode==='seer'||selectedMode===null&&autoStartDefault&&account.defaultEnabled&&s.visits.length===0))host?.connect?.()}
      if(s.status==='finished'&&enabled)host?.stop('match_finished');
      panel.hidden=!(s.status!=='finished'&&(enabled||selectedMode==='seer'||selectedMode==='manual'||toggle.checked||showManualPanel())||s.status==='finished'&&host);
-     if(edit&&current()!==edit.s)cancelEdit();
-     const b=panel.querySelector('#saPreviousEdit');if(b)b.disabled=!lastEditable()||!host?.canEditPrevious?.();
+     updatePrevious();
      host?.sync();if(!enabled)manual(true);
    }
    function startSelected(){const s=current();if(!supportsMatch(s)||revoked)return;ensureHost();remember(toggle.checked?'seer':'unused');if(toggle.checked)host?.connect?.();sync()}
