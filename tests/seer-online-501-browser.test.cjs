@@ -331,5 +331,25 @@ test('Online 501: explicit Owner choice, checked score revision, pending lock, o
    await p.evaluate(()=>window.turnBack(441));await p.waitForFunction(()=>!document.querySelector('#matchScoreInput').disabled);
    a.deepEqual(errors,[]);await p.close();
   }
+
+  // Native pilot: events are written as they occur and survive a reload.
+  {
+   const {page:p,errors}=await open({owner:true,room:false,opted:true});
+   await p.locator('#seerOnlineMount').waitFor();
+   await p.evaluate(()=>localStorage.setItem('dartarena-seer-native-helper-v1:me','helper'));
+   await p.reload();
+   await p.waitForFunction(()=>document.querySelector('#saDetails summary strong')?.textContent==='SEER · Helper');
+   await p.waitForFunction(()=>window.socketCount===1);
+   const old=await p.evaluate(()=>{
+     const archive=window.DartArenaSeerCore.createLogArchive(localStorage,'me');
+     return archive.list().find(s=>archive.read(s.id)?.events.some(e=>e.event==='connected'))?.id;
+   });
+   a.ok(old,'Connected event persisted before page unload');
+   await p.reload();
+   await p.waitForFunction(()=>document.querySelector('#saDetails summary strong')?.textContent==='SEER · Helper');
+   const history=await p.evaluate(id=>window.DartArenaSeerCore.createLogArchive(localStorage,'me').read(id),old);
+   a.ok(history.events.some(e=>e.event==='connected'));
+   a.deepEqual(errors,[]);await p.close();
+  }
  }finally{await browser.close()}
 });
