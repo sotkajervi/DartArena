@@ -1014,7 +1014,7 @@ function makePanel(Core,args){
  const archiveNotice=document.createElement('p');archiveNotice.setAttribute('role','status');archiveNotice.hidden=true;details.querySelector('.seer-compact-content').append(archiveNotice);
  let archive=null,archiveId=null,archiveEnabled=true;
  function archiveFailure(){archiveNotice.hidden=false;archiveNotice.textContent=tr('Automatisk logglagring er ikke tilgjengelig. Bruk Lagre logg før du forlater kampen.','Automatic log saving unavailable. Use Save log before leaving the match.')}
- try{archive=Core.createLogArchive(root.localStorage,account.userId);archiveId=archive.newSession(mode,root.crypto.randomUUID().replace(/-/g,''))}catch{archiveFailure()}
+ try{archive=Core.createLogArchive(root.localStorage,account.userId);archiveId=archive.newSession(mode,Array.from(root.crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,'0')).join(''))}catch{archiveFailure()}
  const record=(event,extra={})=>{const entry={at:new Date().toISOString(),event,...extra};log.push(entry);if(archiveEnabled&&archive&&!archive.append(archiveId,log.length,entry))archiveFailure()};
  const normal=document.createElement('button');normal.type='button';normal.className='outline';normal.textContent=tr('Vanlig SEER','Standard SEER');$('saManual').before(normal);
  normal.onclick=()=>{if(stopped||socket||connecting||busy)return;if(choose(account,'legacy'))root.location.reload()};
