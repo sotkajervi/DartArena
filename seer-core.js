@@ -74,7 +74,7 @@
 
  // Owner-only passive telemetry. Browser-local, hourly aggregates; never send data,
  // keep raw capture IDs, board IDs, images, or change the scoring decisions.
- const performanceFields=['captures','occupied','empty','duplicates','outOfOrder','calibrationErrors','calibrationEvents','visits','darts','corrected','unresolved','assumed','postEdits','handEvents','disconnects','uploadN','uploadSum','analysisN','analysisSum','totalN','totalSum'];
+ const performanceFields=['captures','occupied','empty','duplicates','outOfOrder','calibrationErrors','calibrationEvents','visits','darts','corrected','unresolved','assumed','postEdits','handEvents','disconnects','uploadN','uploadSum','analysisN','analysisSum','pipelineN','pipelineSum','totalN','totalSum'];
  const performanceKey=user=>'dartarena-seer-performance-v1:'+user+':';
  const hour=3600000,retention=30*24*hour;
  function readPerformance(user,storage,now=Date.now()){
@@ -95,7 +95,7 @@
    for(const row of rows){for(const k of performanceFields)counts[k]+=row.counts[k]||0;
      for(const [k,v] of Object.entries(row.corrections||{}))corrections[k]=(corrections[k]||0)+v;}
    return {counts,corrections,uploadMs:counts.uploadN?counts.uploadSum/counts.uploadN:null,
-     analysisMs:counts.analysisN?counts.analysisSum/counts.analysisN:null,totalMs:counts.totalN?counts.totalSum/counts.totalN:null};
+     analysisMs:counts.analysisN?counts.analysisSum/counts.analysisN:null,pipelineMs:counts.pipelineN?counts.pipelineSum/counts.pipelineN:null,totalMs:counts.totalN?counts.totalSum/counts.totalN:null};
  }
  function createPerformance(user,mode,options={}){
    const noop={capture(){},event(){},flush(){},close(){}};
@@ -137,6 +137,8 @@
          if(Number.isFinite(stamp)&&stamp>0){if(stamp<lastCapture)c.outOfOrder++;lastCapture=Math.max(lastCapture,stamp)}
          // Measure all nonempty captures, not individual darts or camera latency.
          if(!occupied||score.calibrationError)return;
+         const validTiming=n=>Number.isFinite(n)&&n>=0&&n<=3600e9;
+         if(validTiming(t.rpi_to_api_duration)&&validTiming(t.api_duration)){c.pipelineN++;c.pipelineSum+=(t.rpi_to_api_duration+t.api_duration)/1e6}
          for(const [field,prefix] of [['rpi_to_api_duration','upload'],['api_duration','analysis'],['total_duration','total']]){
            const n=t[field];if(Number.isFinite(n)&&n>=0&&n<=3600e9){c[prefix+'N']++;c[prefix+'Sum']+=n/1e6}
          }
