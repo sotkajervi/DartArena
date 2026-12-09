@@ -69,3 +69,8 @@ test('Native ScoringArena and solo adapters share the same selection, without ex
  }
  a.equal(mode(prefix+'local-501'),null);
 });
+
+test('Local X01 and standalone AI Rival opt into the same native engine, never tournament',()=>{
+ const {nativeHelperMode:mode}=require('../seer-core.js');
+ for(const host of ['local-x01','local-rival']){a.equal(mode('dartarena-seer-'+host),host);a.equal(mode('dartarena-seer-'+host,true),null)}
+});
