@@ -43,10 +43,10 @@ function fixture({owner=true,room=true,opted=false,game=501,tournament=false,gam
   '<script>'+setup+'</script><script src="/challenge-x01-transition.js"></script><script src="/set-engine.js"></script><script src="/seer-online-501.js"></script></body></html>';
 }
 test('Tournament entrypoints load the shared adapter and current checked X01 controller',()=>{
- a.match(fs.readFileSync('tournament-match-room.html','utf8'),/seer-online-501\.js\?v=20261209-x01formats1/);
+ a.match(fs.readFileSync('tournament-match-room.html','utf8'),/seer-online-501\.js\?v=20261209-hand1/);
  a.match(fs.readFileSync('tournament-match-room.html','utf8'),/tournament-same-page-handoff-dev\.js\?v=20261208-seer1/);
  a.match(fs.readFileSync('tournament-same-page-handoff-dev.js','utf8'),/set-engine\.js\?v=20261208-seer-online1/);
- a.match(fs.readFileSync('match.html','utf8'),/seer-online-501\.js\?v=20261209-x01formats1/);
+ a.match(fs.readFileSync('match.html','utf8'),/seer-online-501\.js\?v=20261209-hand1/);
 });
 test('Online 501: explicit Owner choice, checked score revision, pending lock, opposite turn, bust and checkout',async()=>{
  const browser=await chromium.launch({headless:true});
@@ -262,6 +262,21 @@ test('Online 501: explicit Owner choice, checked score revision, pending lock, o
    a.equal(await p.locator('#saTileHit1').textContent(),'–');
    await p.evaluate(()=>window.mockScore('score',[{id:'invalid-confirmation'},{calibration_id:'c',is_additional_capture:1},...[0,1,2,3].map(Cam=>({Cam,dx:20,dy:20,score:5,base_score:5,multiplier:1}))]));
    await p.waitForTimeout(700);a.equal(await p.evaluate(()=>window.calls.length),0);
+   // An additional empty frame followed by a hand must never submit.
+   await p.evaluate(()=>{window.emptyBoard();window.mockScore('hand_detected',{});window.mockScore('hand_detected',{})});
+   await p.waitForTimeout(800);a.equal(await p.evaluate(()=>window.calls.length),0);
+   a.equal(await p.locator('#saTileHit0').textContent(),'T20');
+   // Even a hand arriving during the final resolve/commit window cancels it.
+   await p.evaluate(()=>{
+     window.handResetSeen=false;
+     const status=document.getElementById('saStatus');
+     const observer=new MutationObserver(()=>{if(status.textContent.includes('Kontroller uavklarte piler')){observer.disconnect();window.handResetSeen=true;window.mockScore('hand_detected',{})}});
+     observer.observe(status,{childList:true,subtree:true,characterData:true});
+     window.emptyBoard();
+   });
+   await p.waitForFunction(()=>window.handResetSeen);
+   await p.waitForTimeout(800);a.equal(await p.evaluate(()=>window.calls.length),0);
+   a.equal(await p.locator('#saTileHit0').textContent(),'T20');
    await p.evaluate(()=>window.mockScore('score',[{id:'confirmed-empty'},{calibration_id:'c',is_additional_capture:1},...[0,1,2,3].map(Cam=>({Cam,darts:0,dx:0,dy:0,score:0}))]));
    await p.waitForFunction(()=>window.visits===1);
    a.equal(await p.evaluate(()=>window.calls.length),1);
