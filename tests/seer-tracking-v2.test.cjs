@@ -198,3 +198,37 @@ anchoredTest('removal refinement cannot invent missing slots or overwrite player
  anchoredAssert.equal(Core.recoverUnresolvedDuringRemoval(tr,b,none),null);
  anchoredAssert.equal(tr.darts.size,2);
 });
+
+
+function clusteredSlotFixture(){
+ const Core=require('../seer-core'),Visit=require('../seer-visit'),Tracker=require('../seer-tracking-v2');
+ const make=(id,groups)=>({throwId:String(id),calibrationId:'c',observations:groups.flatMap((g,Cam)=>g.map(([score,dx,dy,multiplier=1])=>({Cam,score,dx,dy,multiplier,base_score:score/multiplier,c:150})))});
+ // Dec 9 live log seq 789, 791, 794: second S20 missed in a tight group.
+ const frames=[
+ [789,[[[20,763,535]],[[20,446,556]],[[20,488,363]],[[1,797,356]]]],
+ [791,[[[20,767,522],[20,740,554]],[[20,445,557]],[[20,488,364],[60,512,349,3]],[[18,822,374],[1,797,356]]]],
+ [794,[[[20,822,546],[20,740,552]],[[20,447,558],[20,422,598]],[[20,444,356],[20,488,362],[60,512,349,3]],[[18,822,373],[1,797,356]]]]
+ ].map(([id,g])=>make(id,g));
+ const tr=Core.createTracker(Tracker,{stablePlurality:true});
+ return {tr,frames,Core,Visit,make};
+}
+
+const clusteredAssert=require('node:assert/strict');
+const {test:clusteredTest}=require('node:test');
+clusteredTest('Dec 9 clustered dart: preserve physical second slot without guessing its value',()=>{
+ const {tr,frames,Core,Visit}=clusteredSlotFixture();
+ const hits=()=>[1,2,3].map(n=>Core.select(tr.darts.get(n),Visit));
+ tr.receive(frames[0]);clusteredAssert.deepEqual(hits(),['S20',null,null]);
+ tr.receive(frames[1]);clusteredAssert.equal(tr.darts.size,2);
+ clusteredAssert.deepEqual(hits(),['S20',null,null]);
+ tr.receive(frames[2]);clusteredAssert.equal(tr.darts.size,3);
+ clusteredAssert.deepEqual(hits(),['S20',null,'S20']);
+ clusteredAssert.equal(Core.resolveVisit(hits(),[true,true,true],false,()=>({darts:3,score:40})),null);
+});
+clusteredTest('clustered fallback requires three separated camera pairs and never resolves a weak second dart',()=>{
+ const {tr,frames,Core,Visit}=clusteredSlotFixture();
+ tr.receive(frames[0]);
+ const weak={...frames[1],observations:frames[1].observations.filter(o=>!(o.Cam===3&&o.score===18))};
+ tr.receive(weak);clusteredAssert.equal(tr.darts.size,1);
+ clusteredAssert.equal(Core.select(tr.darts.get(1),Visit),'S20');
+});

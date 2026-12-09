@@ -173,6 +173,35 @@ class SeerTrackingV2 {
       }
       remaining.set(cam,list.filter((o,i)=>!used.has(i)&&!pairs.some(([,j])=>SeerTrackingV2.distance(o,list[j])<=5)));
     }
+    // A nearby impact can shift the first dart's camera tip a few pixels.
+    // Preserve a physical ambiguous slot only when three cameras show exactly
+    // two distinct tips, two strictly match the locked dart and a third has a
+    // uniquely closer same-hit match. Do not relax the general distance limit.
+    if(this.lockConsensus&&this.darts.size===1){
+      const d=this.darts.get(1);
+      if(d?.lockedHit&&d.corrected===null){
+        const two=[...byCam].filter(([cam,list])=>list.length===2&&d.anchors.has(cam)&&SeerTrackingV2.distance(list[0],list[1])>10);
+        const strict=two.filter(([cam])=>assignedByCam.get(cam)?.has(1)&&remaining.get(cam)?.length===1);
+        const relaxed=two.filter(([cam])=>!assignedByCam.get(cam)?.has(1)).flatMap(([cam,list])=>{
+          const a=d.anchors.get(cam),ranked=list.map(o=>({o,d:SeerTrackingV2.distance(a,o)})).sort((a,b)=>a.d-b.d);
+          return ranked[0].o.hit===d.lockedHit&&ranked[0].d>10&&ranked[0].d<=16&&ranked[1].d-ranked[0].d>=8?[{cam,o:ranked[0].o}]:[];
+        });
+        if(two.length===3&&strict.length===2&&relaxed.length===1){
+          const {cam,o}=relaxed[0],list=remaining.get(cam);
+          const residual=list?.filter(q=>q!==o)||[];
+          const independent=[...strict.map(([k])=>remaining.get(k)[0]),...residual];
+          // This fallback is restricted to disagreement: keep it unresolved.
+          // No new automatically scored hit can be invented by this branch.
+          if(list?.length===2&&list.includes(o)&&independent.length===3&&
+             independent.every(q=>q.hit!=='MISS')&&new Set(independent.map(q=>q.hit)).size===3&&
+             independent.some(q=>q.hit===d.lockedHit)&&
+             [...remaining].filter(([k,g])=>k!==cam&&g.length>0).length===2){
+            d.anchors.set(cam,o);assignedByCam.get(cam).add(1);list.splice(list.indexOf(o),1);
+            const hits=matched.get(1)||[];hits.push(o.hit);matched.set(1,hits);
+          }
+        }
+      }
+    }
     // A full visit still needs to resolve missing camera angles. Only recover
     // an unambiguous late view of an existing unresolved track when BOTH other
     // darts are already matched on that camera in this same snapshot.
