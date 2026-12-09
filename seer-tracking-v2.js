@@ -99,7 +99,10 @@ class SeerTrackingV2 {
     if(groups.size!==4||[...groups.values()].some(g=>g.length!==1))return fail();
     const current=new Map([...groups].map(([cam,g])=>[cam,g[0]]));
     const hit=current.get(0).hit;
-    if(!dart.hits.includes(hit)||[...current.values()].some(o=>o.hit!==hit))return fail();
+    if([...current.values()].some(o=>o.hit!==hit)){
+      return this.recoverThreeViewRemoval(score,known,number,dart,current);
+    }
+    if(!dart.hits.includes(hit))return fail();
     const dist=SeerTrackingV2.distance,far=(o,anchors)=>anchors.every(a=>dist(o,a)>10);
     // At least one camera must connect the remaining dart to its actual
     // unresolved track, rather than merely to another dart with the same score.
@@ -129,12 +132,60 @@ class SeerTrackingV2 {
     dart.lockedHit=hit;dart.hits=[hit];this.removalCandidate=null;
     return {dart:number,hit,throwId:score.throwId,evidenceCameras:supported.map(([cam])=>cam),mode:'anchored_removal'};
   }
+  // One camera may disagree after calibration. Never add a physical slot
+  // during removal: require an existing ambiguous track, two different locked
+  // hits, and the same three independent views in two singleton captures.
+  recoverThreeViewRemoval(score,known,number,dart,current) {
+    const fail=()=>{this.removalCandidate=null;return null};
+    const votes=new Map();
+    for(const [cam,o] of current){
+      if(!votes.has(o.hit))votes.set(o.hit,new Map());
+      votes.get(o.hit).set(cam,o);
+    }
+    const majority=[...votes].find(([,g])=>g.size===3);
+    if(!majority)return fail();
+    const [hit,views]=majority,knownHits=known.map(([,d])=>d.lockedHit);
+    // This narrow recovery is only for a distinct score. Same-hit clusters
+    // still need the stronger existing four-view anchored recovery.
+    if(!dart.hits.includes(hit)||new Set([...knownHits,hit]).size!==3)return fail();
+    const dist=SeerTrackingV2.distance,witnesses=[],strict=[];
+    for(const [cam,o] of views){
+      const anchors=known.map(([,d])=>d.anchors.get(cam));
+      if(anchors.some(a=>!a||dist(a,o)<=10))continue;
+      const history=new Set();let triple=false,anchoredTriple=false;
+      for(const frame of this.recoveryFrames){
+        if(frame.calibrationId!==score.calibrationId||frame.id===score.throwId)continue;
+        const list=frame.groups.get(cam)||[];
+        const residual=list.filter(q=>q.hit===hit&&dist(q,o)<=10);
+        if(residual.length!==1)continue;
+        const q=residual[0];
+        if(anchors.some(a=>dist(a,q)<=10))continue;
+        history.add(frame.id);
+        const pair=knownHits.map(h=>list.filter(p=>p.hit===h));
+        if(pair.some(g=>g.length!==1))continue;
+        const [a,b]=pair.map(g=>g[0]);
+        if(dist(a,b)<=10||dist(a,q)<=10||dist(b,q)<=10)continue;
+        triple=true;
+        if(dart.anchors.has(cam)&&dist(dart.anchors.get(cam),o)<=10&&
+           dist(anchors[0],a)<=10&&dist(anchors[1],b)<=10)anchoredTriple=true;
+      }
+      if(history.size>=2&&triple){witnesses.push(cam);if(anchoredTriple)strict.push(cam);}
+    }
+    if(witnesses.length<2||strict.length<1)return fail();
+    const prev=this.removalCandidate;
+    this.removalCandidate={id:score.throwId,hit,number,current:views,mode:'three_view'};
+    if(!prev||prev.mode!=='three_view'||prev.id===score.throwId||prev.hit!==hit||prev.number!==number||
+       [...views].filter(([cam,o])=>prev.current.has(cam)&&dist(o,prev.current.get(cam))<=10).length!==3)return null;
+    dart.lockedHit=hit;dart.hits=[hit];this.removalCandidate=null;
+    return {dart:number,hit,throwId:score.throwId,evidenceCameras:witnesses,mode:'anchored_removal_three_view'};
+  }
   receive(score, {at=Date.now()}={}) {
     if(!score?.throwId||!Array.isArray(score.observations)||this.seen.has(score.throwId)) return false;
     this.seen.add(score.throwId); this.lastId=score.throwId;
     const wasReady=this.ready(at);
     this.lastEmpty = score.calibrationError!==true && new Set(score.observations.filter(o=>o.dx===0&&o.dy===0&&o.score===0).map(o=>o.Cam)).size===4 && !score.observations.some(o=>o.dx||o.dy);
     this.emptyStreak=this.lastEmpty?Math.min(2,this.emptyStreak+1):0;
+    if(this.lastEmpty)this.removalCandidate=null;
     this.startupEmptyAt=this.seen.size===1&&this.lastEmpty&&score.observations.every(o=>Number.isInteger(o.Cam)&&o.Cam>=0&&o.Cam<=3&&o.dx===0&&o.dy===0&&o.score===0)?at:null;
     if(this.awaitEmpty) {
       // Nonempty frames during the guard invalidate the empty streak and restart the quiet interval.

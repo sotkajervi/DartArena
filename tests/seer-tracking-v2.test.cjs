@@ -232,3 +232,58 @@ clusteredTest('clustered fallback requires three separated camera pairs and neve
  tr.receive(weak);clusteredAssert.equal(tr.darts.size,1);
  clusteredAssert.equal(Core.select(tr.darts.get(1),Visit),'S20');
 });
+
+
+ // Real Dec 9 log, 05:35:18 UTC export, seq 278,280,282,294,296:
+ // T20, unresolved T5, S5; fourth camera reports T20 instead of T5.
+ function threeViewRemovalFixture(){
+   const Core=require('../seer-core'),v=Core.createTracker(V2,{stablePlurality:true});
+   const frames=[
+     [278,[[0,761,558,20,3],[1,414,550,20,3],[2,494,350,20,3],[3,823,358,1,3]]],
+     [280,[[0,761,558,20,3],[1,436,567,20,3],[1,467,588,5,3],[2,448,374,5,3],[2,494,349,20,3],[3,824,358,1,3],[3,772,338,20,3]]],
+     [282,[[0,746,487,5,1],[0,761,558,20,3],[1,512,546,5,1],[1,468,587,5,3],[1,439,568,20,3],[2,489,391,5,1],[2,448,374,5,3],[2,495,349,20,3],[3,824,358,1,3],[3,772,337,20,3],[3,748,361,20,1]]],
+     [294,[[0,808,515,5,3],[1,467,588,5,3],[2,448,374,5,3],[3,772,338,20,3]]],
+     [296,[[0,808,516,5,3],[1,468,588,5,3],[2,448,374,5,3],[3,772,338,20,3]]]
+   ].map(([id,obs])=>frame(String(id),obs.map(([cam,x,y,b,m],i)=>hit(cam,i+1,x,y,b,m))));
+   for(const f of frames.slice(0,3))v.receive(f);
+   v.confirm();
+   return {Core,v,a:frames[3],b:frames[4],none:[null,null,null],hits:()=>[1,2,3].map(n=>Core.select(v.darts.get(n),V1))};
+ }
+ test('Dec 9 real log: stable three-view recovery of existing unresolved T5 with one disagreeing camera',()=>{
+   const {Core,v,a,b,none,hits}=threeViewRemovalFixture();
+   assert.deepEqual(hits(),['T20',null,'S5']);
+   assert.equal(Core.recoverUnresolvedDuringRemoval(v,a,none),null);
+   const result=Core.recoverUnresolvedDuringRemoval(v,b,none);
+   assert.equal(result?.hit,'T5');assert.equal(result?.dart,2);
+   assert.equal(result?.mode,'anchored_removal_three_view');
+   assert.deepEqual(hits(),['T20','T5','S5']);assert.equal(v.total,80);
+ });
+ test('three-view recovery rejects two-two, changed camera majority, duplicate captures and new calibration',()=>{
+   const {Core,v,a,b,none,hits}=threeViewRemovalFixture();
+   const changed=(f,cam,base,multiplier)=>({...f,observations:f.observations.map(o=>o.Cam===cam?{...o,base_score:base,multiplier,score:base*multiplier}:o)});
+   assert.equal(Core.recoverUnresolvedDuringRemoval(v,a,none),null);
+   assert.equal(Core.recoverUnresolvedDuringRemoval(v,a,none),null);
+   assert.equal(Core.recoverUnresolvedDuringRemoval(v,changed(b,0,20,3),none),null);
+   assert.equal(Core.recoverUnresolvedDuringRemoval(v,a,none),null);
+   assert.equal(Core.recoverUnresolvedDuringRemoval(v,changed(changed(b,0,20,3),3,5,3),none),null);
+   assert.equal(Core.recoverUnresolvedDuringRemoval(v,a,none),null);
+   assert.equal(Core.recoverUnresolvedDuringRemoval(v,{...b,calibrationId:'new'},none),null);
+   assert.deepEqual(hits(),['T20',null,'S5']);
+ });
+ test('three-view recovery requires history, cannot create a slot, overwrite manual correction or survive empty board',()=>{
+   let {Core,v,a,b,none,hits}=threeViewRemovalFixture();
+   assert.equal(Core.recoverUnresolvedDuringRemoval(v,a,none),null);
+   v.receive(frame('empty',empty()));
+   assert.equal(Core.recoverUnresolvedDuringRemoval(v,b,none),null);
+   assert.equal(Core.recoverUnresolvedDuringRemoval(v,a,[null,'S1',null]),null);
+   ({Core,v,a,b,none,hits}=threeViewRemovalFixture());
+   v.recoveryFrames=v.recoveryFrames.slice(-1);
+   assert.equal(Core.recoverUnresolvedDuringRemoval(v,a,none),null);
+   assert.equal(Core.recoverUnresolvedDuringRemoval(v,b,none),null);
+   assert.deepEqual(hits(),['T20',null,'S5']);
+   ({Core,v,a,b,none,hits}=threeViewRemovalFixture());
+   v.darts.delete(2);
+   assert.equal(Core.recoverUnresolvedDuringRemoval(v,a,none),null);
+   assert.equal(Core.recoverUnresolvedDuringRemoval(v,b,none),null);
+   assert.equal(v.darts.size,2);
+ });
