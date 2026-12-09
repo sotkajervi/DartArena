@@ -1,0 +1,7 @@
+# Native SEER Payload Helper Owner beta
+
+Opt in on your own profile under SEER scoring algorithm, then open a new supported online match. Disable the local test extension first. The normal tracker remains the default; the helper offers a Standard SEER fallback before connection. A vendor load failure falls back to manual mode with standard SEER available.
+
+This candidate covers online/tournament 501 and 170, Cricket, both Half-It variants, and online Pentathlon through the existing shared panel and guarded game callbacks. It does not change local game scoring, media, database schema or RPCs. It ignores non-reset scores between hand_detected and reset, uses the upstream board state machine unchanged, and requires resolved legal visits before an automatic commit. No automatic retries on rejected score writes. Original throw IDs are stored in explicitly downloaded local diagnostic logs only. Keep these logs private except when intentionally sharing with the supplier. The upstream source is pinned in vendor/seer-payload-helper/UPSTREAM.json.
+
+Physical testing of the native path and the full game host regression suite remain required before release. No deployment while an active tournament or match is in progress. Future updates should change the pinned vendor files only after regression tests, and invalidate all module caches (prefer versioned vendor paths). The automated Bitbucket update workflow will need a separate read-only deploy credential; never commit credentials.

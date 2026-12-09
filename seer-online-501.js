@@ -37,7 +37,7 @@
    await scripts.get(src);
  }
  async function account(){
-   await load('./seer-account.js?v=20261205-x01all1',()=>!!root.DartArenaSeerAccount);
+   await load('./seer-account.js?v=20261209-native1',()=>!!root.DartArenaSeerAccount);
    return root.DartArenaSeerAccount.load();
  }
  function rememberMatch(match,user){
@@ -90,10 +90,12 @@
    try{
      const a=await account();
      if(closed||!a?.board||a.userId!==me||state.match()?.id!==id||!supported(state.match())||!entry.isConnected)return;
-     await load('./seer-core.js?v=20261209-order1',()=>!!root.DartArenaSeerCore);
+     await load('./seer-core.js?v=20261209-native1',()=>!!root.DartArenaSeerCore);
      await load('./seer-live-501.js?v=20261209-order1',()=>!!root.DartArenaSeerLive501);
      if(closed||state.match()?.id!==id||!supported(state.match())||!entry.isConnected)return;
      const Core=root.DartArenaSeerCore,X01=root.DartArenaSeerLive501;
+     await Core.prepareHelper?.(a,'dartarena-seer-'+(isTournament?'tournament-':'online-')+initialStage);
+     if(closed||state.match()?.id!==id||!supported(state.match())||!entry.isConnected)return;
      if(!document.querySelector('link[data-seer-online-css]')){
        const css=document.createElement('link');css.rel='stylesheet';css.href='./seer-core.css?v=20261208-health1';css.dataset.seerOnlineCss='1';document.head.append(css);
      }
