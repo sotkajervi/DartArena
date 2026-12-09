@@ -1031,6 +1031,9 @@ function makePanel(Core,args){
  const normal=document.createElement('button');normal.type='button';normal.className='outline';normal.textContent=tr('Vanlig SEER','Standard SEER');$('saManual').before(normal);
  normal.onclick=()=>{if(stopped||socket||connecting||busy)return;if(choose(account,'legacy'))root.location.reload()};
  const start=$('saResume'),disconnect=$('saManual'),arm=$('saRearm'),finish=$('saEnd'),send=$('saSaveEdit'),download=$('saLog');
+ const zero=$('saZero');let zeroPending=false;
+ const canZero=()=>localMode&&online&&valid()&&phase==='capture'&&boardReady&&!collecting&&!busy&&!picker&&!board?.getTurn()?.dartsDetected&&!overrides.some(Boolean);
+ zero.onclick=async()=>{if(!canZero()||zeroPending)return;const n=ticket,expected=turn;zeroPending=true;sync();try{const ok=root.DartArenaDialog?.confirm?await root.DartArenaDialog.confirm(tr('Registrere tre bom?','Record three misses?'),{title:tr('Bekreft bom','Confirm misses'),confirmText:tr('Registrer','Submit'),cancelText:tr('Avbryt','Cancel')}):root.confirm(tr('Registrere tre bom?','Record three misses?'));if(!ok||ticket!==n||turn!==expected||!canZero())return;overrides=['MISS','MISS','MISS'];review(board.getTurn(),true);record('manual_misses');await submit('manual')}finally{zeroPending=false;sync()}};
  const history=document.createElement('a');history.className='outline';history.href='./owner-seer-log.html';history.target='_blank';history.rel='noopener';history.textContent=tr('SEER-historikk','SEER history');download.after(history);
  start.textContent=tr('Koble til Payload Helper','Connect Payload Helper');start.onclick=connect;
  disconnect.onclick=()=>stop('manual_disconnect');
@@ -1070,6 +1073,7 @@ function makePanel(Core,args){
   const c=context();if(online&&!busy&&phase==='waiting'&&boardReady&&!collecting&&c&&c.state!==lastSubmitted)armTurn(c,'verified_reset');const active=online&&valid()&&['capture','review'].includes(phase);layout(online||connecting,!!socket);
   normal.hidden=!!socket||connecting;normal.disabled=busy;start.hidden=!!socket||connecting;start.disabled=busy;disconnect.hidden=!socket&&!connecting;disconnect.disabled=busy;
   arm.hidden=!online||phase!=='waiting'||!c||c.state===lastSubmitted||boardReady||collecting;arm.disabled=busy;finish.hidden=!active||phase!=='capture'||collecting;finish.disabled=busy||!!picker;send.hidden=!active||phase!=='review'||(autoReview&&boardReady&&!collecting&&!!resolved(c));send.disabled=busy||!!picker||!resolved(c);download.disabled=!log.length;
+  zero.hidden=!canZero();zero.disabled=zeroPending;
   $('saFooter').classList.toggle('seer-initial-start',!arm.hidden);
   const h=shown().map(x=>x||null),names=h.map(v=>v==='D25'?'BULL':v==='S25'?'25':v==='MISS'?tr('BOM','MISS'):v||'–');
   $('saLiveDarts').hidden=!active;$('saCompactHits').textContent=names.join(' · ');$('saTotal').hidden=!showTotal(c);$('saLiveTotal').hidden=!showTotal(c);const total=h.reduce((n,v)=>n+(Core.points(v)||0),0);$('saTotal').textContent=active&&h.some(Boolean)?total+' P':'–';$('saLiveTotal').textContent=h.some(Boolean)?total+' P':'';
