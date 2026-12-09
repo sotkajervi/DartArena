@@ -68,7 +68,7 @@
    return {blocked,sync,recovered};
  }
  const prepare=async load=>{
-   await load('./seer-live-501.js?v=20261209-perf1',()=>!!window.DartArenaSeerLive501);
+   await load('./seer-live-501.js?v=20261209-order1',()=>!!window.DartArenaSeerLive501);
    await load('./seer-local-special.js?v=20261205-x01all1',()=>!!window.DartArenaSeerSpecial);
  };
  function bootSixty(){

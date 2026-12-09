@@ -91,6 +91,39 @@
      return null;
    }};
  }
+ // Short, visit-scoped reorder window. Only timed active-visit events
+ // enter the queue; empty/calibration barriers and untimed legacy data
+ // drain it synchronously. Never process a queued capture in a new visit.
+ function createCaptureOrder({scope,onReorder=()=>{},onDrop=()=>{},schedule=setTimeout,cancel=clearTimeout,windowMs=200}={}){
+   let batch=[],key=null,timer=null,sequence=0;
+   function clear(){if(timer!==null){cancel(timer);timer=null}batch=[];key=null}
+   function flush(){
+     if(timer!==null){cancel(timer);timer=null}
+     const entries=batch,expected=key;batch=[];key=null;
+     const ordered=entries.slice().sort((a,b)=>a.stamp-b.stamp||a.sequence-b.sequence);
+     if(ordered.some((e,i)=>e!==entries[i])&&scope()===expected)onReorder(ordered.length);
+     for(const e of ordered){
+       if(!expected||scope()!==expected){onDrop(e.time);continue}
+       e.run();
+     }
+   }
+   function push(time,run,barrier=false){
+     const current=scope();
+     if(batch.length&&key!==current){for(const e of batch)onDrop(e.time);clear()}
+     const stamp=time?.unit==='ns'?time.rpi_capture_finished_time:null;
+     if(!current||barrier||!Number.isFinite(stamp)||stamp<=0||
+        (Number.isFinite(time?.rpi_to_api_duration)&&time.rpi_to_api_duration>5e9)){
+       if(batch.length)flush();
+       if(current&&scope()!==current){onDrop(time);return}
+       run();return;
+     }
+     // Limit memory and latency even if the upstream emits a burst.
+     if(batch.length>=32){flush();if(scope()!==current){onDrop(time);return}}
+     if(!batch.length){key=current;timer=schedule(flush,windowMs)}
+     batch.push({time,stamp,run,sequence:sequence++});
+   }
+   return {push,clear,flush};
+ }
  function handTiming(input){
    if(typeof input==='string'){try{input=JSON.parse(input)}catch{return null}}
    return readCaptureTiming(input?.time);
@@ -573,7 +606,7 @@
  }
  function mountVisitPanel({element,db,account,context,commit,layout,resolveResult,logFormat,logPrefix,showTotal=()=>true,renderPreview,postCommitGuardMs=0}){
    const Core=window.DartArenaSeerCore;
-   let performance=null,captureGuard=Core.createCaptureGuard(),calibrationBoundary=false,calibrationReview=false;
+   let performance=null,captureGuard=Core.createCaptureGuard(),captureOrder=null,calibrationBoundary=false,calibrationReview=false;
    const en=window.DartArenaI18n?.getLanguage?.()==='en',tr=(no,yes)=>en?yes:no;
    const $=Core.buildCompactPanel(element,tr);
    element.setAttribute('data-no-i18n','');
@@ -609,6 +642,7 @@
      closePicker();sync();
    });
    function guard(reason='',verified=false){
+     captureOrder?.clear();
      holdUntil=0;collecting=false;calibrationBoundary=false;calibrationReview=false;
      closePicker();clearPending();removalWatch.cancel();recovery.reset();diagnostic.reset();hitDiagnostic.reset();recoveryHint='';verifiedRecovery=null;phase='guard';bound=null;overrides=[null,null,null];occupied=false;startupAllowed=false;sawMiss=false;sawOther=false;notice=reason;
      if(visit){visit.remove();visit.emptyStreak=0;visit.lastEmpty=false;visit.startupEmptyAt=null;if(verified){visit.awaitEmpty=false;visit.rearmAfter=0;visit.manualAfter=0}}
@@ -706,6 +740,7 @@
      }else clearPending();
    }
    function stop(reason='manual_disconnect'){
+     captureOrder?.clear();captureOrder=null;
      if(socket||connecting)record(reason);
      performance?.close();performance=null;
      authEpoch++;const previous=socket;socket=null;connecting=false;connected=false;Core.closeSocket(previous);
@@ -739,9 +774,12 @@
        s.on('join_refused',()=>{if(socket===s)stop('join_refused')});
        s.on('calibration-successfully',()=>{if(socket===s){record('calibration-successfully');sync()}});
        for(const name of ['calibration-failed','board-calibration-error'])s.on(name,()=>{if(socket===s)stop(name)});
+       const order=Core.createCaptureOrder({scope:()=>socket===s&&active()&&phase==='capture'&&!picker&&!confirmationPending&&!calibrationBoundary&&!overrides.some(h=>h!==null)?bound:null,onReorder:count=>record('capture_reordered',{count}),onDrop:time=>{if(socket===s)record('capture_ignored',{reason:'visit_boundary',time})}});captureOrder=order;
        s.on('hand_detected',input=>{
          if(socket!==s||!owner||!connected)return;
-         const rejected=captureGuard.accept(Core.handTiming(input));if(rejected){record('capture_ignored',{reason:rejected,type:'hand_detected'});return}
+         const time=Core.handTiming(input);order.push(time,()=>{
+         if(socket!==s||!owner||!connected)return;
+         const rejected=captureGuard.accept(time);if(rejected){record('capture_ignored',{reason:rejected,type:'hand_detected',time});return}
          if(committing){commitDirty=true;return}
          if(!active()||!(occupied||tracked().some(Boolean)||overrides.some(Boolean)))return;
          const wasCollecting=collecting,hadEmpty=lastCompleteEmpty||visit.lastEmpty||phase==='resolve';
@@ -751,12 +789,16 @@
          Core.invalidateEmpty(visit);lastCompleteEmpty=false;
          clearPending();removalWatch.cancel();
          if(phase==='resolve')phase='capture';
-         if(!wasCollecting||hadEmpty)record('hand_detected',{phase,proposal:proposal(),emptyReset:hadEmpty});
+         if(!wasCollecting||hadEmpty)record('hand_detected',{phase,proposal:proposal(),emptyReset:hadEmpty,time});
          sync();
+         });
        });
        s.on('score',input=>{
          if(socket!==s||!owner||!connected)return;lastPing=Date.now();
          const score=Core.cleanScore(input,aliases.alias);performance?.capture(input,score);if(!score?.throwId||visit.seen.has(score.throwId))return;
+         const barrier=Core.completeEmptySnapshot(score)||score.calibrationError||!score.calibrationId||visit.calibrationId!==score.calibrationId;
+         order.push(score.time,()=>{
+         if(socket!==s||!owner||!connected||visit.seen.has(score.throwId))return;
          const rejected=captureGuard.accept(score.time);if(rejected){record('capture_ignored',{reason:rejected,type:'score',score});return}
          if(Core.emptyCameraCount(score)===3&&!Core.completeEmptySnapshot(score))record('three_camera_empty_shadow',{throwId:score.throwId,additionalCapture:score.additionalCapture,phase});
          sync();if(socket!==s)return;
@@ -824,6 +866,7 @@
          }
          if(verifiedRecovery){const v=proposal()[verifiedRecovery.dart-1];if(v&&v!==verifiedRecovery.hit){record('recovery_conflict',{dart:verifiedRecovery.dart,hit:verifiedRecovery.hit,direct:v});verifiedRecovery=null;recoveryHint=''}}
          record('score',{score,proposal:proposal(),phase});sync();
+         },barrier);
        });
        timer=setInterval(sync,Core.timing.pollMs);s.connect();sync();
      }catch{if(ticket===authEpoch){stop('connect_error');notice=tr('Kunne ikke koble til SEER.','Could not connect to SEER.');sync()}}
@@ -873,5 +916,5 @@
    window.addEventListener('pagehide',()=>{autoAttempted=true;stop('page_left')});
    element.hidden=false;sync();return {sync,stop,reset(){stop('match_reset');autoAttempted=false;sync()}};
  }
- return Object.freeze({recoverUnresolvedDuringRemoval,createCaptureGuard,handTiming,emptyCameraCount,createPerformance,readPerformance,summarizePerformance,mountVisitPanel,timing,points,missEvidence,createTracker,select,earlyResolvedVisit,resolveVisit,cleanScore,aliaser,hasBoardDart,completeEmptySnapshot,hasEmptyEvidence,hasRemovalEvidence,createSingleDartRecovery,createRemovalDiagnostic,createHitEvidenceDiagnostic,mergeVerifiedRecovery,tryStartupRearm,createStartupWatch,createRemovalWatch,loadDependencies,createSocket,closeSocket,join,hasScoreData,confirmAdditionalEmpty,invalidateEmpty,readBoardStatus,connectionFault,renderConnectionStatus,buildCompactPanel});
+ return Object.freeze({recoverUnresolvedDuringRemoval,createCaptureGuard,createCaptureOrder,handTiming,emptyCameraCount,createPerformance,readPerformance,summarizePerformance,mountVisitPanel,timing,points,missEvidence,createTracker,select,earlyResolvedVisit,resolveVisit,cleanScore,aliaser,hasBoardDart,completeEmptySnapshot,hasEmptyEvidence,hasRemovalEvidence,createSingleDartRecovery,createRemovalDiagnostic,createHitEvidenceDiagnostic,mergeVerifiedRecovery,tryStartupRearm,createStartupWatch,createRemovalWatch,loadDependencies,createSocket,closeSocket,join,hasScoreData,confirmAdditionalEmpty,invalidateEmpty,readBoardStatus,connectionFault,renderConnectionStatus,buildCompactPanel});
 });
