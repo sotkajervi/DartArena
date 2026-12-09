@@ -465,6 +465,7 @@ test('Native local 501 against bot: one engine, automatic removal, bot turn isol
   a.equal(await p.locator('#localOpponentType').inputValue(),'bot');
   await p.locator('#localName1').fill('Native player');
   await p.locator('#localStarter').selectOption('0');
+  await p.locator('#localBestOf').selectOption('1');
   await p.locator('#localSetupForm button[type="submit"]').click();
   await p.waitForFunction(()=>document.querySelector('#saDetails summary strong')?.textContent==='SEER · Helper');
   await p.waitForFunction(()=>typeof window.mockScore==='function');
@@ -487,7 +488,21 @@ test('Native local 501 against bot: one engine, automatic removal, bot turn isol
   a.equal(saved,true);
   await p.locator('#saDetails summary').click();
   await p.locator('#saManual').click();
-  a.equal(await p.locator('#localScoreInput').isVisible(),true);
+  await p.locator('#localScoreInput').waitFor({state:'visible'});
+  await p.locator('#localScoreInput').fill('180');await p.locator('#localSubmit').click();
+  await p.locator('#localScoreInput').waitFor({state:'visible'});
+  await p.locator('#localScoreInput').fill('141');await p.locator('#localSubmit').click();
+  await p.locator('#localCheckout').waitFor({state:'visible'});
+  await p.locator('#localCheckoutDarts').selectOption('3');
+  await p.locator('#localCheckoutForm').evaluate(el=>el.requestSubmit());
+  await p.waitForFunction(()=>JSON.parse(localStorage.getItem('dartarena-local-h2h-state-v1')).status==='finished');
+  await p.locator('#daLocalResultReview').click();
+  a.equal(await p.locator('#localEntryCard').isVisible(),false);
+  await p.locator('#saMatchLog').waitFor({state:'visible'});
+  const [download]=await Promise.all([p.waitForEvent('download'),p.locator('#saMatchLog').click()]);
+  a.match(download.suggestedFilename(),/^seer-helper-local-x01-.*\.json$/);
+  const exported=JSON.parse(fs.readFileSync(await download.path(),'utf8'));
+  a.ok(exported.events.some(e=>e.event==='visit_confirmed'&&e.accepted));
   a.deepEqual(errors,[]);
  }finally{await browser.close()}
 });
