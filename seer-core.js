@@ -71,6 +71,100 @@
        observations:obs.map(o=>Object.fromEntries(['Cam','darts','dx','dy','bbx','bby','c','score','multiplier','base_score'].filter(k=>Number.isFinite(o?.[k])).map(k=>[k,o[k]])))};
    }
 
+
+ // Owner-only passive telemetry. Browser-local, hourly aggregates; never send data,
+ // keep raw capture IDs, board IDs, images, or change the scoring decisions.
+ const performanceFields=['captures','occupied','empty','duplicates','outOfOrder','calibrationErrors','calibrationEvents','visits','darts','corrected','unresolved','assumed','postEdits','handEvents','disconnects','uploadN','uploadSum','analysisN','analysisSum','totalN','totalSum'];
+ const performanceKey=user=>'dartarena-seer-performance-v1:'+user+':';
+ const hour=3600000,retention=30*24*hour;
+ function readPerformance(user,storage,now=Date.now()){
+   const rows=[],prefix=performanceKey(user);
+   try{for(let i=storage.length-1;i>=0;i--){
+     const key=storage.key(i);if(!key?.startsWith(prefix))continue;
+     let row;try{row=JSON.parse(storage.getItem(key))}catch{continue}
+     if(!row||!Number.isFinite(row.at)||row.at+hour<=now-retention){storage.removeItem(key);continue}
+     if(row.at>now+hour||typeof row.session!=='string'||!row.counts)continue;
+     rows.push({at:row.at,session:row.session,mode:String(row.mode||'SEER').slice(0,64),
+       counts:Object.fromEntries(performanceFields.map(k=>[k,Number.isFinite(row.counts[k])&&row.counts[k]>=0?row.counts[k]:0])),
+       corrections:Object.fromEntries(Object.entries(row.corrections||{}).filter(([k,v])=>points(k)!==null&&Number.isFinite(v)&&v>=0))});
+   }}catch{}
+   return rows.sort((a,b)=>a.at-b.at);
+ }
+ function summarizePerformance(rows){
+   const counts=Object.fromEntries(performanceFields.map(k=>[k,0])),corrections={};
+   for(const row of rows){for(const k of performanceFields)counts[k]+=row.counts[k]||0;
+     for(const [k,v] of Object.entries(row.corrections||{}))corrections[k]=(corrections[k]||0)+v;}
+   return {counts,corrections,uploadMs:counts.uploadN?counts.uploadSum/counts.uploadN:null,
+     analysisMs:counts.analysisN?counts.analysisSum/counts.analysisN:null,totalMs:counts.totalN?counts.totalSum/counts.totalN:null};
+ }
+ function createPerformance(user,mode,options={}){
+   const noop={capture(){},event(){},flush(){},close(){}};
+   try{
+     const storage=options.storage??window.localStorage,now=options.now||Date.now,
+       schedule=options.schedule||setTimeout,cancel=options.cancel||clearTimeout;
+     if(!user||!storage)return noop;
+     const session=options.session||now().toString(36)+'-'+Math.random().toString(36).slice(2);
+     const prefix=performanceKey(user);let row=null,timer=null,closed=false,lastCapture=-Infinity;
+     const seen=new Set();
+     // Bound disk usage and lifetime. Do this only at connection setup, not per frame.
+     const old=readPerformance(user,storage,now());
+     if(old.length>1000){
+       const cutoff=old.slice(0,old.length-1000);
+       for(const r of cutoff)try{storage.removeItem(prefix+r.session+':'+r.at)}catch{}
+     }
+     function flush(){if(timer!==null){cancel(timer);timer=null}if(!row)return;
+       try{storage.setItem(prefix+session+':'+row.at,JSON.stringify(row))}catch{}}
+     function bucket(){
+       const at=Math.floor(now()/hour)*hour;
+       if(row?.at!==at){flush();row={at,session,mode:String(mode||'SEER').slice(0,64),counts:Object.fromEntries(performanceFields.map(k=>[k,0])),corrections:{}}}
+       if(timer===null)timer=schedule(flush,5000);
+       return row;
+     }
+     function capture(input,score){
+       if(closed||!score?.throwId)return;
+       try{
+         const b=bucket(),c=b.counts;
+         if(seen.has(score.throwId)){c.duplicates++;return}
+         seen.add(score.throwId);if(seen.size>2048)seen.delete(seen.values().next().value);
+         c.captures++;
+         const occupied=score.observations.some(o=>o.dx||o.dy);
+         if(occupied)c.occupied++;else if(completeEmptySnapshot(score))c.empty++;
+         if(score.calibrationError)c.calibrationErrors++;
+         const payload=typeof input==='string'?JSON.parse(input):input,t=payload?.[1]?.time;
+         if(t?.unit!=='ns')return;
+         const stamp=t.rpi_capture_finished_time;
+         if(Number.isFinite(stamp)&&stamp>0){if(stamp<lastCapture)c.outOfOrder++;lastCapture=Math.max(lastCapture,stamp)}
+         // Measure all nonempty captures, not individual darts or camera latency.
+         if(!occupied||score.calibrationError)return;
+         for(const [field,prefix] of [['rpi_to_api_duration','upload'],['api_duration','analysis'],['total_duration','total']]){
+           const n=t[field];if(Number.isFinite(n)&&n>=0&&n<=3600e9){c[prefix+'N']++;c[prefix+'Sum']+=n/1e6}
+         }
+       }catch{}
+     }
+     function event(name,extra={}){
+       if(closed)return;
+       try{
+         if(!['visit_confirmed','correction','visit_corrected','hand_detected','calibration-successfully','calibration-failed','board-calibration-error','calibration_error','calibration_changed','disconnected','heartbeat_timeout','connect_error','join_refused'].includes(name))return;
+         const b=bucket(),c=b.counts;
+         if(name==='visit_confirmed'){
+           const v=extra.confirmation,h=v?.hits;if(!Array.isArray(h))return;
+           c.visits++;c.darts+=h.length;
+           const assumed=new Set(v.assumedMisses||[]);c.assumed+=assumed.size;
+           c.unresolved+=h.filter((_,i)=>v.proposal?.[i]==null&&!assumed.has(i+1)).length;
+         }else if(name==='correction'){
+           c.corrected++;const h=extra.correction?.hit;
+           if(points(h)!==null)b.corrections[h]=(b.corrections[h]||0)+1;
+         }else if(name==='visit_corrected')c.postEdits++;
+         else if(name==='hand_detected')c.handEvents++;
+         else if(name==='calibration-successfully')c.calibrationEvents++;
+         else if(['calibration-failed','board-calibration-error','calibration_error','calibration_changed'].includes(name))c.calibrationErrors++;
+         else c.disconnects++;
+       }catch{}
+     }
+     return {capture,event,flush,close(){flush();closed=true}};
+   }catch{return noop}
+ }
+
  function aliaser(){const ids=new Map();const alias=v=>{if(!ids.has(v))ids.set(v,'id-'+(ids.size+1));return ids.get(v)};return {alias,clear:()=>ids.clear()}}
  function hasBoardDart(tracker){return !!tracker&&[...tracker.darts.values()].some(d=>[...d.anchors.values()].some(o=>points(o.hit)!==null))}
  // A setup snapshot must explicitly show all four valid cameras empty.
@@ -433,6 +527,7 @@
  }
  function mountVisitPanel({element,db,account,context,commit,layout,resolveResult,logFormat,logPrefix,showTotal=()=>true,renderPreview,postCommitGuardMs=0}){
    const Core=window.DartArenaSeerCore;
+   let performance=null;
    const en=window.DartArenaI18n?.getLanguage?.()==='en',tr=(no,yes)=>en?yes:no;
    const $=Core.buildCompactPanel(element,tr);
    element.setAttribute('data-no-i18n','');
@@ -447,6 +542,7 @@
    const hits=()=>Core.mergeVerifiedRecovery(proposal().map((h,i)=>overrides[i]??h),verifiedRecovery);
    const active=()=>{const c=context();return owner&&connected&&['capture','resolve'].includes(phase)&&!!c&&c.state===bound&&!committing};
    function record(event,extra={}){
+     performance?.event(event,extra);
      const c=context();records.push({seq:records.length+1,at:new Date().toISOString(),event,source:'live',board,stage:c?.stage??null,player:c?.player??null,...extra});$('saLog').disabled=!records.length;
    }
    function clearPending(){if(pending!==null){clearTimeout(pending);pending=null}}
@@ -565,6 +661,7 @@
    }
    function stop(reason='manual_disconnect'){
      if(socket||connecting)record(reason);
+     performance?.close();performance=null;
      authEpoch++;const previous=socket;socket=null;connecting=false;connected=false;Core.closeSocket(previous);
      if(timer!==null){clearInterval(timer);timer=null}
      fault=Core.connectionFault(reason,tr);hasData=false;health=null;
@@ -579,6 +676,7 @@
        const fresh=await window.DartArenaSeerAccount.load();if(ticket!==authEpoch||!owner)return;
        if(!fresh?.board||fresh.userId!==account.userId)throw Error('Owner');
        await Core.loadDependencies();if(ticket!==authEpoch||!owner)return;
+       performance=Core.createPerformance(fresh.userId,logPrefix||'shared');
        visit=Core.createTracker(SeerTrackingV2,{stablePlurality:true});guard();board='board-'+(++boardIndex);record('connect_attempt');
        const s=Core.createSocket();socket=s;connecting=false;
        s.on('connect',()=>{if(socket!==s||!owner)return;connected=true;hasData=false;health=null;lastPing=Date.now();guard();firstStartPending=true;startupAllowed=!!context();record('connected');Core.join(s,fresh.board);sync()});
@@ -611,7 +709,7 @@
        });
        s.on('score',input=>{
          if(socket!==s||!owner||!connected)return;lastPing=Date.now();
-         const score=Core.cleanScore(input,aliases.alias);if(!score?.throwId||visit.seen.has(score.throwId))return;
+         const score=Core.cleanScore(input,aliases.alias);performance?.capture(input,score);if(!score?.throwId||visit.seen.has(score.throwId))return;
          sync();if(socket!==s)return;
          if(score.calibrationError){record('score',{score,proposal:proposal(),phase});stop('calibration_error');return}
          if(!hasData&&Core.hasScoreData(score)){hasData=true;record('board_data_received',{calibrationId:score.calibrationId});}
@@ -716,5 +814,5 @@
    window.addEventListener('pagehide',()=>{autoAttempted=true;stop('page_left')});
    element.hidden=false;sync();return {sync,stop,reset(){stop('match_reset');autoAttempted=false;sync()}};
  }
- return Object.freeze({mountVisitPanel,timing,points,missEvidence,createTracker,select,earlyResolvedVisit,resolveVisit,cleanScore,aliaser,hasBoardDart,completeEmptySnapshot,hasEmptyEvidence,hasRemovalEvidence,createSingleDartRecovery,createRemovalDiagnostic,createHitEvidenceDiagnostic,mergeVerifiedRecovery,tryStartupRearm,createStartupWatch,createRemovalWatch,loadDependencies,createSocket,closeSocket,join,hasScoreData,confirmAdditionalEmpty,invalidateEmpty,readBoardStatus,connectionFault,renderConnectionStatus,buildCompactPanel});
+ return Object.freeze({createPerformance,readPerformance,summarizePerformance,mountVisitPanel,timing,points,missEvidence,createTracker,select,earlyResolvedVisit,resolveVisit,cleanScore,aliaser,hasBoardDart,completeEmptySnapshot,hasEmptyEvidence,hasRemovalEvidence,createSingleDartRecovery,createRemovalDiagnostic,createHitEvidenceDiagnostic,mergeVerifiedRecovery,tryStartupRearm,createStartupWatch,createRemovalWatch,loadDependencies,createSocket,closeSocket,join,hasScoreData,confirmAdditionalEmpty,invalidateEmpty,readBoardStatus,connectionFault,renderConnectionStatus,buildCompactPanel});
 });
