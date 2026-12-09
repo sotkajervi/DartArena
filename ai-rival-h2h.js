@@ -21,7 +21,7 @@ const KEY=tournamentFixture?'dartarena-ai-rival-tournament-state-'+tournamentFix
 let state=null,pendingCheckout=null,editingIndex=null,betweenTimer=null,botTimer=null,coinBusy=false,
   botConfig=null,botRecorded=false,message='Skriv score og trykk Enter.',isError=false;
 let seerLive=null;
-const seerAllowed=!tournamentFixture&&new URLSearchParams(location.search).get('training')!=='1'&&!new URLSearchParams(location.search).has('review');
+const seerAllowed=new URLSearchParams(location.search).get('training')!=='1'&&!new URLSearchParams(location.search).has('review');
 const ui={
   setup:$('localSetup'),setupForm:$('localSetupForm'),setupError:$('localSetupError'),
   name1:$('localName1'),name2:$('localName2'),format:$('localFormat'),bestOf:$('localBestOf'),
@@ -646,11 +646,13 @@ if(!state&&/(?:[?&])opponent=bot(?:&|$)/.test(window.location?.search||''))ui.op
 updateBotFields();
 render();
 window.addEventListener('dartarena:rival-ready',()=>{if(state)render();else seerLive?.prepareSelected()});
-if(seerAllowed&&$('seer501Setup'))window.addEventListener('DOMContentLoaded',()=>{
+if(seerAllowed&&$('seer501Setup'))window.addEventListener('DOMContentLoaded',async()=>{
+  // The tournament bridge validates the fixture, participant, AI model and format.
+  if(tournamentFixture&&await window.DartArenaTournamentAiMatch?.readyForSeer?.()!==true)return;
   const S=window.DartArenaSeerLive501;if(!S||!window.DartArenaSeerAccount)return;
   seerLive=S.mount({
     setup:$('seer501Setup'),panel:$('seer501Panel'),format:ui.format,
-    modeKey:'dartarena-seer-ai-rival-mode-v1:'+rivalStorageFormat,autoStartDefault:true,showManualPanel:()=>!!botConfig,
+    modeKey:tournamentFixture?'dartarena-seer-ai-rival-tournament-mode:'+tournamentFixture:'dartarena-seer-ai-rival-mode-v1:'+rivalStorageFormat,autoStartDefault:true,showManualPanel:()=>!!botConfig,
     context:()=>botConfig&&state?.turn===0&&canEnterHumanScore()&&S.supportsMatch(state)&&!ui.score.value.trim()&&$('aiRivalNewMatchDialog')?.hidden!==false?state:null,
     current:()=>state,
     manual(enabled){if(!state)return;const human=state.status==='playing'&&(!botConfig||state.turn===0);ui.scoreForm.hidden=!human||!enabled;ui.keypad.hidden=!human||!enabled;ui.score.disabled=!human||!enabled;ui.submit.disabled=!human||!enabled;ui.bust.disabled=!human||!enabled},

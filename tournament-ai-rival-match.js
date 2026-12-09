@@ -93,7 +93,9 @@ async function returnToTournament(){
   if(button)button.disabled=false;
  }
 }
-window.DartArenaTournamentAiMatch={returnToTournament};
+window.DartArenaTournamentAiMatch={returnToTournament,async readyForSeer(){
+  try{await initPromise;return !!fixture&&!committed}catch{return false}
+ }};
 back.addEventListener('click',event=>{event.preventDefault();returnToTournament()});
 window.addEventListener('dartarena:practice-save',()=>{save().catch(e=>{note.textContent=e.message||String(e)})});
 initPromise=init();
