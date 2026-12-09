@@ -196,6 +196,9 @@ test('owner 501 connects with stored ID, auto scores once, removes automatically
   await p.evaluate(()=>{window.mockScore('hand_detected',{});window.mockScore('hand_detected',{});window.mockScore('score',[{id:'hand-phantom'},{calibration_id:'c'},...[0,1,2,3].map(Cam=>({Cam,darts:1,dx:400+Cam*10,dy:400,score:5,base_score:5,multiplier:1}))])});
   a.equal(await p.locator('#saTileHit2').textContent(),'BULL');
   await p.waitForTimeout(600);a.equal(await p.locator('#localScore1').textContent(),'170');
+  await p.evaluate(()=>{window.empty();window.mockScore('hand_detected',{});window.mockScore('hand_detected',{})});
+  await p.waitForTimeout(800);a.equal(await p.locator('#localScore1').textContent(),'170');
+  a.equal(await p.locator('#saTileHit2').textContent(),'BULL');
   await p.evaluate(()=>window.mockScore('score',[{id:'hand-confirmed-empty'},{calibration_id:'c',is_additional_capture:1},...[0,1,2,3].map(Cam=>({Cam,darts:0,dx:0,dy:0,score:0}))]));await p.waitForFunction(()=>JSON.parse(localStorage.getItem('dartarena-local-h2h-state-v1')).status==='finished');
   await p.waitForFunction(()=>document.querySelector('#saConnection').textContent.includes('Manuell')||document.querySelector('#saConnection').textContent.includes('Manual'));
   await p.evaluate(()=>{window.mockScore('ping');window.empty()});
@@ -215,7 +218,8 @@ test('owner 501 connects with stored ID, auto scores once, removes automatically
   a.equal(exported.gameFormat,170);
   a.equal(exported.format,'dartarena-seer-v1');
   a.equal(exported.events.filter(e=>e.event==='visit_confirmed').at(-1).confirmation.kind,'checkout');
-  a.equal(exported.events.filter(e=>e.event==='hand_detected').length,1);
+  a.equal(exported.events.filter(e=>e.event==='hand_detected').length,2);
+  a.ok(exported.events.some(e=>e.event==='hand_detected'&&e.emptyReset===true));
   a.ok(exported.events.some(e=>e.event==='collecting_score_ignored'));
   a.ok(exported.events.some(e=>e.event==='additional_empty_confirmed'));
   a.equal(exported.events.at(-1).event,'match_finished');
