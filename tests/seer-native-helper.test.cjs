@@ -46,7 +46,7 @@ test('Native history quota failure does not throw into scoring',()=>{
  storage.setItem=()=>{throw Error('quota')};a.equal(archive.append(id,1,{event:'score'}),false);
 });
 
-test('Native helper covers known online adapters, while tournament scope remains unchanged',()=>{
+test('Native helper covers known online adapters and supported tournament formats',()=>{
  const {nativeHelperMode:mode}=require('../seer-core.js'),prefix='dartarena-seer-';
  for(const [host,expected] of Object.entries({
   'online-x01_170':'online-170','online-x01_301':'online-301','online-x01_501':'online',
@@ -58,7 +58,9 @@ test('Native helper covers known online adapters, while tournament scope remains
  }))a.equal(mode(prefix+host),expected,host);
  a.equal(mode(prefix+'tournament-x01_501',true),'tournament');
  a.equal(mode(prefix+'tournament-x01_170',true),'tournament-170');
- for(const host of ['tournament-x01_301','tournament-x01_1001','online-61','online-jdc','online-chicago_1','online-x01_501'])a.equal(mode(prefix+host,true),null,host);
+ for(const [host,expected] of Object.entries({'tournament-x01_301':'tournament-301','tournament-x01_1001':'tournament-1001','tournament-chicago_1':'tournament-chicago-1','tournament-chicago_3':'tournament-chicago-3','online-cricket':'tournament-chicago-cricket','tournament-rival':'tournament-rival'}))a.equal(mode(prefix+host,true),expected,host);
+ for(const host of ['tournament-x01_2001','tournament-chicago_2','online-61','online-jdc','online-chicago_1','online-x01_501','online-pentathlon','online-half-it-standard','online-half-it-dartcounter'])a.equal(mode(prefix+host,true),null,host);
+ a.equal(mode(prefix+'tournament-rival'),null);
  for(const host of ['local-501','online-x01_601','online-chicago_2','online-unknown','tournament-x01_501'])a.equal(mode(prefix+host),null,host);
 });
 
