@@ -1115,14 +1115,18 @@ function makePanel(Core,args){
          if(phase==='capture'&&valid()&&!busy){if(u.endedTurn.dartsDetected>0||overrides.some(Boolean))review(u.endedTurn);else pending=null}
        }
      }
-     else if(collecting){decision='hand_ignored'; /* ignore all scoring data until the vendor reset */}
-     else if(phase==='capture'&&valid()&&!busy){
+     else if(collecting){
+       // Let the vendor remember darts seen during removal without carrying
+       // them into the following visit (documented ignorePayload option).
+       board.ignorePayload(p,{carryOver:false});decision='hand_ignored';
+     }else if(phase==='capture'&&valid()&&!busy){
        boardReady=false;
-       if(board.isTooOld(p)){decision='tooOld';board.ignorePayload(p,{carryOver:false})}
-       else decision=board.addPayload(p).type;
+       // Vendor addPayload already applies its own age and reset checks.
+       decision=board.addPayload(p).type;
      }else{
-       // Never score an opponent's darts or frames during an outstanding write.
-       // A non-reset payload invalidates the previous clear-board evidence.
+       // The game host owns turn identity. Non-scoring frames must never
+       // become darts for a different player or an outstanding commit.
+       board.ignorePayload(p,{carryOver:false});
        boardReady=false;cancelAuto();
        if(phase==='review'&&!busy){autoReview=false;record('auto_review_cancelled',{throwId})}
      }
