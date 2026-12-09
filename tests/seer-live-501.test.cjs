@@ -466,3 +466,40 @@ test('lobby health consumes documented ping fields without guessing units or exp
  a.equal(p.signal,'-60 dBm · Good');a.equal(p.download,'40 Mbps');a.equal(p.upload,'10 Mbps');a.equal(p.lastCalibrationAt,1756631401000);a.equal(p.firmware,'1.4.2');a.equal(p.current_ssid,undefined);
  a.equal(Lobby.pingInfo({wifi:{signal_dbm:-65,throughput_mbps:12}}).throughput,12);
 });
+
+
+test('P3 reorders real capture timestamp pairs from Dec 9 P2 log without changing strict guard',()=>{
+ const Core=require('../seer-core'),assert=require('node:assert/strict');
+ let timer=null;const visit={},guard=Core.createCaptureGuard(),accepted=[],rejected=[],reordered=[];
+ const order=Core.createCaptureOrder({scope:()=>visit,schedule:f=>{timer=f;return 1},cancel:()=>{timer=null},onReorder:n=>reordered.push(n)});
+ // Actual 07:21:13.087Z export: sequence, capture timestamp, arrival delta.
+ const pairs=[[156,1796800155361653200,158,1796800155160257300,76],[160,1796800157397783600,162,1796800157189328000,59],[174,1796800178136898300,176,1796800177766801700,140],[426,1796800489193657900,428,1796800488937303000,39],[716,1796800795214434800,718,1796800794984823600,168]];
+ for(const [newer,ns,older,os,delay] of pairs){
+   assert.ok(delay<200);const push=(id,stamp)=>{const time={unit:'ns',rpi_capture_finished_time:stamp};order.push(time,()=>{const error=guard.accept(time);(error?rejected:accepted).push(id)})};
+   push(newer,ns);push(older,os);assert.ok(timer);timer();
+ }
+ assert.deepEqual(accepted,pairs.flatMap(p=>[p[2],p[0]]));assert.deepEqual(rejected,[]);assert.equal(reordered.length,5);
+});
+test('P3 drains before empty, calibration or untimed boundary and preserves stale upload guard',()=>{
+ const Core=require('../seer-core'),assert=require('node:assert/strict');
+ let timer;const visit={},guard=Core.createCaptureGuard(),seen=[];
+ const order=Core.createCaptureOrder({scope:()=>visit,schedule:f=>{timer=f;return 1},cancel:()=>{timer=null}});
+ const push=(id,stamp,barrier=false,upload=0)=>{const t=stamp===null?null:{unit:'ns',rpi_capture_finished_time:stamp,rpi_to_api_duration:upload};order.push(t,()=>seen.push([id,guard.accept(t)]),barrier)};
+ push('score',20);push('hand',30);push('older',10);push('empty',40,true);
+ assert.deepEqual(seen,[['older',null],['score',null],['hand',null],['empty',null]]);
+ push('late',35);timer();assert.deepEqual(seen.at(-1),['late','out_of_order']);
+ push('stale',50,false,5e9+1);assert.deepEqual(seen.at(-1),['stale','stale_upload']);
+ push('queued',60);push('legacy',null);assert.deepEqual(seen.slice(-2),[['queued',null],['legacy',null]]);
+});
+test('P3 queued events cannot cross visit, manual review, or disconnect boundaries',()=>{
+ const Core=require('../seer-core'),assert=require('node:assert/strict');
+ let scope={},timer=null;const seen=[],drops=[];
+ const order=Core.createCaptureOrder({scope:()=>scope,schedule:f=>{timer=f;return 1},cancel:()=>{timer=null},onDrop:t=>drops.push(t)});
+ const push=id=>order.push({unit:'ns',rpi_capture_finished_time:id},()=>seen.push(id));
+ push(1);scope={};push(2);timer();assert.deepEqual(seen,[2]);assert.equal(drops.length,1);
+ push(3);scope=null;timer();assert.deepEqual(seen,[2]);assert.equal(drops.length,2);
+ scope={};push(4);order.clear();assert.equal(timer,null);assert.deepEqual(seen,[2]);
+ // Context may change while draining. Do not execute remaining events.
+ order.push({unit:'ns',rpi_capture_finished_time:5},()=>{seen.push(5);scope={}});push(6);timer();
+ assert.deepEqual(seen,[2,5]);assert.equal(drops.length,3);
+});

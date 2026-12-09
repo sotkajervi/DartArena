@@ -70,7 +70,7 @@
    const restoredMatch=current()?.id||null;
    let selectedMode=null,modeMatch=null,startupMatch=null,startupAllowed=false,preparing=false,preflightEmptyAt=null,firstStartPending=false,setupChoice=false,picker=null,editDraft=null,editState=null;
    // A normal recalibration is not a fault. Never associate physical tracks across calibration epochs.
-   let calibrationBoundary=false,calibrationReview=false,reviewApproved=false,lastCompleteEmpty=false,captureGuard=Core.createCaptureGuard();
+   let calibrationBoundary=false,calibrationReview=false,reviewApproved=false,lastCompleteEmpty=false,captureGuard=Core.createCaptureGuard(),captureOrder=null;
    // Owner-only SEER is already enforced by the account adapter; only exact-triplet recovery can affect scoring.
    const recoveryTest=true;
    const recovery=Core.createSingleDartRecovery(),diagnostic=Core.createRemovalDiagnostic(),hitDiagnostic=Core.createHitEvidenceDiagnostic();let recoveryHint='',verifiedRecovery=null;
@@ -170,7 +170,7 @@
      identity:()=>bound,finish:()=>finishRemoval('empty_board')
    });
    function watchRemoval(){removalWatch.sync()}
-   function guard(reason,reset=true){collecting=false;recovery.reset();diagnostic.reset();hitDiagnostic.reset();recoveryHint='';verifiedRecovery=null;cancelEdit();lastCompleteEmpty=false;calibrationBoundary=false;calibrationReview=false;reviewApproved=false;closePicker();startupWatch.cancel();startupAllowed=false;clearPending();clearEmpty();boardOccupied=false;sawMiss=false;sawOther=false;removedBy=null;bound=null;overrides=[null,null,null];phase='guard';notice=reason||'';if(reset&&tracker)tracker.remove()}
+   function guard(reason,reset=true){captureOrder?.clear();collecting=false;recovery.reset();diagnostic.reset();hitDiagnostic.reset();recoveryHint='';verifiedRecovery=null;cancelEdit();lastCompleteEmpty=false;calibrationBoundary=false;calibrationReview=false;reviewApproved=false;closePicker();startupWatch.cancel();startupAllowed=false;clearPending();clearEmpty();boardOccupied=false;sawMiss=false;sawOther=false;removedBy=null;bound=null;overrides=[null,null,null];phase='guard';notice=reason||'';if(reset&&tracker)tracker.remove()}
    function waitRemoval(reason){closePicker();clearPending();clearEmpty();bound=null;phase='removal';notice=reason||'';tracker?.confirm()}
    function release(){
      if(!tracker||phase!=='removal'||!Core.hasEmptyEvidence(tracker))return;
@@ -199,7 +199,7 @@
    toggle.addEventListener('change',()=>{if(!current()&&!toggle.disabled)setupChoice=toggle.checked;prepareSelected()});
    function resetSetup(){if(current())return;setupChoice=account?.defaultEnabled===true;refreshSetup();prepareSelected()}
    function stop(reason='manual_disconnect'){
-     epoch++;collecting=false;recovery.reset();diagnostic.reset();hitDiagnostic.reset();recoveryHint='';verifiedRecovery=null;cancelEdit();lastCompleteEmpty=false;calibrationBoundary=false;calibrationReview=false;reviewApproved=false;closePicker();startupWatch.cancel();startupAllowed=false;preparing=false;preflightEmptyAt=null;firstStartPending=false;clearPending();clearEmpty();boardOccupied=false;sawMiss=false;sawOther=false;removedBy=null;if(timer!==null){clearInterval(timer);timer=null}
+     captureOrder?.clear();captureOrder=null;epoch++;collecting=false;recovery.reset();diagnostic.reset();hitDiagnostic.reset();recoveryHint='';verifiedRecovery=null;cancelEdit();lastCompleteEmpty=false;calibrationBoundary=false;calibrationReview=false;reviewApproved=false;closePicker();startupWatch.cancel();startupAllowed=false;preparing=false;preflightEmptyAt=null;firstStartPending=false;clearPending();clearEmpty();boardOccupied=false;sawMiss=false;sawOther=false;removedBy=null;if(timer!==null){clearInterval(timer);timer=null}
      if(socket){log(reason);const s=socket;socket=null;Core.closeSocket(s)}
      performance?.close();performance=null;
      enabled=false;online=false;phase='off';bound=null;tracker=null;editing=false;overrides=[null,null,null];hasData=false;health=null;fault=Core.connectionFault(reason,tr);notice=fault;if(fault)$('saDetails').open=true;manual(true);sync();
@@ -346,19 +346,26 @@
        s.on('join_refused',()=>{if(s===socket)stop('join_refused')});
        s.on('calibration-successfully',()=>{if(s===socket){log('calibration-successfully');sync()}});
        for(const name of ['calibration-failed','board-calibration-error'])s.on(name,()=>{if(s===socket){log(name);stop('calibration_error');notice=tr('Kalibreringsfeil. Manuell scoring aktiv.','Calibration error. Manual scoring active.');sync()}});
+       const order=Core.createCaptureOrder({scope:()=>s===socket&&liveEditable()&&phase==='capture'&&!picker&&!calibrationBoundary&&!overrides.some(h=>h!==null)?bound:null,onReorder:count=>log('capture_reordered',{count}),onDrop:time=>{if(s===socket)log('capture_ignored',{reason:'visit_boundary',time})}});captureOrder=order;
        s.on('hand_detected',input=>{
          if(s!==socket||!online||!enabled)return;
-         const rejected=captureGuard.accept(Core.handTiming(input));if(rejected){log('capture_ignored',{reason:rejected,type:'hand_detected'});return}
+         const time=Core.handTiming(input);order.push(time,()=>{
+         if(s!==socket||!online||!enabled)return;
+         const rejected=captureGuard.accept(time);if(rejected){log('capture_ignored',{reason:rejected,type:'hand_detected',time});return}
          if(!liveEditable()||!(boardOccupied||tracked().some(Boolean)||overrides.some(Boolean)))return;
          const wasCollecting=collecting,hadEmpty=lastCompleteEmpty||tracker.lastEmpty||phase==='resolve';
          collecting=true;tracker.confirm();Core.invalidateEmpty(tracker);lastCompleteEmpty=false;
          clearPending();clearEmpty();
          if(phase==='resolve'&&removedBy==='empty_board'){phase='capture';removedBy=null;reviewApproved=false}
-         if(!wasCollecting||hadEmpty)log('hand_detected',{phase,proposal:raw(),emptyReset:hadEmpty});
+         if(!wasCollecting||hadEmpty)log('hand_detected',{phase,proposal:raw(),emptyReset:hadEmpty,time});
          sync();
+         });
        });
        s.on('score',input=>{
          if(s!==socket||!online||!enabled)return;lastPing=Date.now();const score=cleanScore(input);performance?.capture(input,score);if(!score?.throwId||tracker.seen.has(score.throwId))return;
+         const barrier=Core.completeEmptySnapshot(score)||score.calibrationError||!score.calibrationId||tracker.calibrationId!==score.calibrationId;
+         order.push(score.time,()=>{
+         if(s!==socket||!online||!enabled||tracker.seen.has(score.throwId))return;
          const rejected=captureGuard.accept(score.time);if(rejected){log('capture_ignored',{reason:rejected,type:'score',score});return}
          if(Core.emptyCameraCount(score)===3&&!Core.completeEmptySnapshot(score))log('three_camera_empty_shadow',{throwId:score.throwId,additionalCapture:score.additionalCapture,phase});
          if(score.calibrationError){log('score',{score,proposal:raw()});stop('calibration_error');notice=tr('Kalibreringsfeil. Manuell scoring aktiv.','Calibration error. Manual scoring active.');return sync()}
@@ -439,6 +446,7 @@
            startupWatch.sync();
          }
          release();sync();
+         },barrier);
        });
        timer=setInterval(sync,Core.timing.pollMs);s.connect();
      }catch{if(ticket===epoch){stop('connect_error');notice=tr('SEER kunne ikke startes. Manuell scoring aktiv.','SEER could not start. Manual scoring active.');sync()}}
