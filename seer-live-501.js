@@ -513,7 +513,7 @@
    const {setup,panel,format,current}=options;
    const toggle=setup.querySelector('#seer501Toggle'),hint=setup.querySelector('#seer501SetupHint');
    const tournament=String(options.modeKey||'').includes('tournament-mode:')||new URLSearchParams(location.search).has('tournamentAiMatch');
-   if(tournament)return mount(options);
+   if(tournament&&options.tournamentValidated!==true)return mount(options);
    let controller=null,queuedStart=false,closed=false,nativeChosen=false;
    const tr=(no,en)=>window.DartArenaI18n?.getLanguage?.()==='en'?en:no;
    function switchButton(a,helper){
@@ -543,12 +543,12 @@
    }).catch(()=>{if(!closed&&!controller&&!nativeChosen)controller=mount(options);else if(nativeChosen){panel.hidden=true;options.manual(true);console.warn('Native local SEER unavailable; manual scoring remains active')}});
    return {sync:()=>controller?.sync(),active:()=>!!controller?.active(),stop:()=>controller?.stop(),resetSetup:()=>controller?.resetSetup(),prepareSelected:()=>controller?.prepareSelected(),startSelected(){if(controller)controller.startSelected();else queuedStart=true}};
  }
- function mountNativeX01({setup,panel,format,context,current,manual,engine,submit,correct,modeKey='dartarena-seer-local-501-mode-v1',autoStartDefault=false,showManualPanel=()=>false},account){
+ function mountNativeX01({setup,panel,format,context,current,manual,engine,submit,correct,modeKey='dartarena-seer-local-501-mode-v1',autoStartDefault=false,showManualPanel=()=>false,tournamentValidated=false},account){
    const $=id=>document.getElementById(id),toggle=$('seer501Toggle'),hint=$('seer501SetupHint');
    const tr=(no,en)=>window.DartArenaI18n?.getLanguage?.()==='en'?en:no;
    let enabled=false,host=null,matchId=null,revoked=false,selectedMode=null,setupChoice=account.defaultEnabled===true,initializing=false,edit=null,editingBox=null;
    const rival=location.pathname.endsWith('/ai-rival-501.html');
-   const prefix=rival?'dartarena-seer-local-rival':'dartarena-seer-local-x01';
+   const prefix=tournamentValidated?'dartarena-seer-tournament-rival':rival?'dartarena-seer-local-rival':'dartarena-seer-local-x01';
    function remember(mode){const s=current();if(!s||!supportsMatch(s))return;selectedMode=mode;try{localStorage.setItem(modeKey,JSON.stringify({match:s.id,user:account.userId,mode}))}catch{}}
    function read(s){try{const m=JSON.parse(localStorage.getItem(modeKey)||'null');return m?.match===s.id&&m.user===account.userId&&['seer','manual','unused'].includes(m.mode)?m.mode:null}catch{return null}}
    function refreshSetup(){
