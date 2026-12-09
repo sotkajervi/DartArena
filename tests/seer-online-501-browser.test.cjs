@@ -1,8 +1,8 @@
 const {test}=require('node:test'),a=require('node:assert/strict'),fs=require('node:fs'),{chromium}=require('playwright');
 const matchId='11111111-1111-4111-8111-111111111111',challengeId='22222222-2222-4222-8222-222222222222';
 const key='dartarena-seer-online-match:'+matchId+':me';
-const mime={js:'application/javascript',css:'text/css'};
-function fixture({owner=true,room=true,opted=false,game=501,tournament=false,gameConfig={}}={}){
+const mime={js:'application/javascript',mjs:'application/javascript',css:'text/css'};
+function fixture({owner=true,room=true,opted=false,game=501,tournament=false,gameConfig={},helper=false}={}){
  const setup=`
  window.calls=[];window.authChecks=0;window.visits=0;window.checkoutPrompts=0;window.holdRpc=false;
  const id=${JSON.stringify(matchId)},challenge=${JSON.stringify(challengeId)},owner=${owner};
@@ -11,7 +11,7 @@ function fixture({owner=true,room=true,opted=false,game=501,tournament=false,gam
  window.turnBack=rest=>{server={...server,turn_player_id:'me',player1_score:rest,updated_at:'v'+(++stamp)};apply(server)};
  window.DartArenaCheckout={possibleDarts:()=>[1,2,3],askDarts:async()=>{window.checkoutPrompts++;return 1}};
  const db={
-   auth:{getUser:async()=>({data:{user:{id:'me',user_metadata:{seer_board_id:'test-board',seer_default_enabled:true}}}}),onAuthStateChange:()=>{}},
+   auth:{getUser:async()=>({data:{user:{id:'me',user_metadata:{seer_board_id:'test-board',seer_default_enabled:true,seer_payload_helper_enabled:${helper}}}}}),onAuthStateChange:()=>{}},
    from(){return {select(){return this},eq(){return this},abortSignal(){return this},async maybeSingle(){return {data:{...server}}},async single(){return {data:{...server}}}}},
    rpc(name,p){
      if(name==='is_owner'){window.authChecks++;return Promise.resolve({data:owner})}
@@ -59,7 +59,7 @@ test('Online 501: explicit Owner choice, checked score revision, pending lock, o
      if(u.hostname!=='dartarena.test')return r.abort();
      const file=u.pathname.slice(1);
      if(file==='room.html'||file==='match.html'||file==='tournament-match-room.html')return r.fulfill({contentType:'text/html',body:fixture(opts)});
-     if(!/^[A-Za-z0-9_.-]+$/.test(file)||!fs.existsSync(file)||!fs.statSync(file).isFile())return r.fulfill({status:404,body:''});
+     if((!(/^[A-Za-z0-9_.-]+$/.test(file)||file==='seer/helper-panel.mjs'||/^vendor\/seer-payload-helper\/src\/[A-Za-z0-9_.-]+\.js$/.test(file)))||!fs.existsSync(file)||!fs.statSync(file).isFile())return r.fulfill({status:404,body:''});
      return r.fulfill({contentType:mime[file.split('.').pop()]||'application/octet-stream',body:fs.readFileSync(file)});
    });
    const path=opts.tournament==='fallback'?'match.html?id='+matchId+'&tournamentMatch='+challengeId:opts.tournament?'tournament-match-room.html?id='+challengeId+'&samePageDev=1':opts.room===false?'match.html?id='+matchId:'room.html?id='+challengeId+'&challengeSeamlessDev=1';
@@ -81,7 +81,7 @@ test('Online 501: explicit Owner choice, checked score revision, pending lock, o
   const kSafe=n=>n;
   // A normal player cannot activate SEER even if local preference is forged.
   {
-   const {page:p,errors}=await open({owner:false,room:false,opted:true});
+   const {page:p,errors}=await open({owner:false,room:false,opted:true,helper:true});
    await p.waitForFunction(()=>window.authChecks>0&&!!window.DartArenaX01AutoScore,null,{timeout:8000}).catch(async e=>{
      throw Error('Owner denial bootstrap: '+JSON.stringify({errors,...await p.evaluate(k=>({authChecks:window.authChecks,scoreReady:!!window.DartArenaX01AutoScore,adapterReady:!!window.DartArenaSeerOnline,accountReady:!!window.DartArenaSeerAccount,preference:sessionStorage.getItem(k),match:window.DartArenaMatchEngineState?.match(),scripts:[...document.scripts].map(s=>s.src)}),key)})+'; '+e.message)
    });
@@ -329,6 +329,42 @@ test('Online 501: explicit Owner choice, checked score revision, pending lock, o
    await p.waitForTimeout(800);a.equal(await p.evaluate(()=>window.calls.length),1);
    a.equal(await p.evaluate(k=>sessionStorage.getItem(k),key),'manual');
    await p.evaluate(()=>window.turnBack(441));await p.waitForFunction(()=>!document.querySelector('#matchScoreInput').disabled);
+   a.deepEqual(errors,[]);await p.close();
+  }
+  // Native supplier module is imported through the real shared online host.
+  // All sockets and server writes are intercepted, including checkout.
+  for(const opts of [{owner:true,room:false,opted:true,helper:true,game:501},{owner:true,room:false,opted:true,helper:true,game:170},{owner:true,room:false,opted:false,helper:true,tournament:true,game:501}]){
+   const {page:p,errors}=await open(opts);
+   await p.locator('#seerOnlineMount').waitFor();
+   if(!opts.opted)await p.locator('#saResume').click();
+   await p.waitForFunction(()=>typeof window.mockScore==='function'&&window.socketCount===1&&document.querySelector('#saConnection')?.dataset.seerState!=='connecting');
+   await p.evaluate(()=>{
+    let ms=Date.now();
+    window.helperShot=ds=>{
+     ms+=3000;const t=String(BigInt(ms)*1000000n);
+     const payload=[{id:'helper-'+ms},{calibration_id:'synthetic',time:{rpi_capture_finished_time:t,rpi_change_time:t,rpi_to_api_duration:500000000,unit:'ns'}}];
+     for(let Cam=0;Cam<4;Cam++)for(let i=0;i<3;i++){
+      const [n,m]=ds[i]||[0,1],hit=i<ds.length;
+      payload.push({Cam,darts:i+1,dx:hit?100+100*i+Cam:0,dy:hit?200+100*i+Cam:0,c:hit?200:0,bbx:hit?110+100*i+Cam:0,bby:hit?210+100*i+Cam:0,score:n*m,base_score:n,multiplier:m});
+     }
+     window.mockScore('score',payload);return payload;
+    };
+    window.helperShot([]);
+   });
+   await ready(p);
+   await p.evaluate(()=>{window.helperShot([[20,3]]);window.helperShot([[20,3],[19,1]]);window.helperShot([[20,3],[19,1],[25,2]]);window.mockScore('hand_detected',{});window.helperShot([[1,1]]);});
+   a.equal(await p.locator('#saTileHit2').textContent(),'BULL');
+   a.equal(await p.evaluate(()=>window.calls.length),0);
+   await p.evaluate(()=>{window.lastHelperReset=window.helperShot([])});
+   await p.waitForFunction(()=>window.visits===1);
+   a.equal(await p.evaluate(()=>window.calls[0].p_score),129);
+   a.equal(await p.evaluate(()=>window.DartArenaMatchEngineState.match().player1_score),opts.game-129);
+   await p.evaluate(()=>window.mockScore('score',window.lastHelperReset));
+   await p.waitForTimeout(700);a.equal(await p.evaluate(()=>window.calls.length),1);
+   await p.evaluate(()=>window.turnBack(40));await ready(p);
+   await p.evaluate(()=>{window.helperShot([[20,2]]);window.mockScore('hand_detected',{});window.helperShot([])});
+   await p.waitForFunction(()=>window.visits===2);
+   a.equal(await p.evaluate(()=>window.calls[1].p_darts),1);
    a.deepEqual(errors,[]);await p.close();
   }
  }finally{await browser.close()}
