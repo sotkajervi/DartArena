@@ -505,5 +505,101 @@
    }).catch(()=>{});
    return {sync,prepareSelected,resetSetup,active:()=>enabled,startSelected:()=>{if(toggle.checked){rememberMode('seer');if(!enabled)connect();else sync()}else{if(preparing)stop('setup_cancelled');rememberMode('unused');sync()}},stop};
  }
- return Object.freeze({supportsFormat,supportsMatch,needsDoubleIn,countedHits,needsOpeningBefore,proposal,previewVisit,removedVisit,missEvidence,select,createSingleDartRecovery:Core.createSingleDartRecovery,createRemovalDiagnostic:Core.createRemovalDiagnostic,mergeVerifiedRecovery:Core.mergeVerifiedRecovery,mount});
+
+ // Local X01 hosts keep their existing game engine, bot scheduler and replay
+ // callbacks. The selected camera implementation is decided before either
+ // panel mounts, so there is never a second live socket.
+ function mountPreferred(options){
+   const {setup,panel,format,current}=options;
+   const toggle=setup.querySelector('#seer501Toggle'),hint=setup.querySelector('#seer501SetupHint');
+   const tournament=String(options.modeKey||'').includes('tournament-mode:')||new URLSearchParams(location.search).has('tournamentAiMatch');
+   if(tournament)return mount(options);
+   let controller=null,queuedStart=false,closed=false;
+   const tr=(no,en)=>window.DartArenaI18n?.getLanguage?.()==='en'?en:no;
+   function switchButton(a,helper){
+     const b=document.createElement('button');b.type='button';b.className='outline';b.id='seerEngineChoice';
+     b.textContent=helper?tr('Vanlig SEER','Standard SEER'):'Payload Helper (beta)';
+     b.onclick=()=>{try{localStorage.setItem('dartarena-seer-native-helper-v1:'+a.userId,helper?'legacy':'helper');window.location.reload()}catch{}};
+     setup.append(b);return b;
+   }
+   window.addEventListener('pagehide',()=>{closed=true},{once:true});
+   Promise.resolve().then(()=>window.DartArenaSeerAccount.load()).then(a=>{
+     if(closed)return;
+     let helper=false;try{helper=!!a?.board&&localStorage.getItem('dartarena-seer-native-helper-v1:'+a.userId)==='helper'}catch{}
+     if(helper)controller=mountNativeX01(options,a);
+     else {
+       controller=mount(options);
+       if(a?.board){
+         const button=switchButton(a,false);
+         const b=button.cloneNode(true);b.id='saNativeHelper';b.onclick=()=>button.click();
+         const manual=panel.querySelector('#saManual'),resume=panel.querySelector('#saResume');
+         if(manual&&resume){manual.before(b);const sync=()=>{b.hidden=!manual.hidden||resume.hidden};const observer=new MutationObserver(sync);observer.observe(manual,{attributes:true,attributeFilter:['hidden']});observer.observe(resume,{attributes:true,attributeFilter:['hidden']});sync();window.addEventListener('pagehide',()=>observer.disconnect(),{once:true})}
+       }
+     }
+     if(helper)switchButton(a,true);
+     if(queuedStart)controller.startSelected();
+     controller.sync();
+   }).catch(()=>{if(!closed&&!controller)controller=mount(options)});
+   return {sync:()=>controller?.sync(),active:()=>!!controller?.active(),stop:()=>controller?.stop(),resetSetup:()=>controller?.resetSetup(),prepareSelected:()=>controller?.prepareSelected(),startSelected(){if(controller)controller.startSelected();else queuedStart=true}};
+ }
+ function mountNativeX01({setup,panel,format,context,current,manual,engine,submit,correct,modeKey='dartarena-seer-local-501-mode-v1',autoStartDefault=false,showManualPanel=()=>false},account){
+   const $=id=>document.getElementById(id),toggle=$('seer501Toggle'),hint=$('seer501SetupHint');
+   const tr=(no,en)=>window.DartArenaI18n?.getLanguage?.()==='en'?en:no;
+   let enabled=false,host=null,matchId=null,revoked=false,selectedMode=null,setupChoice=account.defaultEnabled===true,initializing=false,edit=null,editingBox=null;
+   const rival=location.pathname.endsWith('/ai-rival-501.html');
+   const prefix=rival?'dartarena-seer-local-rival':'dartarena-seer-local-x01';
+   function remember(mode){const s=current();if(!s||!supportsMatch(s))return;selectedMode=mode;try{localStorage.setItem(modeKey,JSON.stringify({match:s.id,user:account.userId,mode}))}catch{}}
+   function read(s){try{const m=JSON.parse(localStorage.getItem(modeKey)||'null');return m?.match===s.id&&m.user===account.userId&&['seer','manual','unused'].includes(m.mode)?m.mode:null}catch{return null}}
+   function refreshSetup(){
+     setup.hidden=revoked||!supportsFormat(format.value);toggle.disabled=revoked||!supportsFormat(format.value);toggle.checked=!toggle.disabled&&setupChoice;
+     hint.textContent=tr('Payload Helper: tilkobling ved kampstart.','Payload Helper: connects when the match starts.');
+   }
+   function preview(frame){
+     for(let i=0;i<2;i++){const el=$('saRest'+i);if(!el)continue;el.hidden=!frame||frame.context.player!==i;if(el.hidden){el.textContent='';delete el.dataset.kind;continue}
+       const c=frame.context,p=previewVisit(c.rest,frame.hits,frame.tracked,c.opening);el.dataset.kind=p.kind;el.textContent='Rest: '+(p.rest===null?'–':p.rest)+(p.kind==='bust'?' · BUST':p.kind==='checkout'?' · '+tr('UT','OUT'):'')}
+   }
+   function wrappedContext(){const s=context();return !revoked&&s&&supportsMatch(s)?{state:s,rest:s.scores[s.turn],player:s.turn,opening:needsDoubleIn(s),stage:prefix.slice(15)+'-'+s.format}:null}
+   function lastEditable(){const s=current();if(!s||s.status!=='playing')return null;for(let i=s.visits.length-1;i>=0;i--){const v=s.visits[i];if((!rival||v.player===0)&&Array.isArray(v.seerHits)&&v.seerHits.length&&engine.editableIndices(s,v.player).includes(i))return {s,index:i,v}}return null}
+   function cancelEdit(){edit=null;if(editingBox)editingBox.hidden=true}
+   function addPreviousControls(){
+     const content=panel.querySelector('.seer-compact-content');if(!content)return;
+     const b=document.createElement('button');b.type='button';b.className='outline';b.id='saPreviousEdit';b.textContent=tr('Korriger forrige SEER-runde','Correct previous SEER visit');
+     const box=document.createElement('div');box.hidden=true;editingBox=box;const selects=[];
+     for(let i=0;i<3;i++){const label=document.createElement('label');label.className='field';label.textContent=tr('Pil ','Dart ')+(i+1);const sel=panel.querySelector('#saDart'+i).cloneNode(true);sel.id='saPreviousDart'+i;sel.disabled=false;label.append(sel);box.append(label);selects.push(sel)}
+     const save=document.createElement('button'),cancel=document.createElement('button'),msg=document.createElement('p');save.type=cancel.type='button';save.className='primary';cancel.className='outline';save.textContent=tr('Lagre korrigering','Save correction');cancel.textContent=tr('Avbryt','Cancel');box.append(save,cancel,msg);content.append(b,box);
+     b.onclick=()=>{const target=lastEditable();if(!target||!host?.canEditPrevious?.())return;edit=target;msg.textContent='';selects.forEach((s,i)=>{s.parentElement.hidden=i>=target.v.seerHits.length;s.value=target.v.seerHits[i]||''});box.hidden=false};
+     cancel.onclick=cancelEdit;
+     save.onclick=()=>{if(!edit||current()!==edit.s||!host?.canEditPrevious?.()){cancelEdit();return}const target=edit,h=selects.slice(0,target.v.seerHits.length).map(s=>s.value);if(h.some(x=>points(x)===null))return;const p=proposal(target.v.remaining+target.v.score,[...h,...Array(3-h.length).fill(null)],needsOpeningBefore(target.s,target.index));if(!p)return;try{if(correct(target.s,target.index,p,h)){host.recordPreviousCorrection?.({index:target.index,hits:h,score:p.score});cancelEdit();sync()}}catch(e){msg.textContent=e.message}};
+   }
+   function ensureHost(){
+     if(host||revoked||initializing)return;
+     initializing=true;
+     try{
+       host=Core.mountVisitPanel({element:panel,db:account.db,account:{...account,defaultEnabled:false},context:wrappedContext,layout(connected,pending){
+         const next=!!(connected||pending);if(next!==enabled){enabled=next;if(current()?.status!=='finished')remember(next?'seer':'manual')}manual(!enabled);
+       },resolveResult:(c,hits,tracked,missOnly)=>removedVisit(c.rest,hits,tracked,missOnly,c.opening),commit(expected,hits){
+         if(context()!==expected)return false;const p=proposal(expected.scores[expected.turn],[...hits,...Array(3-hits.length).fill(null)],needsDoubleIn(expected));return !!p&&submit(expected,p,hits)
+       },renderPreview:preview,logPrefix:prefix,logFormat:prefix+'-v1'});
+       addPreviousControls();
+     }finally{initializing=false}
+   }
+   function sync(){
+     const s=current();
+     if(revoked){panel.hidden=true;manual(true);return}
+     if(!s||!supportsMatch(s)){if(enabled)host?.stop();panel.hidden=true;manual(true);return}
+     if(s.id!==matchId){matchId=s.id;selectedMode=read(s);cancelEdit();ensureHost();if(s.status!=='finished'&&(selectedMode==='seer'||selectedMode===null&&autoStartDefault&&account.defaultEnabled&&s.visits.length===0))host?.connect?.()}
+     if(s.status==='finished'&&enabled)host?.stop('match_finished');
+     panel.hidden=!(s.status!=='finished'&&(enabled||selectedMode==='seer'||selectedMode==='manual'||toggle.checked||showManualPanel())||s.status==='finished'&&host);
+     if(edit&&current()!==edit.s)cancelEdit();
+     const b=panel.querySelector('#saPreviousEdit');if(b)b.disabled=!lastEditable()||!host?.canEditPrevious?.();
+     host?.sync();if(!enabled)manual(true);
+   }
+   function startSelected(){const s=current();if(!supportsMatch(s)||revoked)return;ensureHost();remember(toggle.checked?'seer':'unused');if(toggle.checked)host?.connect?.();sync()}
+   function stop(){host?.stop();cancelEdit();enabled=false;manual(true)}
+   function resetSetup(){stop();setupChoice=account.defaultEnabled===true;refreshSetup();sync()}
+   format.addEventListener('change',refreshSetup);toggle.addEventListener('change',()=>{setupChoice=toggle.checked;refreshSetup()});
+   account.db.auth.onAuthStateChange((e,session)=>{if(e==='SIGNED_OUT'||e==='USER_UPDATED'||e==='SIGNED_IN'&&session?.user?.id!==account.userId){revoked=true;stop();refreshSetup();panel.hidden=true}});
+   refreshSetup();sync();return {sync,active:()=>enabled,stop,resetSetup,startSelected,prepareSelected:refreshSetup};
+ }
+ return Object.freeze({supportsFormat,supportsMatch,needsDoubleIn,countedHits,needsOpeningBefore,proposal,previewVisit,removedVisit,missEvidence,select,createSingleDartRecovery:Core.createSingleDartRecovery,createRemovalDiagnostic:Core.createRemovalDiagnostic,mergeVerifiedRecovery:Core.mergeVerifiedRecovery,mount:mountPreferred});
 });
