@@ -115,7 +115,7 @@
      if(!allowed()||idle.sleeping()||!account?.board||socket||connecting)return;
      const ticket=++epoch;connecting=true;fault='';render();
      try{
-       await load('./seer-core.js?v=20261209-hand1',()=>!!root.DartArenaSeerCore);
+       await load('./seer-core.js?v=20261209-perf1',()=>!!root.DartArenaSeerCore);
        await load('https://cdn.jsdelivr.net/npm/socket.io-client@4.8.1/dist/socket.io.min.js',()=>typeof root.io==='function');
        if(ticket!==epoch||!allowed()||idle.sleeping())return;
        const Core=root.DartArenaSeerCore,s=Core.createSocket();socket=s;
