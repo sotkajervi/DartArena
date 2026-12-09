@@ -493,8 +493,7 @@ test('Native local 501 against bot: one engine, automatic removal, bot turn isol
   await p.locator('#localScoreInput').waitFor({state:'visible'});
   await p.locator('#localScoreInput').fill('141');await p.locator('#localSubmit').click();
   await p.locator('#localCheckout').waitFor({state:'visible'});
-  await p.locator('#localCheckoutDarts').selectOption('3');
-  await p.locator('#localCheckoutForm').evaluate(el=>el.requestSubmit());
+  await p.locator('#localCheckoutChoices button').filter({hasText:/^3$/}).click();
   await p.waitForFunction(()=>JSON.parse(localStorage.getItem('dartarena-local-h2h-state-v1')).status==='finished');
   await p.locator('#daLocalResultReview').click();
   a.equal(await p.locator('#localEntryCard').isVisible(),false);
