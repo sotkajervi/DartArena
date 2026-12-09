@@ -543,6 +543,16 @@
      return loading;
    }
 
+ let dialogLoading=null;
+ async function confirmDialog(message,options={}){
+   try{
+     if(!window.DartArenaDialog?.confirm){
+       if(!dialogLoading)dialogLoading=new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='./dartarena-dialog.js?v=20261025-localnew1';script.onload=resolve;script.onerror=()=>{script.remove();reject(Error('Dialog unavailable'))};document.head.append(script)}).catch(e=>{dialogLoading=null;throw e});
+       await dialogLoading;
+     }
+     return await window.DartArenaDialog.confirm(message,{kicker:'SEER',...options});
+   }catch{return false}
+ }
  function createSocket(){return window.io('https://autoscoring-socket.dartsorakel.com',{autoConnect:false,forceNew:true})}
  function closeSocket(socket){if(socket){socket.removeAllListeners();socket.disconnect()}}
  function join(socket,board){socket.emit('join',{board_id:board,client_role:'app'})}
@@ -584,7 +594,7 @@
  function buildCompactPanel(panel,tr){
    panel.classList.add('seer-panel');
    const $=id=>panel.querySelector('#'+id);
-   panel.innerHTML='<details id="saDetails" class="seer-compact"><summary class="seer-compact-summary"><strong>SEER</strong><span id="saConnection" role="status"></span><span id="saCompactHits" class="seer-compact-hits"></span><strong id="saTotal"></strong><span class="seer-compact-arrow" aria-hidden="true"></span></summary><div class="seer-compact-content"><div id="saDarts" class="seer-compact-darts"></div><div class="seer-compact-actions"><button class="outline" type="button" id="saEnd" hidden></button><button class="outline" type="button" id="saManual"></button><button class="outline" type="button" id="saEdit" hidden></button><button class="primary" type="button" id="saSaveEdit" hidden></button><button class="outline" type="button" id="saCancelEdit" hidden></button><button class="outline" type="button" id="saLog"></button><button class="outline" type="button" id="saResume" hidden></button></div></div></details><div id="saLiveDarts" class="seer-live-darts" hidden><div id="saLiveTiles" class="seer-live-tiles"></div><strong id="saLiveTotal" class="seer-live-total"></strong></div><dialog id="saPicker" class="seer-hit-picker" aria-labelledby="saPickerTitle"><div class="seer-picker-head"><h2 id="saPickerTitle"></h2><button id="saPickerClose" type="button" class="outline" aria-label="Close">×</button></div><div id="saPickerChoices"></div></dialog><div id="saFooter" class="seer-compact-footer"><span id="saStatus" aria-live="polite"></span><div class="seer-compact-actions"><button class="outline" type="button" id="saZero" hidden></button><button class="outline" type="button" id="saRearm" aria-describedby="saStatus" hidden></button></div></div>';
+   panel.innerHTML='<details id="saDetails" class="seer-compact"><summary class="seer-compact-summary"><strong>SEER</strong><span id="saConnection" role="status"></span><span id="saCompactHits" class="seer-compact-hits"></span><strong id="saTotal"></strong><span class="seer-compact-arrow" aria-hidden="true"></span></summary><div class="seer-compact-content"><div id="saDarts" class="seer-compact-darts"></div><div class="seer-compact-actions"><button class="outline" type="button" id="saEnd" hidden></button><button class="outline" type="button" id="saManual"></button><button class="outline" type="button" id="saEdit" hidden></button><button class="primary" type="button" id="saSaveEdit" hidden></button><button class="outline" type="button" id="saCancelEdit" hidden></button><button class="outline" type="button" id="saLog"></button><button class="outline" type="button" id="saResume" hidden></button></div></div></details><div id="saLiveDarts" class="seer-live-darts" hidden><div id="saLiveTiles" class="seer-live-tiles"></div><strong id="saLiveTotal" class="seer-live-total"></strong></div><dialog id="saPicker" class="seer-hit-picker" aria-labelledby="saPickerTitle"><div class="seer-picker-head"><div><span class="seer-picker-kicker">SEER · DARTARENA</span><h2 id="saPickerTitle"></h2></div><button id="saPickerClose" type="button" class="outline" aria-label="Close">×</button></div><div id="saPickerChoices"></div></dialog><div id="saFooter" class="seer-compact-footer"><span id="saStatus" aria-live="polite"></span><div class="seer-compact-actions"><button class="outline" type="button" id="saZero" hidden></button><button class="outline" type="button" id="saRearm" aria-describedby="saStatus" hidden></button></div></div>';
    const choices=['MISS','S25','D25',...['S','D','T'].flatMap(r=>Array.from({length:20},(_,i)=>r+(i+1)))];
    for(let i=0;i<3;i++){const label=document.createElement('label');label.className='field';label.textContent=tr('Pil ','Dart ')+(i+1);const s=document.createElement('select');s.id='saDart'+i;s.append(new Option('–',''));for(const h of choices)s.append(new Option(h==='MISS'?tr('BOM','MISS'):h==='D25'?'BULL 50':h,h));label.append(s);$('saDarts').append(label)}
    for(let i=0;i<3;i++){
@@ -878,9 +888,7 @@
      if(confirmationPending)return;
      confirmationPending=true;clearPending();sync();
      try{
-       const ok=window.DartArenaDialog?.confirm?
-         await window.DartArenaDialog.confirm(message,{title,kicker:'SEER',confirmText:tr('Bekreft','Confirm'),cancelText:tr('Avbryt','Cancel')}):
-         window.confirm(message);
+       const ok=await Core.confirmDialog(message,{title,confirmText:tr('Bekreft','Confirm'),cancelText:tr('Avbryt','Cancel')});
        if(ok&&valid())action();
      }finally{confirmationPending=false;sync()}
    }
@@ -992,7 +1000,7 @@
    return null;
  }
 
- return Object.freeze({nativeHelperMode,createLogArchive,recoverUnresolvedDuringRemoval,createCaptureGuard,createCaptureOrder,handTiming,emptyCameraCount,createPerformance,readPerformance,summarizePerformance,mountVisitPanel,timing,points,missEvidence,createTracker,select,earlyResolvedVisit,resolveVisit,cleanScore,aliaser,hasBoardDart,completeEmptySnapshot,hasEmptyEvidence,hasRemovalEvidence,createSingleDartRecovery,createRemovalDiagnostic,createHitEvidenceDiagnostic,mergeVerifiedRecovery,tryStartupRearm,createStartupWatch,createRemovalWatch,loadDependencies,createSocket,closeSocket,join,hasScoreData,confirmAdditionalEmpty,invalidateEmpty,readBoardStatus,connectionFault,renderConnectionStatus,buildCompactPanel});
+ return Object.freeze({nativeHelperMode,createLogArchive,recoverUnresolvedDuringRemoval,createCaptureGuard,createCaptureOrder,handTiming,emptyCameraCount,createPerformance,readPerformance,summarizePerformance,mountVisitPanel,timing,points,missEvidence,createTracker,select,earlyResolvedVisit,resolveVisit,cleanScore,aliaser,hasBoardDart,completeEmptySnapshot,hasEmptyEvidence,hasRemovalEvidence,createSingleDartRecovery,createRemovalDiagnostic,createHitEvidenceDiagnostic,mergeVerifiedRecovery,tryStartupRearm,createStartupWatch,createRemovalWatch,loadDependencies,confirmDialog,createSocket,closeSocket,join,hasScoreData,confirmAdditionalEmpty,invalidateEmpty,readBoardStatus,connectionFault,renderConnectionStatus,buildCompactPanel});
 });
 
 
@@ -1040,12 +1048,19 @@ function makePanel(Core,args){
  const start=$('saResume'),disconnect=$('saManual'),arm=$('saRearm'),finish=$('saEnd'),send=$('saSaveEdit'),download=$('saLog');
  const zero=$('saZero');let zeroPending=false;
  const canZero=()=>localMode&&online&&valid()&&phase==='capture'&&boardReady&&!collecting&&!busy&&!picker&&!board?.getTurn()?.dartsDetected&&!overrides.some(Boolean);
- zero.onclick=async()=>{if(!canZero()||zeroPending)return;const n=ticket,expected=turn;zeroPending=true;sync();try{const ok=root.DartArenaDialog?.confirm?await root.DartArenaDialog.confirm(tr('Registrere tre bom?','Record three misses?'),{title:tr('Bekreft bom','Confirm misses'),confirmText:tr('Registrer','Submit'),cancelText:tr('Avbryt','Cancel')}):root.confirm(tr('Registrere tre bom?','Record three misses?'));if(!ok||ticket!==n||turn!==expected||!canZero())return;overrides=['MISS','MISS','MISS'];review(board.getTurn(),true);record('manual_misses');await submit('manual')}finally{zeroPending=false;sync()}};
+ zero.onclick=async()=>{if(!canZero()||zeroPending)return;const n=ticket,expected=turn;zeroPending=true;sync();try{const ok=await Core.confirmDialog(tr('Registrere tre bom?','Record three misses?'),{title:tr('Bekreft bom','Confirm misses'),confirmText:tr('Registrer','Submit'),cancelText:tr('Avbryt','Cancel')});if(!ok||ticket!==n||turn!==expected||!canZero())return;overrides=['MISS','MISS','MISS'];review(board.getTurn(),true);record('manual_misses');await submit('manual')}finally{zeroPending=false;sync()}};
  const history=document.createElement('a');history.className='outline';history.href='./owner-seer-log.html';history.target='_blank';history.rel='noopener';history.textContent=tr('SEER-historikk','SEER history');download.after(history);
  start.textContent=tr('Koble til Payload Helper','Connect Payload Helper');start.onclick=connect;
  disconnect.onclick=()=>stop('manual_disconnect');
- arm.textContent=tr('Start!','Start!');arm.onclick=()=>{const c=context();if(!online||busy||phase!=='waiting'||!c||c.state===lastSubmitted||collecting||!window.confirm(tr('Er skiven helt tom?','Is the board completely empty?')))return;board.clear({keepLastReset:true});boardReady=true;armTurn(c,'manual');sync()};
- finish.textContent=tr('Avslutt runden manuelt','End visit manually');finish.onclick=()=>{if(phase!=='capture'||!valid()||busy||collecting||!window.confirm(tr('Er alle pilene tatt ut?','Are all darts removed?')))return;review(board.getTurn(),true)};
+ let confirmationPending=false;
+ async function confirmAction(message,title,validAction,action){
+   if(confirmationPending)return;confirmationPending=true;
+   try{if(await Core.confirmDialog(message,{title,confirmText:tr('Bekreft','Confirm'),cancelText:tr('Avbryt','Cancel')})&&validAction())action()}finally{confirmationPending=false;sync()}
+ }
+ arm.textContent=tr('Start!','Start!');arm.onclick=()=>{const c=context(),n=ticket,canArm=()=>online&&!busy&&phase==='waiting'&&!!c&&context()?.state===c.state&&c.state!==lastSubmitted&&!collecting&&ticket===n&&!boardReady;
+   if(!canArm())return;void confirmAction(tr('Er skiven helt tom?','Is the board completely empty?'),tr('Bekreft tom skive','Confirm empty board'),canArm,()=>{board.clear({keepLastReset:true});boardReady=true;armTurn(c,'manual');sync()})};
+ finish.textContent=tr('Avslutt runden manuelt','End visit manually');finish.onclick=()=>{const n=ticket,expected=turn,signature=JSON.stringify(shown()),canFinish=()=>phase==='capture'&&valid()&&!busy&&!collecting&&!picker&&ticket===n&&turn===expected&&signature===JSON.stringify(shown());
+   if(!canFinish())return;void confirmAction(tr('Er alle pilene tatt ut?','Are all darts removed?'),tr('Avslutte runden?','End visit?'),canFinish,()=>review(board.getTurn(),true))};
  send.textContent=tr('Bekreft og registrer score','Confirm and submit score');send.onclick=()=>void submit('manual');
  // Place confirmation in the existing clickable HUD, not the collapsed settings.
  $('saFooter').querySelector('.seer-compact-actions').append(finish,send);
