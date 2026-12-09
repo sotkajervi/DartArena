@@ -604,7 +604,7 @@
 
    return $;
  }
- function mountVisitPanel({element,db,account,context,commit,layout,resolveResult,logFormat,logPrefix,showTotal=()=>true,renderPreview,postCommitGuardMs=0}){
+ function mountLegacyVisitPanel({element,db,account,context,commit,layout,resolveResult,logFormat,logPrefix,showTotal=()=>true,renderPreview,postCommitGuardMs=0}){
    const Core=window.DartArenaSeerCore;
    let performance=null,captureGuard=Core.createCaptureGuard(),captureOrder=null,calibrationBoundary=false,calibrationReview=false;
    const en=window.DartArenaI18n?.getLanguage?.()==='en',tr=(no,yes)=>en?yes:no;
@@ -916,5 +916,24 @@
    window.addEventListener('pagehide',()=>{autoAttempted=true;stop('page_left')});
    element.hidden=false;sync();return {sync,stop,reset(){stop('match_reset');autoAttempted=false;sync()}};
  }
- return Object.freeze({recoverUnresolvedDuringRemoval,createCaptureGuard,createCaptureOrder,handTiming,emptyCameraCount,createPerformance,readPerformance,summarizePerformance,mountVisitPanel,timing,points,missEvidence,createTracker,select,earlyResolvedVisit,resolveVisit,cleanScore,aliaser,hasBoardDart,completeEmptySnapshot,hasEmptyEvidence,hasRemovalEvidence,createSingleDartRecovery,createRemovalDiagnostic,createHitEvidenceDiagnostic,mergeVerifiedRecovery,tryStartupRearm,createStartupWatch,createRemovalWatch,loadDependencies,createSocket,closeSocket,join,hasScoreData,confirmAdditionalEmpty,invalidateEmpty,readBoardStatus,connectionFault,renderConnectionStatus,buildCompactPanel});
+ // Native supplier integration is a separate Owner opt-in, never a game rule.
+ const helperPrefix=prefix=>typeof prefix==='string'&&(/^dartarena-seer-(?:online|tournament)-x01_(?:501|170)$/.test(prefix)||/^dartarena-seer-online-(?:cricket|pentathlon|half-it-(?:standard|dartcounter))$/.test(prefix));
+ let helperPanel=null,helperLoading=null;
+ async function prepareHelper(account,logPrefix){
+   if(account?.helperEnabled!==true||!helperPrefix(logPrefix))return false;
+   if(helperPanel)return true;
+   if(!helperLoading)helperLoading=import('./seer/helper-panel.mjs?v=20261209-native1').then(m=>{helperPanel=m;return true}).catch(e=>{helperLoading=null;console.warn('Payload Helper unavailable; standard SEER available',e);return false});
+   return helperLoading;
+ }
+ function mountVisitPanel(args){
+   if(args.account?.helperEnabled===true&&helperPrefix(args.logPrefix)){
+     if(helperPanel?.modeFor(args))return helperPanel.mountHelperPanel(window.DartArenaSeerCore,args,mountLegacyVisitPanel);
+     // Fail closed rather than automatically selecting another algorithm.
+     const panel=mountLegacyVisitPanel({...args,account:{...args.account,defaultEnabled:false}});
+     const details=args.element.querySelector('#saDetails');if(details)details.open=true;
+     return panel;
+   }
+   return mountLegacyVisitPanel(args);
+ }
+ return Object.freeze({prepareHelper,recoverUnresolvedDuringRemoval,createCaptureGuard,createCaptureOrder,handTiming,emptyCameraCount,createPerformance,readPerformance,summarizePerformance,mountVisitPanel,timing,points,missEvidence,createTracker,select,earlyResolvedVisit,resolveVisit,cleanScore,aliaser,hasBoardDart,completeEmptySnapshot,hasEmptyEvidence,hasRemovalEvidence,createSingleDartRecovery,createRemovalDiagnostic,createHitEvidenceDiagnostic,mergeVerifiedRecovery,tryStartupRearm,createStartupWatch,createRemovalWatch,loadDependencies,createSocket,closeSocket,join,hasScoreData,confirmAdditionalEmpty,invalidateEmpty,readBoardStatus,connectionFault,renderConnectionStatus,buildCompactPanel});
 });

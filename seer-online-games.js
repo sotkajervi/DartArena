@@ -49,11 +49,12 @@
    let element=null,panel=null,closed=false;
    const release=()=>{if(activeMount===ticket)activeMount=null};
    try{
-     await load('./seer-account.js?v=20261205-x01all1',()=>!!window.DartArenaSeerAccount);
+     await load('./seer-account.js?v=20261209-native1',()=>!!window.DartArenaSeerAccount);
      const a=await window.DartArenaSeerAccount.load();
      if(a?.userId!==userId||!a.board||!anchor.isConnected){release();return null}
-     await load('./seer-core.js?v=20261209-order1',()=>!!window.DartArenaSeerCore);
+     await load('./seer-core.js?v=20261209-native1',()=>!!window.DartArenaSeerCore);
      if(prepare)await prepare(load);
+     await window.DartArenaSeerCore.prepareHelper?.(a,logPrefix);
      if(!anchor.isConnected){release();return null}
      if(!document.querySelector('link[data-seer-online-css]')){
        const css=document.createElement('link');css.rel='stylesheet';css.href='./seer-core.css?v=20261208-health1';css.dataset.seerOnlineCss='1';document.head.append(css);
