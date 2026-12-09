@@ -477,11 +477,23 @@ test('Native local 501 against bot: one engine, automatic removal, bot turn isol
    };window.frame(0);
   });
   await p.waitForFunction(()=>!document.querySelector('#saTile0').disabled);
-  await p.evaluate(()=>{for(let n=1;n<=3;n++)window.frame(n);window.mockScore('hand_detected',{});window.frame(0)});
+  // Capture the actual configured automatic-submit delay; use the genuine
+  // timer and scoring path rather than wall-clock thresholds on a busy runner.
+  await p.evaluate(()=>{
+   const original=window.setTimeout;
+   window.autoSubmitDelays=[];
+   window.setTimeout=function(fn,delay,...args){
+    if(typeof fn==='function'&&String(fn).includes("submit('auto_reset')"))window.autoSubmitDelays.push(delay);
+    return original.call(this,fn,delay,...args);
+   };
+   for(let n=1;n<=3;n++)window.frame(n);
+   window.mockScore('hand_detected',{});window.frame(0);
+  });
   await p.waitForFunction(()=>document.querySelector('#localScore0').textContent==='321');
   await p.waitForFunction(()=>JSON.parse(localStorage.getItem('dartarena-local-h2h-state-v1')).visits.length===2);
   const visits=await p.evaluate(()=>JSON.parse(localStorage.getItem('dartarena-local-h2h-state-v1')).visits);
   a.equal(visits[0].player,0);a.deepEqual(visits[0].seerHits,['T20','T20','T20']);
+  a.deepEqual(await p.evaluate(()=>window.autoSubmitDelays),[0]);
   a.equal(visits[1].player,1);a.equal(visits[1].seerHits,undefined);
   a.equal(await p.evaluate(()=>window.socketCount),1);
   const saved=await p.evaluate(()=>{const a=window.DartArenaSeerCore.createLogArchive(localStorage,'owner');return a.list().some(s=>s.mode==='local-x01'&&a.read(s.id)?.events.some(e=>e.event==='visit_confirmed'&&e.accepted))});
