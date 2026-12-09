@@ -513,7 +513,7 @@
    const {setup,panel,format,current}=options;
    const toggle=setup.querySelector('#seer501Toggle'),hint=setup.querySelector('#seer501SetupHint');
    const tournament=String(options.modeKey||'').includes('tournament-mode:')||new URLSearchParams(location.search).has('tournamentAiMatch');
-   if(tournament)return mount(options);
+   if(tournament&&options.tournamentValidated!==true)return mount(options);
    let controller=null,queuedStart=false,closed=false,nativeChosen=false;
    const tr=(no,en)=>window.DartArenaI18n?.getLanguage?.()==='en'?en:no;
    function switchButton(a,helper){
@@ -543,12 +543,15 @@
    }).catch(()=>{if(!closed&&!controller&&!nativeChosen)controller=mount(options);else if(nativeChosen){panel.hidden=true;options.manual(true);console.warn('Native local SEER unavailable; manual scoring remains active')}});
    return {sync:()=>controller?.sync(),active:()=>!!controller?.active(),stop:()=>controller?.stop(),resetSetup:()=>controller?.resetSetup(),prepareSelected:()=>controller?.prepareSelected(),startSelected(){if(controller)controller.startSelected();else queuedStart=true}};
  }
- function mountNativeX01({setup,panel,format,context,current,manual,engine,submit,correct,modeKey='dartarena-seer-local-501-mode-v1',autoStartDefault=false,showManualPanel=()=>false},account){
+ function mountNativeX01({setup,panel,format,context,current,manual,engine,submit,correct,modeKey='dartarena-seer-local-501-mode-v1',autoStartDefault=false,showManualPanel=()=>false,tournamentValidated=false},account){
    const $=id=>document.getElementById(id),toggle=$('seer501Toggle'),hint=$('seer501SetupHint');
    const tr=(no,en)=>window.DartArenaI18n?.getLanguage?.()==='en'?en:no;
    let enabled=false,host=null,matchId=null,revoked=false,selectedMode=null,setupChoice=account.defaultEnabled===true,initializing=false,edit=null,editingBox=null;
+   const matchLog=$('saMatchLog');
+   if(matchLog){matchLog.textContent=tr('Kastelogg','Throw log');matchLog.onclick=()=>{if(!revoked)host?.downloadLog?.()}}
+   function updateMatchLog(){if(matchLog)matchLog.hidden=revoked||!supportsMatch(current())||!host?.hasLog?.()}
    const rival=location.pathname.endsWith('/ai-rival-501.html');
-   const prefix=rival?'dartarena-seer-local-rival':'dartarena-seer-local-x01';
+   const prefix=tournamentValidated?'dartarena-seer-tournament-rival':rival?'dartarena-seer-local-rival':'dartarena-seer-local-x01';
    function remember(mode){const s=current();if(!s||!supportsMatch(s))return;selectedMode=mode;try{localStorage.setItem(modeKey,JSON.stringify({match:s.id,user:account.userId,mode}))}catch{}}
    function read(s){try{const m=JSON.parse(localStorage.getItem(modeKey)||'null');return m?.match===s.id&&m.user===account.userId&&['seer','manual','unused'].includes(m.mode)?m.mode:null}catch{return null}}
    function refreshSetup(){
@@ -581,7 +584,7 @@
      initializing=true;
      try{
        host=Core.mountVisitPanel({element:panel,db:account.db,account:{...account,defaultEnabled:false},context:wrappedContext,layout(connected,pending){
-         const next=!!(connected||pending);if(next!==enabled){enabled=next;if(current()?.status!=='finished')remember(next?'seer':'manual')}manual(!enabled);updatePrevious();
+         const next=!!(connected||pending);if(next!==enabled){enabled=next;if(current()?.status!=='finished')remember(next?'seer':'manual')}manual(!enabled);updatePrevious();updateMatchLog();
        },resolveResult:(c,hits,tracked,missOnly)=>removedVisit(c.rest,hits,tracked,missOnly,c.opening),commit(expected,hits){
          if(context()!==expected)return false;const p=proposal(expected.scores[expected.turn],[...hits,...Array(3-hits.length).fill(null)],needsDoubleIn(expected));return !!p&&submit(expected,p,hits)
        },renderPreview:preview,logPrefix:prefix,logFormat:prefix+'-v1'});
@@ -589,7 +592,7 @@
      }finally{initializing=false}
    }
    function sync(){
-     const s=current();
+     const s=current();updateMatchLog();
      if(revoked){panel.hidden=true;manual(true);return}
      if(!s||!supportsMatch(s)){if(enabled)host?.stop();panel.hidden=true;manual(true);return}
      if(s.id!==matchId){matchId=s.id;selectedMode=read(s);cancelEdit();ensureHost();if(s.status!=='finished'&&(selectedMode==='seer'||selectedMode===null&&autoStartDefault&&account.defaultEnabled&&s.visits.length===0))host?.connect?.()}
@@ -602,7 +605,7 @@
    function stop(){host?.stop();cancelEdit();enabled=false;manual(true)}
    function resetSetup(){stop();setupChoice=account.defaultEnabled===true;refreshSetup();sync()}
    format.addEventListener('change',refreshSetup);toggle.addEventListener('change',()=>{setupChoice=toggle.checked;refreshSetup()});
-   account.db.auth.onAuthStateChange((e,session)=>{if(e==='SIGNED_OUT'||e==='USER_UPDATED'||e==='SIGNED_IN'&&session?.user?.id!==account.userId){revoked=true;stop();refreshSetup();panel.hidden=true}});
+   account.db.auth.onAuthStateChange((e,session)=>{if(e==='SIGNED_OUT'||e==='USER_UPDATED'||e==='SIGNED_IN'&&session?.user?.id!==account.userId){revoked=true;stop();refreshSetup();panel.hidden=true;updateMatchLog()}});
    refreshSetup();sync();return {sync,active:()=>enabled,stop,resetSetup,startSelected,prepareSelected:refreshSetup};
  }
  return Object.freeze({supportsFormat,supportsMatch,needsDoubleIn,countedHits,needsOpeningBefore,proposal,previewVisit,removedVisit,missEvidence,select,createSingleDartRecovery:Core.createSingleDartRecovery,createRemovalDiagnostic:Core.createRemovalDiagnostic,mergeVerifiedRecovery:Core.mergeVerifiedRecovery,mount:mountPreferred});

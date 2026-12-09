@@ -652,7 +652,7 @@ if(seerAllowed&&$('seer501Setup'))window.addEventListener('DOMContentLoaded',asy
   const S=window.DartArenaSeerLive501;if(!S||!window.DartArenaSeerAccount)return;
   seerLive=S.mount({
     setup:$('seer501Setup'),panel:$('seer501Panel'),format:ui.format,
-    modeKey:tournamentFixture?'dartarena-seer-ai-rival-tournament-mode:'+tournamentFixture:'dartarena-seer-ai-rival-mode-v1:'+rivalStorageFormat,autoStartDefault:true,showManualPanel:()=>!!botConfig,
+    modeKey:tournamentFixture?'dartarena-seer-ai-rival-tournament-mode:'+tournamentFixture:'dartarena-seer-ai-rival-mode-v1:'+rivalStorageFormat,autoStartDefault:true,showManualPanel:()=>!!botConfig,tournamentValidated:!!tournamentFixture,
     context:()=>botConfig&&state?.turn===0&&canEnterHumanScore()&&S.supportsMatch(state)&&!ui.score.value.trim()&&$('aiRivalNewMatchDialog')?.hidden!==false?state:null,
     current:()=>state,
     manual(enabled){if(!state)return;const human=state.status==='playing'&&(!botConfig||state.turn===0);ui.scoreForm.hidden=!human||!enabled;ui.keypad.hidden=!human||!enabled;ui.score.disabled=!human||!enabled;ui.submit.disabled=!human||!enabled;ui.bust.disabled=!human||!enabled},

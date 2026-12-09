@@ -43,10 +43,10 @@ function fixture({owner=true,room=true,opted=false,game=501,tournament=false,gam
   '<script>'+setup+'</script><script src="/challenge-x01-transition.js"></script><script src="/set-engine.js"></script><script src="/seer-online-501.js"></script></body></html>';
 }
 test('Tournament entrypoints load the shared adapter and current checked X01 controller',()=>{
- a.match(fs.readFileSync('tournament-match-room.html','utf8'),/seer-online-501\.js\?v=20261209-nativeall1/);
+ a.match(fs.readFileSync('tournament-match-room.html','utf8'),/seer-online-501\.js\?v=20261209-nativetour1/);
  a.match(fs.readFileSync('tournament-match-room.html','utf8'),/tournament-same-page-handoff-dev\.js\?v=20261208-seer1/);
  a.match(fs.readFileSync('tournament-same-page-handoff-dev.js','utf8'),/set-engine\.js\?v=20261208-seer-online1/);
- a.match(fs.readFileSync('match.html','utf8'),/seer-online-501\.js\?v=20261209-nativeall1/);
+ a.match(fs.readFileSync('match.html','utf8'),/seer-online-501\.js\?v=20261209-nativetour1/);
 });
 test('Online 501: explicit Owner choice, checked score revision, pending lock, opposite turn, bust and checkout',async()=>{
  const browser=await chromium.launch({headless:true});
@@ -335,6 +335,17 @@ test('Online 501: explicit Owner choice, checked score revision, pending lock, o
   // Remaining X01 and Chicago hosts select the same native engine.
   for(const opts of [{game:301},{game:1001},{game:2001},{game:301,gameConfig:{chicago:true,chicago_stage:1}},{game:501,gameConfig:{chicago:true,chicago_stage:3}}]){
    const {page:p,errors}=await open({...opts,owner:true,room:false,opted:true});
+   await p.locator('#seerOnlineMount').waitFor();
+   await p.evaluate(()=>localStorage.setItem('dartarena-seer-native-helper-v1:me','helper'));
+   await p.reload();
+   await p.waitForFunction(()=>document.querySelector('#saDetails summary strong')?.textContent==='SEER · Helper');
+   await p.waitForFunction(()=>window.socketCount===1);
+   a.deepEqual(errors,[]);await p.close();
+  }
+  // Tournament formats use the same Owner-gated native helper, including the
+  // direct match fallback and the existing tournament room entrypoint.
+  for(const opts of [{game:170},{game:301},{game:501},{game:1001},{game:301,gameConfig:{chicago:true,chicago_stage:1}},{game:501,gameConfig:{chicago:true,chicago_stage:3}}]){
+   const {page:p,errors}=await open({...opts,owner:true,room:false,opted:true,tournament:'fallback'});
    await p.locator('#seerOnlineMount').waitFor();
    await p.evaluate(()=>localStorage.setItem('dartarena-seer-native-helper-v1:me','helper'));
    await p.reload();

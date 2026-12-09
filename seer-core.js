@@ -969,11 +969,16 @@
  function nativeHelperMode(prefix,tournament=false){
    const special=Object.freeze({'dartarena-seer-online-cricket':'online-cricket','dartarena-seer-online-half-it-standard':'online-half-it-standard','dartarena-seer-online-half-it-dartcounter':'online-half-it-dartcounter','dartarena-seer-online-pentathlon':'online-pentathlon'});
    if(typeof prefix!=='string')return null;
-   if(Object.hasOwn(special,prefix))return special[prefix];
    if(tournament){
-     const x=/^dartarena-seer-tournament-x01_(501|170)$/.exec(prefix);
-     return x?'tournament'+(x[1]==='170'?'-170':''):null;
+     const x=/^dartarena-seer-tournament-x01_(170|301|501|1001)$/.exec(prefix);
+     if(x)return 'tournament'+(x[1]==='501'?'':'-'+x[1]);
+     const chicago=/^dartarena-seer-tournament-chicago_([13])$/.exec(prefix);
+     if(chicago)return 'tournament-chicago-'+chicago[1];
+     if(prefix==='dartarena-seer-online-cricket')return 'tournament-chicago-cricket';
+     if(prefix==='dartarena-seer-tournament-rival')return 'tournament-rival';
+     return null;
    }
+   if(Object.hasOwn(special,prefix))return special[prefix];
    const x=/^dartarena-seer-online-x01_(170|301|501|1001|2001)$/.exec(prefix);
    if(x)return 'online'+(x[1]==='501'?'':'-'+x[1]);
    const chicago=/^dartarena-seer-online-chicago_([13])$/.exec(prefix);
@@ -1012,12 +1017,12 @@ function loadVendor(){
 const prefKey=account=>'dartarena-seer-native-helper-v1:'+account.userId;
 function selected(account){try{return localStorage.getItem(prefKey(account))==='helper'}catch{return false}}
 function choose(account,value){try{localStorage.setItem(prefKey(account),value);return true}catch{return false}}
-const tournamentPage=()=>/tournament-match-room\.html$/i.test(location.pathname)||new URLSearchParams(location.search).has('tournamentMatch');
+const tournamentPage=()=>/tournament-match-room\.html$/i.test(location.pathname)||['tournamentMatch','tournamentAiMatch'].some(k=>new URLSearchParams(location.search).has(k));
 const modeFor=args=>core.nativeHelperMode(args?.logPrefix,tournamentPage());
 const label=d=>!d?.detected?'':d.score===50&&(d.baseScore===25||d.baseScore===50)?'D25':d.score===25&&d.baseScore===25?'S25':d.score===0||d.score===-1?'MISS':Number.isInteger(d.baseScore)&&d.baseScore>=1&&d.baseScore<=20&&[1,2,3].includes(d.multiplier)&&d.baseScore*d.multiplier===d.score?['','S','D','T'][d.multiplier]+d.baseScore:'';
 function makePanel(Core,args){
  const {element,account,context,layout,commit,resolveResult,renderPreview,showTotal=()=>true,db}=args;
- const mode=modeFor(args),localMode=/^(local|solo)-/.test(mode);
+ const mode=modeFor(args),localMode=/^(local|solo)-/.test(mode)||mode==='tournament-rival';
  const en=root.DartArenaI18n?.getLanguage?.()==='en',tr=(no,yes)=>en?yes:no;
  const $=Core.buildCompactPanel(element,tr);
  element.setAttribute('data-no-i18n','');
@@ -1049,7 +1054,8 @@ function makePanel(Core,args){
  function closePicker(){picker=null;if(dialog.open)dialog.close()}
  for(let i=0;i<3;i++)$('saTile'+i).onclick=()=>{if(!valid()||busy||!['capture','review'].includes(phase)||collecting&&phase==='capture')return;cancelAuto();picker={i,turn};$('saPickerTitle').textContent=tr('Korriger pil ','Correct dart ')+(i+1);for(const b of dialog.querySelectorAll('[data-hit]'))b.setAttribute('aria-pressed',String(b.dataset.hit===shown()[i]));dialog.showModal()};
  $('saPickerClose').onclick=closePicker;dialog.addEventListener('cancel',e=>{e.preventDefault();closePicker()});dialog.addEventListener('close',()=>{picker=null;sync()});dialog.addEventListener('click',e=>{const b=e.target.closest('[data-hit]');if(!b||!picker)return;if(valid()&&picker.turn===turn&&!busy&&['capture','review'].includes(phase)){overrides[picker.i]=b.dataset.hit;record('correction_selected',{dart:picker.i+1,hit:b.dataset.hit});}closePicker();sync()});
- download.onclick=()=>{const a=document.createElement('a');const url=URL.createObjectURL(new Blob([JSON.stringify({format:'dartarena-seer-helper-'+mode+'-native-v1',vendorVersion:'0.1.3',vendorCommit:'4256da00aa0bafa38241a83f5cb6935450c7e533',events:log},null,2)],{type:'application/json'}));a.href=url;a.download='seer-helper-'+mode+'-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
+ function downloadLog(){if(stopped||!log.length)return;const a=document.createElement('a');const url=URL.createObjectURL(new Blob([JSON.stringify({format:'dartarena-seer-helper-'+mode+'-native-v1',vendorVersion:'0.1.3',vendorCommit:'4256da00aa0bafa38241a83f5cb6935450c7e533',events:log},null,2)],{type:'application/json'}));a.href=url;a.download='seer-helper-'+mode+'-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+ download.onclick=downloadLog;
  element.addEventListener('keydown',e=>e.stopPropagation());element.hidden=false;
  function valid(){return !!turn&&context()?.state===turn}
  function current(){return board?.getTurn()?.darts.map(label)||['','','']}
@@ -1127,7 +1133,7 @@ function makePanel(Core,args){
  const tick=setInterval(()=>{if(stopped){clearInterval(tick);return}sync()},500);
  db.auth.onAuthStateChange((e,session)=>{if(e==='SIGNED_OUT'||e==='USER_UPDATED'||e==='SIGNED_IN'&&session?.user?.id!==account.userId){archiveEnabled=false;stop('access_revoked');stopped=true;element.hidden=true;clearInterval(tick)}});
  root.addEventListener('pagehide',()=>{stop('page_left');stopped=true;clearInterval(tick)},{once:true});
- sync();if(!localMode&&account.defaultEnabled)queueMicrotask(()=>{if(!stopped&&context())void connect()});return {sync,stop,connect,reset(){stop('match_reset');if(localMode){autoAttempted=false;sync()}},canEditPrevious:()=>!busy&&!connecting&&!collecting&&!picker&&!zeroPending&&(!socket||phase==='waiting'&&boardReady||phase==='capture'&&boardReady&&!current().some(Boolean)&&!overrides.some(Boolean)),recordPreviousCorrection(details){record('visit_corrected',details)}};
+ sync();if(!localMode&&account.defaultEnabled)queueMicrotask(()=>{if(!stopped&&context())void connect()});return {sync,stop,connect,hasLog:()=>!stopped&&log.length>0,downloadLog,reset(){stop('match_reset');if(localMode){autoAttempted=false;sync()}},canEditPrevious:()=>!busy&&!connecting&&!collecting&&!picker&&!zeroPending&&(!socket||phase==='waiting'&&boardReady||phase==='capture'&&boardReady&&!current().some(Boolean)&&!overrides.some(Boolean)),recordPreviousCorrection(details){record('visit_corrected',details)}};
 }
 // Only existing Owner-gated hosts opt in. Do not run two scoring clients.
 // Switching engines requires a disconnected panel and reload; no stale callbacks survive.
