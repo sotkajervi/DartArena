@@ -2014,4 +2014,4 @@ function scoreTurn(payloadManager) {
 }
 
 return {AutoscoringBoard};})();
-window.DartArenaSeerPayloadHelper=Object.freeze({AutoscoringBoard:M.board.AutoscoringBoard,parsePayload:M.timestamps.parsePayload});})();
+window.DartArenaSeerPayloadHelper=Object.freeze({AutoscoringBoard:M.board.AutoscoringBoard,parsePayload:M.timestamps.parsePayload,setLogger:M.logger.setLogger});})();
