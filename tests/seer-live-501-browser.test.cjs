@@ -442,3 +442,52 @@ test('SEER Performance dashboard is Owner only, passive and renders stored measu
   a.equal(requests.some(u=>u.includes('socket.io')||u.includes('autoscoring-socket')),false);a.deepEqual(errors,[]);await p.close();
  }}finally{await b.close()}
 });
+
+test('Native local 501 against bot: one engine, automatic removal, bot turn isolation, archived visits',async()=>{
+ const browser=await chromium.launch({headless:true});
+ try{
+  const p=await browser.newPage({viewport:{width:1440,height:900}}),errors=[];
+  p.on('pageerror',e=>errors.push(e.message));
+  await p.addInitScript(()=>localStorage.setItem('dartarena-seer-native-helper-v1:owner','helper'));
+  await p.route('**/*',async r=>{
+   const u=new URL(r.request().url());
+   if(u.hostname==='cdn.jsdelivr.net'&&u.pathname.includes('supabase'))return r.fulfill({contentType:'application/javascript',body:'window.supabase={createClient:()=>({auth:{getUser:async()=>({data:{user:{id:"owner",user_metadata:{seer_board_id:"test-board",seer_default_enabled:true}}}}),onAuthStateChange:()=>{}},rpc:async()=>({data:true})})}'});
+   if(u.hostname==='cdn.jsdelivr.net'&&u.pathname.includes('socket.io'))return r.fulfill({contentType:'application/javascript',body:'window.io=()=>{window.socketCount=(window.socketCount||0)+1;const h={};window.mockScore=(name,payload)=>h[name]?.(payload);return {on:(n,f)=>h[n]=f,emit:()=>{},connect:()=>h.connect(),disconnect:()=>{},removeAllListeners:()=>{}}}'});
+   if(u.hostname!=='dartarena.test')return r.abort();
+   const path=u.pathname.slice(1);if(!/^[A-Za-z0-9_./-]+$/.test(path)||path.includes('..')||!fs.existsSync(path)||!fs.statSync(path).isFile())return r.fulfill({status:404,body:''});
+   if(['practice-cloud.js','role-visuals.js'].includes(path))return r.fulfill({contentType:'application/javascript',body:''});
+   const type=path.endsWith('.html')?'text/html':path.endsWith('.js')?'application/javascript':path.endsWith('.css')?'text/css':'application/octet-stream';
+   return r.fulfill({contentType:type,body:path.endsWith('.html')?fs.readFileSync(path,'utf8').replace(/ integrity="[^"]+" crossorigin="anonymous"/g,''):fs.readFileSync(path)});
+  });
+  await p.goto('http://dartarena.test/local-head-to-head.html?opponent=bot');
+  await p.locator('#seer501Toggle').waitFor();
+  a.equal(await p.locator('#seer501Toggle').isChecked(),true);
+  a.equal(await p.locator('#localOpponentType').inputValue(),'bot');
+  await p.locator('#localName1').fill('Native player');
+  await p.locator('#localStarter').selectOption('0');
+  await p.locator('#localSetupForm button[type="submit"]').click();
+  await p.waitForFunction(()=>document.querySelector('#saDetails summary strong')?.textContent==='SEER · Helper');
+  await p.waitForFunction(()=>typeof window.mockScore==='function');
+  await p.evaluate(()=>{
+   let i=0;window.frame=n=>{
+    const k=++i,t=10000000000+k*2000000000;
+    const payload=[{id:'native-x01-'+k},{calibration_id:'synthetic-cal',has_calibration_error:false,time:{rpi_change_time:t,rpi_capture_finished_time:t,rpi_to_api_duration:300000000,unit:'ns'}},...[0,1,2,3].flatMap(Cam=>[1,2,3].map(darts=>({Cam,darts,dx:darts<=n?100+60*darts+Cam*10:0,dy:darts<=n?300+darts*40+Cam*12:0,bbx:darts<=n?110+darts*60+Cam*10:0,bby:darts<=n?270+darts*40+Cam*12:0,c:darts<=n?180:0,score:darts<=n?60:0,multiplier:darts<=n?3:1,base_score:darts<=n?20:0})))];
+    window.mockScore('score',payload);
+   };window.frame(0);
+  });
+  await p.waitForFunction(()=>!document.querySelector('#saTile0').disabled);
+  await p.evaluate(()=>{for(let n=1;n<=3;n++)window.frame(n);window.mockScore('hand_detected',{});window.frame(0)});
+  await p.waitForFunction(()=>document.querySelector('#localScore0').textContent==='321');
+  await p.waitForFunction(()=>JSON.parse(localStorage.getItem('dartarena-local-h2h-state-v1')).visits.length===2);
+  const visits=await p.evaluate(()=>JSON.parse(localStorage.getItem('dartarena-local-h2h-state-v1')).visits);
+  a.equal(visits[0].player,0);a.deepEqual(visits[0].seerHits,['T20','T20','T20']);
+  a.equal(visits[1].player,1);a.equal(visits[1].seerHits,undefined);
+  a.equal(await p.evaluate(()=>window.socketCount),1);
+  const saved=await p.evaluate(()=>{const a=window.DartArenaSeerCore.createLogArchive(localStorage,'owner');return a.list().some(s=>s.mode==='local-x01'&&a.read(s.id)?.events.some(e=>e.event==='visit_confirmed'&&e.accepted))});
+  a.equal(saved,true);
+  await p.locator('#saDetails summary').click();
+  await p.locator('#saManual').click();
+  a.equal(await p.locator('#localScoreInput').isVisible(),true);
+  a.deepEqual(errors,[]);
+ }finally{await browser.close()}
+});
