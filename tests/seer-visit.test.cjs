@@ -82,5 +82,5 @@ test('owner page retains the raw observations but limits the diagnostic visit an
   assert.equal(raw[5].darts,4);
   const html=fs.readFileSync('owner-seer-test.html','utf8');
   assert.match(html,/seer-visit\.js\?v=20261204-three-darts1/);
-  assert.match(html,/owner-seer-test\.js\?v=20261204-three-darts1/);
+  assert.match(html,/owner-seer-test\.js\?v=20261209-seerdialog1/);
 });
