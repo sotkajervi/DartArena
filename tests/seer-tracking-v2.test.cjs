@@ -155,3 +155,46 @@ test('stable plurality never resolves a repeated 2:2 tie or a single-camera dete
  one.receive(frame('one1',[hit(0,1,100,100,20)]));one.receive(frame('one2',[hit(0,1,100,100,20)]));
  assert.equal(one.darts.size,0);
 });
+
+const {test:anchoredTest}=require('node:test'),anchoredAssert=require('node:assert/strict');
+
+// Dec 9 physical log 105–111 and 138–140: two established darts and
+// a third ambiguous dart, later isolated with unanimous four-camera evidence.
+function anchoredRemovalFixture(){
+ const Core=require('../seer-core'),V=require('../seer-visit'),T=require('../seer-tracking-v2');
+ const make=(id,groups)=>({throwId:String(id),calibrationId:'c',observations:groups.flatMap((g,Cam)=>g.map(([score,dx,dy,multiplier=1])=>({Cam,score,dx,dy,multiplier,base_score:score/multiplier,c:150})))});
+ const tr=Core.createTracker(T,{stablePlurality:true});
+ const frames=[
+ [105,[[[20,848,572]],[[20,384,613]],[[20,434,343]],[[20,825,326]]]],
+ [107,[[[60,804,530,3],[20,846,572],[15,810,530,3]],[[60,443,582,3],[20,382,614]],[[20,434,343],[60,457,364,3]],[[20,824,327],[60,792,338,3]]]],
+ [109,[[[60,804,530,3],[20,810,544],[20,848,572],[5,842,513]],[[60,442,580,3],[20,424,587],[60,418,540,3],[20,384,614]],[[20,435,343],[60,457,364,3]],[[20,824,328],[60,792,336,3],[60,804,337,3]]]],
+ [111,[[[60,804,530,3],[20,848,572],[20,810,542],[5,843,514]],[[60,442,580,3],[20,426,588],[20,384,614],[60,418,540,3]],[[20,434,343],[60,457,364,3]],[[20,824,328],[60,804,337,3],[60,792,337,3]]]]
+ ];
+ for(const [id,g] of frames)tr.receive(make(id,g));
+ tr.confirm();
+ const a=make(138,[[[20,812,545]],[[20,424,586]],[[20,455,357]],[[20,805,337]]]);
+ const b=make(140,[[[20,810,546]],[[20,424,588]],[[20,455,356]],[[20,805,337]]]);
+ return {Core,V,tr,a,b};
+}
+
+anchoredTest('Dec 9 physical log: existing unresolved S20 recovers during removal with stable independent evidence',()=>{
+ const {Core,V,tr,a,b}=anchoredRemovalFixture(),overrides=[null,null,null];
+ anchoredAssert.deepEqual([1,2,3].map(n=>Core.select(tr.darts.get(n),V)),['S20','T20',null]);
+ anchoredAssert.equal(Core.recoverUnresolvedDuringRemoval(tr,a,overrides),null);
+ const result=Core.recoverUnresolvedDuringRemoval(tr,b,overrides);
+ anchoredAssert.equal(result?.hit,'S20');anchoredAssert.equal(result?.dart,3);
+ anchoredAssert.deepEqual([1,2,3].map(n=>Core.select(tr.darts.get(n),V)),['S20','T20','S20']);
+ anchoredAssert.equal(tr.darts.size,3);
+});
+anchoredTest('removal refinement cannot invent missing slots or overwrite player corrections or cross calibration',()=>{
+ const {Core,V,tr,a,b}=anchoredRemovalFixture(),none=[null,null,null];
+ anchoredAssert.equal(Core.recoverUnresolvedDuringRemoval(tr,a,[null,null,'S5']),null);
+ anchoredAssert.equal(Core.recoverUnresolvedDuringRemoval(tr,b,[null,null,'S5']),null);
+ anchoredAssert.equal(Core.recoverUnresolvedDuringRemoval(tr,a,none),null);
+ anchoredAssert.equal(Core.recoverUnresolvedDuringRemoval(tr,{...b,calibrationId:'new'},none),null);
+ anchoredAssert.equal(Core.select(tr.darts.get(3),V),null);
+ tr.darts.delete(3);
+ anchoredAssert.equal(Core.recoverUnresolvedDuringRemoval(tr,a,none),null);
+ anchoredAssert.equal(Core.recoverUnresolvedDuringRemoval(tr,b,none),null);
+ anchoredAssert.equal(tr.darts.size,2);
+});
