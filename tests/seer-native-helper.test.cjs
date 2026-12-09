@@ -19,3 +19,29 @@ test('Precise timestamp parsing and existing CommonJS legacy API',()=>{
  a.equal(parsePayload('[{"id":"test"},{"time":{"rpi_capture_finished_time":1792142145226971600}}]')[1].time.rpi_capture_finished_time,'1792142145226971600');
  const c=require('../seer-core.js');a.equal(c.points('D25'),50);a.equal(typeof c.mountVisitPanel,'function');
 });
+
+function storageMock(){
+ const m=new Map();return {get length(){return m.size},key:i=>[...m.keys()][i]??null,getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,v),removeItem:k=>m.delete(k)};
+}
+test('Native history survives new archive instance and is scoped per owner',()=>{
+ const {createLogArchive}=require('../seer-core.js'),storage=storageMock(),now=()=>1796850000000;
+ const one=createLogArchive(storage,'owner-1',now),id=one.newSession('online-cricket','abcdef123456');
+ a.equal(one.append(id,1,{event:'score',throwId:'original-id',payload:[{id:'original-id'}]}),true);
+ a.equal(one.append(id,2,{event:'hand_detected'}),true);
+ const after=createLogArchive(storage,'owner-1',now),other=createLogArchive(storage,'owner-2',now);
+ a.equal(after.list()[0].count,2);a.equal(after.read(id).events[0].payload[0].id,'original-id');
+ a.equal(other.list().length,0);a.equal(other.read(id),null);
+ other.remove(id);a.equal(after.list().length,1);
+ after.remove(id);a.equal(after.read(id),null);
+});
+test('Native history expires after seven days and reports missing events',()=>{
+ const {createLogArchive}=require('../seer-core.js'),storage=storageMock();let time=1796850000000;
+ const archive=createLogArchive(storage,'owner',()=>time),id=archive.newSession('online','abcdef123456');
+ archive.append(id,1,{event:'connected'});archive.append(id,3,{event:'score'});
+ a.equal(archive.list()[0].partial,true);a.equal(archive.read(id).partial,true);
+ time+=7*86400000+1;a.deepEqual(archive.list(),[]);a.equal(storage.length,0);
+});
+test('Native history quota failure does not throw into scoring',()=>{
+ const {createLogArchive}=require('../seer-core.js'),storage=storageMock(),archive=createLogArchive(storage,'owner',()=>1796850000000),id=archive.newSession('online','abcdef123456');
+ storage.setItem=()=>{throw Error('quota')};a.equal(archive.append(id,1,{event:'score'}),false);
+});
