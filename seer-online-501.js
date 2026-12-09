@@ -90,8 +90,8 @@
    try{
      const a=await account();
      if(closed||!a?.board||a.userId!==me||state.match()?.id!==id||!supported(state.match())||!entry.isConnected)return;
-     await load('./seer-core.js?v=20261208-health1',()=>!!root.DartArenaSeerCore);
-     await load('./seer-live-501.js?v=20261208-health1',()=>!!root.DartArenaSeerLive501);
+     await load('./seer-core.js?v=20261209-hand1',()=>!!root.DartArenaSeerCore);
+     await load('./seer-live-501.js?v=20261209-hand1',()=>!!root.DartArenaSeerLive501);
      if(closed||state.match()?.id!==id||!supported(state.match())||!entry.isConnected)return;
      const Core=root.DartArenaSeerCore,X01=root.DartArenaSeerLive501;
      if(!document.querySelector('link[data-seer-online-css]')){
