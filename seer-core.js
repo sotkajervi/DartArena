@@ -969,11 +969,16 @@
  function nativeHelperMode(prefix,tournament=false){
    const special=Object.freeze({'dartarena-seer-online-cricket':'online-cricket','dartarena-seer-online-half-it-standard':'online-half-it-standard','dartarena-seer-online-half-it-dartcounter':'online-half-it-dartcounter','dartarena-seer-online-pentathlon':'online-pentathlon'});
    if(typeof prefix!=='string')return null;
-   if(Object.hasOwn(special,prefix))return special[prefix];
    if(tournament){
-     const x=/^dartarena-seer-tournament-x01_(501|170)$/.exec(prefix);
-     return x?'tournament'+(x[1]==='170'?'-170':''):null;
+     const x=/^dartarena-seer-tournament-x01_(170|301|501|1001)$/.exec(prefix);
+     if(x)return 'tournament'+(x[1]==='501'?'':'-'+x[1]);
+     const chicago=/^dartarena-seer-tournament-chicago_([13])$/.exec(prefix);
+     if(chicago)return 'tournament-chicago-'+chicago[1];
+     if(prefix==='dartarena-seer-online-cricket')return 'tournament-chicago-cricket';
+     if(prefix==='dartarena-seer-tournament-rival')return 'tournament-rival';
+     return null;
    }
+   if(Object.hasOwn(special,prefix))return special[prefix];
    const x=/^dartarena-seer-online-x01_(170|301|501|1001|2001)$/.exec(prefix);
    if(x)return 'online'+(x[1]==='501'?'':'-'+x[1]);
    const chicago=/^dartarena-seer-online-chicago_([13])$/.exec(prefix);
@@ -1012,12 +1017,12 @@ function loadVendor(){
 const prefKey=account=>'dartarena-seer-native-helper-v1:'+account.userId;
 function selected(account){try{return localStorage.getItem(prefKey(account))==='helper'}catch{return false}}
 function choose(account,value){try{localStorage.setItem(prefKey(account),value);return true}catch{return false}}
-const tournamentPage=()=>/tournament-match-room\.html$/i.test(location.pathname)||new URLSearchParams(location.search).has('tournamentMatch');
+const tournamentPage=()=>/tournament-match-room\.html$/i.test(location.pathname)||['tournamentMatch','tournamentAiMatch'].some(k=>new URLSearchParams(location.search).has(k));
 const modeFor=args=>core.nativeHelperMode(args?.logPrefix,tournamentPage());
 const label=d=>!d?.detected?'':d.score===50&&(d.baseScore===25||d.baseScore===50)?'D25':d.score===25&&d.baseScore===25?'S25':d.score===0||d.score===-1?'MISS':Number.isInteger(d.baseScore)&&d.baseScore>=1&&d.baseScore<=20&&[1,2,3].includes(d.multiplier)&&d.baseScore*d.multiplier===d.score?['','S','D','T'][d.multiplier]+d.baseScore:'';
 function makePanel(Core,args){
  const {element,account,context,layout,commit,resolveResult,renderPreview,showTotal=()=>true,db}=args;
- const mode=modeFor(args),localMode=/^(local|solo)-/.test(mode);
+ const mode=modeFor(args),localMode=/^(local|solo)-/.test(mode)||mode==='tournament-rival';
  const en=root.DartArenaI18n?.getLanguage?.()==='en',tr=(no,yes)=>en?yes:no;
  const $=Core.buildCompactPanel(element,tr);
  element.setAttribute('data-no-i18n','');
