@@ -18,6 +18,10 @@
  }
  // Lock three-camera consensus in the shared game tracker; leave diagnostic legacy mode alone.
  function createTracker(Tracker,options={}){return new Tracker({...options,lockConsensus:true})}
+ function recoverUnresolvedDuringRemoval(tracker,score,overrides){
+   if(!tracker||!Array.isArray(overrides)||overrides.some(h=>h!==null))return null;
+   return tracker.recoverDuringRemoval?.(score)??null;
+ }
  // A locked hit survives later conflicting observations; otherwise require two anchors.
  // The diagnostic tracker's historical singleton fallback alone is not enough.
  function select(track,Visit){
@@ -498,7 +502,7 @@
  let loading=null;
    async function loadDependencies(){
      if(!loading)loading=(async()=>{
-       for(const [needed,url] of [[()=>typeof SeerVisit!=='undefined','./seer-visit.js?v=20261204-three-darts1'],[()=>typeof SeerTrackingV2!=='undefined','./seer-tracking-v2.js?v=20261205-stableplurality1'],[()=>typeof window.io==='function','https://cdn.jsdelivr.net/npm/socket.io-client@4.8.1/dist/socket.io.min.js']]){
+       for(const [needed,url] of [[()=>typeof SeerVisit!=='undefined','./seer-visit.js?v=20261204-three-darts1'],[()=>typeof SeerTrackingV2!=='undefined','./seer-tracking-v2.js?v=20261209-anchoredremoval1'],[()=>typeof window.io==='function','https://cdn.jsdelivr.net/npm/socket.io-client@4.8.1/dist/socket.io.min.js']]){
          if(needed())continue;
          await new Promise((resolve,reject)=>{const s=document.createElement('script');s.src=url;s.onload=resolve;s.onerror=()=>{s.remove();reject(Error('SEER load'))};document.body.append(s)})
        }
@@ -784,6 +788,7 @@
          // until genuine empty evidence arrives; do not feed partial frames to
          // scoring, recovery or the next turn.
          if(collecting&&!empty){
+           if(!calibrationBoundary&&!picker){const rescued=Core.recoverUnresolvedDuringRemoval(visit,score,overrides);if(rescued){record('recovery_applied',rescued);recoveryHint=tr('Gjenregistrert pil ','Recovered dart ')+rescued.dart+' = '+rescued.hit}}
            visit.seen.add(score.throwId);Core.invalidateEmpty(visit);lastCompleteEmpty=false;
            clearPending();removalWatch.cancel();
            if(phase==='resolve'){phase='capture';visit.confirm()}
@@ -868,5 +873,5 @@
    window.addEventListener('pagehide',()=>{autoAttempted=true;stop('page_left')});
    element.hidden=false;sync();return {sync,stop,reset(){stop('match_reset');autoAttempted=false;sync()}};
  }
- return Object.freeze({createCaptureGuard,handTiming,emptyCameraCount,createPerformance,readPerformance,summarizePerformance,mountVisitPanel,timing,points,missEvidence,createTracker,select,earlyResolvedVisit,resolveVisit,cleanScore,aliaser,hasBoardDart,completeEmptySnapshot,hasEmptyEvidence,hasRemovalEvidence,createSingleDartRecovery,createRemovalDiagnostic,createHitEvidenceDiagnostic,mergeVerifiedRecovery,tryStartupRearm,createStartupWatch,createRemovalWatch,loadDependencies,createSocket,closeSocket,join,hasScoreData,confirmAdditionalEmpty,invalidateEmpty,readBoardStatus,connectionFault,renderConnectionStatus,buildCompactPanel});
+ return Object.freeze({recoverUnresolvedDuringRemoval,createCaptureGuard,handTiming,emptyCameraCount,createPerformance,readPerformance,summarizePerformance,mountVisitPanel,timing,points,missEvidence,createTracker,select,earlyResolvedVisit,resolveVisit,cleanScore,aliaser,hasBoardDart,completeEmptySnapshot,hasEmptyEvidence,hasRemovalEvidence,createSingleDartRecovery,createRemovalDiagnostic,createHitEvidenceDiagnostic,mergeVerifiedRecovery,tryStartupRearm,createStartupWatch,createRemovalWatch,loadDependencies,createSocket,closeSocket,join,hasScoreData,confirmAdditionalEmpty,invalidateEmpty,readBoardStatus,connectionFault,renderConnectionStatus,buildCompactPanel});
 });

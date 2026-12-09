@@ -1,7 +1,7 @@
 // Experimental owner-only tracking. Camera coordinates are comparable only within the same camera.
 const SeerTrackingBase = typeof module !== 'undefined' && module.exports ? require('./seer-visit.js') : SeerVisit;
 class SeerTrackingV2 {
-  constructor({lockConsensus=false,stablePlurality=false}={}) { this.lockConsensus=lockConsensus; this.stablePlurality=stablePlurality; this.seen = new Set(); this.darts = new Map(); this.calibrationId = null; this.closed = false; this.awaitEmpty = false; this.lastEmpty = false; this.emptyStreak = 0; this.rearmAfter = 0; this.manualAfter = 0; this.startupEmptyAt = null; }
+  constructor({lockConsensus=false,stablePlurality=false}={}) { this.lockConsensus=lockConsensus; this.stablePlurality=stablePlurality; this.seen = new Set(); this.darts = new Map(); this.calibrationId = null; this.closed = false; this.awaitEmpty = false; this.lastEmpty = false; this.emptyStreak = 0; this.rearmAfter = 0; this.manualAfter = 0; this.startupEmptyAt = null; this.recoveryFrames=[]; this.removalCandidate=null; }
   // SEER uses -1 for a detected off-board dart, and 50 x 1 for inner bull.
   // Preserve V1 and all existing match engines: normalize only inside this tracker.
   static hit(o) {
@@ -52,7 +52,7 @@ class SeerTrackingV2 {
   }
   // Require two consecutive all-camera empty frames and a quiet interval after removal.
   ready(at=Date.now()) { return this.emptyStreak>=2 && at>=this.rearmAfter; }
-  remove(at=Date.now()) { this.darts.clear(); this.closed=false; this.awaitEmpty=true; this.rearmAfter=at+1000; this.manualAfter=at+3000; }
+  remove(at=Date.now()) { this.recoveryFrames=[];this.removalCandidate=null;this.darts.clear(); this.closed=false; this.awaitEmpty=true; this.rearmAfter=at+1000; this.manualAfter=at+3000; }
   canManualRearm(at=Date.now()) { return this.awaitEmpty && !this.ready(at) && at>=this.manualAfter && !this.darts.size; }
   // Startup only: one complete four-camera empty snapshot, no other frames
   // in this connection, and a quiet interval after that snapshot.
@@ -77,6 +77,57 @@ class SeerTrackingV2 {
     this.awaitEmpty=false;
     if(!this.darts.has(number)) this.darts.set(number,{hits:[],corrected:null,anchors:new Map(),throwId:this.lastId});
     this.darts.get(number).corrected=hit; this.closed=true; return true;
+  }
+  // During removal, refine ONE already tracked unresolved dart only. Never
+  // create a new physical slot, overwrite a lock, or associate different calibrations.
+  recoverDuringRemoval(score) {
+    const fail=()=>{this.removalCandidate=null;return null};
+    if(!this.lockConsensus||!this.closed||this.awaitEmpty||this.darts.size!==3||
+       !score?.throwId||score.calibrationError||!score.calibrationId||
+       score.calibrationId!==this.calibrationId||!Array.isArray(score.observations))return fail();
+    const known=[...this.darts].filter(([,d])=>d.lockedHit&&d.corrected===null&&!d.calibrationError);
+    const missing=[...this.darts].filter(([,d])=>!d.lockedHit&&d.corrected===null&&!d.calibrationError&&d.hits.length>1);
+    if(known.length!==2||missing.length!==1)return fail();
+    const [number,dart]=missing[0],groups=new Map();
+    for(const o of score.observations){
+      if(!Number.isInteger(o.Cam)||o.Cam<0||o.Cam>3||!Number.isFinite(o.dx)||!Number.isFinite(o.dy))return fail();
+      if(!groups.has(o.Cam))groups.set(o.Cam,[]);
+      if(!o.dx&&!o.dy){if(o.score!==0)return fail();continue}
+      const hit=SeerTrackingV2.hit(o);if(!hit||hit==='MISS')return fail();
+      groups.get(o.Cam).push({...o,hit});
+    }
+    if(groups.size!==4||[...groups.values()].some(g=>g.length!==1))return fail();
+    const current=new Map([...groups].map(([cam,g])=>[cam,g[0]]));
+    const hit=current.get(0).hit;
+    if(!dart.hits.includes(hit)||[...current.values()].some(o=>o.hit!==hit))return fail();
+    const dist=SeerTrackingV2.distance,far=(o,anchors)=>anchors.every(a=>dist(o,a)>10);
+    // At least one camera must connect the remaining dart to its actual
+    // unresolved track, rather than merely to another dart with the same score.
+    const anchored=[...current].filter(([cam,o])=>dart.anchors.has(cam)&&dist(o,dart.anchors.get(cam))<=10&&known.every(([,d])=>d.anchors.has(cam)&&dist(o,d.anchors.get(cam))>10));
+    if(!anchored.length)return fail();
+    // In two independent cameras and two distinct earlier captures, require
+    // three separated physical tips: both locked darts and this residual tip.
+    const witnesses=new Map();
+    for(const frame of this.recoveryFrames){
+      if(frame.calibrationId!==score.calibrationId||frame.id===score.throwId)continue;
+      for(const [cam,o] of current){
+        const anchors=known.map(([,d])=>d.anchors.get(cam));
+        if(anchors.some(a=>!a)||!far(o,anchors))continue;
+        const list=frame.groups.get(cam)||[];
+        const pairs=anchors.map((a,i)=>list.filter(q=>q.hit===known[i][1].lockedHit&&dist(a,q)<=10));
+        if(!pairs[0].some(a=>pairs[1].some(b=>dist(a,b)>10&&list.some(q=>dist(q,o)<=10&&far(q,[a,b])))))continue;
+        if(!witnesses.has(cam))witnesses.set(cam,new Set());
+        witnesses.get(cam).add(frame.id);
+      }
+    }
+    const supported=[...witnesses].filter(([,ids])=>ids.size>=2);
+    if(supported.length<2)return fail();
+    const prev=this.removalCandidate;
+    this.removalCandidate={id:score.throwId,hit,number,current};
+    if(!prev||prev.id===score.throwId||prev.hit!==hit||prev.number!==number||
+       [...current].filter(([cam,o])=>prev.current.has(cam)&&dist(o,prev.current.get(cam))<=10).length!==4)return null;
+    dart.lockedHit=hit;dart.hits=[hit];this.removalCandidate=null;
+    return {dart:number,hit,throwId:score.throwId,evidenceCameras:supported.map(([cam])=>cam),mode:'anchored_removal'};
   }
   receive(score, {at=Date.now()}={}) {
     if(!score?.throwId||!Array.isArray(score.observations)||this.seen.has(score.throwId)) return false;
@@ -107,6 +158,10 @@ class SeerTrackingV2 {
     }
     if(score.calibrationId!=null) this.calibrationId=score.calibrationId;
     if(!byCam.size) return false;
+    if(this.lockConsensus&&score.calibrationId){
+      this.recoveryFrames.push({id:score.throwId,calibrationId:score.calibrationId,groups:new Map([...byCam].map(([cam,list])=>[cam,list.slice()]))});
+      if(this.recoveryFrames.length>24)this.recoveryFrames.shift();
+    }
     const remaining=new Map(), matched=new Map(), assignedByCam=new Map();
     for(const [cam,list] of byCam) {
       const anchors=[...this.darts].filter(([,d])=>d.anchors.has(cam)).map(([number,d])=>({number,point:d.anchors.get(cam)}));

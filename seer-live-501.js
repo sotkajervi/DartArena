@@ -399,6 +399,7 @@
            notice=tr('SEER rekalibrert. Kontroller treffene og bekreft runden etter at pilene er tatt ut.','SEER recalibrated. Check the hits and confirm the visit after removing the darts.');
          }
          if(collecting&&freshFrame&&!Core.completeEmptySnapshot(score)){
+           if(!calibrationBoundary&&!editing&&!picker){const rescued=Core.recoverUnresolvedDuringRemoval(tracker,score,overrides);if(rescued){log('recovery_applied',rescued);recoveryHint=tr('Gjenregistrert pil ','Recovered dart ')+rescued.dart+' = '+rescued.hit}}
            tracker.seen.add(score.throwId);Core.invalidateEmpty(tracker);lastCompleteEmpty=false;
            clearPending();clearEmpty();
            if(phase==='resolve'&&removedBy==='empty_board'){phase='capture';removedBy=null;tracker.confirm();reviewApproved=false;}
