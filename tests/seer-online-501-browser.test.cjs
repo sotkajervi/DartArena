@@ -43,10 +43,10 @@ function fixture({owner=true,room=true,opted=false,game=501,tournament=false,gam
   '<script>'+setup+'</script><script src="/challenge-x01-transition.js"></script><script src="/set-engine.js"></script><script src="/seer-online-501.js"></script></body></html>';
 }
 test('Tournament entrypoints load the shared adapter and current checked X01 controller',()=>{
- a.match(fs.readFileSync('tournament-match-room.html','utf8'),/seer-online-501\.js\?v=20261209-nativeclean1/);
+ a.match(fs.readFileSync('tournament-match-room.html','utf8'),/seer-online-501\.js\?v=20261209-seerdialog1/);
  a.match(fs.readFileSync('tournament-match-room.html','utf8'),/tournament-same-page-handoff-dev\.js\?v=20261208-seer1/);
  a.match(fs.readFileSync('tournament-same-page-handoff-dev.js','utf8'),/set-engine\.js\?v=20261208-seer-online1/);
- a.match(fs.readFileSync('match.html','utf8'),/seer-online-501\.js\?v=20261209-nativeclean1/);
+ a.match(fs.readFileSync('match.html','utf8'),/seer-online-501\.js\?v=20261209-seerdialog1/);
 });
 test('Online 501: explicit Owner choice, checked score revision, pending lock, opposite turn, bust and checkout',async()=>{
  const browser=await chromium.launch({headless:true});
