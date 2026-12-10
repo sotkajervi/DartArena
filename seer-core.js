@@ -1048,6 +1048,16 @@ function makePanel(Core,args){
  $('saDarts').hidden=true;
  let debugEnabled=false;
  const log=[];let vendor=null,stopped=false,socket=null,connecting=false,online=false,board=null,turn=null,phase='idle',collecting=false,pending=null,cal=null,seen=new Set(),lastPing=0,ticket=0,busy=false,picker=null,overrides=['','',''],fault='',boardReady=false,lastSubmitted=null,autoTimer=null,autoReview=false;
+ // The game owns visit identity; the vendor owns physical board history.
+ let retiredCal=new Set(),calBoundary=false,recoverReady=false,candidate=null,candidateTimer=null,lastCapture=null,recoverAfter=null,reconnectTimer=null;
+ const captureStamp=p=>{try{return BigInt(p[1].time.rpi_capture_finished_time)}catch{return null}};
+ const newer=(a,b)=>a!==null&&(b===null||a>b);
+ function cancelCandidate(discard=false){
+   if(candidateTimer!==null){clearTimeout(candidateTimer);candidateTimer=null}
+   if(candidate&&discard){board?.clear({keepLastReset:true});recoverReady=false;boardReady=false}
+   candidate=null;
+ }
+ function clearReconnect(){if(reconnectTimer!==null){clearTimeout(reconnectTimer);reconnectTimer=null}}
  const archiveNotice=document.createElement('p');archiveNotice.setAttribute('role','status');archiveNotice.hidden=true;details.querySelector('.seer-compact-content').append(archiveNotice);
  let archive=null,archiveId=null,archiveEnabled=true,autoAttempted=false;
  function archiveFailure(){archiveNotice.hidden=false;archiveNotice.textContent=tr('Automatisk logglagring er ikke tilgjengelig. Bruk Lagre logg før du forlater kampen.','Automatic log saving unavailable. Use Save log before leaving the match.')}
@@ -1071,7 +1081,7 @@ function makePanel(Core,args){
    try{if(await Core.confirmDialog(message,{title,confirmText:tr('Bekreft','Confirm'),cancelText:tr('Avbryt','Cancel')})&&validAction())action()}finally{confirmationPending=false;sync()}
  }
  arm.textContent=tr('Start!','Start!');arm.onclick=()=>{const c=context(),n=ticket,canArm=()=>online&&!busy&&phase==='waiting'&&!!c&&context()?.state===c.state&&c.state!==lastSubmitted&&!collecting&&ticket===n&&!boardReady;
-   if(!canArm())return;void confirmAction(tr('Er skiven helt tom?','Is the board completely empty?'),tr('Bekreft tom skive','Confirm empty board'),canArm,()=>{board.clear({keepLastReset:true});boardReady=true;armTurn(c,'manual');sync()})};
+   if(!canArm())return;void confirmAction(tr('Er skiven helt tom?','Is the board completely empty?'),tr('Bekreft tom skive','Confirm empty board'),canArm,()=>{cancelCandidate(true);recoverReady=false;calBoundary=false;board.clear({keepLastReset:true});boardReady=true;armTurn(c,'manual');sync()})};
  finish.textContent=tr('Avslutt runden manuelt','End visit manually');finish.onclick=()=>{const n=ticket,expected=turn,signature=JSON.stringify(shown()),canFinish=()=>phase==='capture'&&valid()&&!busy&&!collecting&&!picker&&ticket===n&&turn===expected&&signature===JSON.stringify(shown());
    if(!canFinish())return;void confirmAction(tr('Er alle pilene tatt ut?','Are all darts removed?'),tr('Avslutte runden?','End visit?'),canFinish,()=>review(board.getTurn(),true))};
  send.textContent=tr('Bekreft og registrer score','Confirm and submit score');send.onclick=()=>void submit('manual');
@@ -1089,26 +1099,33 @@ function makePanel(Core,args){
  function current(){return board?.getTurn()?.darts.map(label)||['','','']}
  function cancelAuto(){if(autoTimer!==null){clearTimeout(autoTimer);autoTimer=null}}
  function armTurn(c,reason){if(!boardReady||collecting||!c||c.state===lastSubmitted||busy||phase!=='waiting')return;turn=c.state;phase='capture';pending=null;overrides=['','',''];autoReview=false;record('armed',{rest:c.rest,stage:c.stage,reason})}
- function clearTurn({preserveReset=false}={}){cancelAuto();closePicker();overrides=['','',''];turn=null;pending=null;autoReview=false;phase=online?'waiting':'idle';if(!preserveReset){boardReady=false;collecting=false;if(board)board.clear({keepLastReset:true})}selects.forEach(s=>s.value='')}
+ function clearTurn({preserveReset=false,preserveBoard=false}={}){cancelAuto();cancelCandidate(!preserveReset);closePicker();overrides=['','',''];turn=null;pending=null;autoReview=false;calBoundary=false;phase=online?'waiting':'idle';if(!preserveReset){boardReady=false;collecting=false;if(!preserveBoard){recoverReady=false;recoverAfter=null;if(board)board.clear({keepLastReset:true})}}selects.forEach(s=>s.value='')}
  function resolved(c){if(!c)return null;const all=shown().map(h=>h||null),r=resolveResult(c,all,all.map(Boolean),false);return r&&!r.assumed?.length&&r.hits.every((h,i)=>all[i]===h)&&!all.slice(r.hits.length).some(h=>h&&h!=='MISS')?r:null}
  function scheduleAuto(){if(!online||busy||picker||phase!=='review'||!valid()||!autoReview||!boardReady||collecting||!resolved(context())){cancelAuto();return}if(autoTimer!==null)return;const expected=turn,n=ticket;autoTimer=setTimeout(()=>{autoTimer=null;if(ticket===n&&turn===expected&&valid()&&autoReview&&boardReady&&!collecting&&!picker)void submit('auto_reset')},0)}
- function stop(reason='stopped'){autoAttempted=true;fault=Core.connectionFault(reason,tr)||(['manual_disconnect','match_reset','page_left'].includes(reason)?'':tr('SEER stoppet: ','SEER stopped: ')+reason);ticket++;const old=socket;socket=null;connecting=false;online=false;clearTurn();if(old)Core.closeSocket(old);layout(false);renderPreview?.(null);record(reason);sync()}
+ function stop(reason='stopped'){clearReconnect();autoAttempted=true;fault=Core.connectionFault(reason,tr)||(['manual_disconnect','match_reset','page_left'].includes(reason)?'':tr('SEER stoppet: ','SEER stopped: ')+reason);ticket++;const old=socket;socket=null;connecting=false;online=false;clearTurn();if(old)Core.closeSocket(old);layout(false);renderPreview?.(null);record(reason);sync()}
  function review(t,manual=false){if(!valid())return;closePicker();pending=t.darts.map(label);phase='review';autoReview=!manual;selects.forEach((s,i)=>s.value=pending[i]||'');record('visit_review',{proposal:pending,manual});sync()}
  async function submit(reason){
-  if(!online||busy||picker||phase!=='review'||!valid()||reason==='auto_reset'&&(!autoReview||!boardReady||collecting))return;
+  if(!online||busy||picker||calBoundary||phase!=='review'||!valid()||reason==='auto_reset'&&(!autoReview||!boardReady||collecting))return;
   const c=context(),id=turn,token=ticket,r=resolved(c);
   if(!r){status.textContent=tr('Kontroller alle kast. Velg BOM for manglende piler.','Check all darts. Select MISS for missing darts.');return}
-  cancelAuto();busy=true;lastSubmitted=id;const proposal=pending?.slice();sync();let ok=false;try{ok=await commit(id,r.hits)===true}catch(e){record('commit_error',{message:String(e)})}finally{busy=false;record('visit_confirmed',{accepted:ok,proposal,hits:r.hits,rest:c.rest,stage:c.stage,reason});if(token===ticket){if(ok)clearTurn({preserveReset:reason==='auto_reset'||autoReview});else stop('commit_rejected')}sync()}
+  cancelAuto();busy=true;lastSubmitted=id;const proposal=pending?.slice();sync();let ok=false;try{ok=await commit(id,r.hits)===true}catch(e){record('commit_error',{message:String(e)})}finally{busy=false;record('visit_confirmed',{accepted:ok,proposal,hits:r.hits,rest:c.rest,stage:c.stage,reason});if(token===ticket){if(ok){
+      const keepReset=reason==='auto_reset'||autoReview||boardReady;
+      // Keep the vendor's known dart positions after a confirmed manual visit.
+      const keepBoard=!keepReset&&board.getTurn().dartsDetected>0;
+      clearTurn({preserveReset:keepReset,preserveBoard:keepBoard});
+      recoverReady=keepBoard;recoverAfter=keepBoard?lastCapture:null;
+    }else stop('commit_rejected')}sync()}
  }
  function sync(){if(stopped)return;
   if(localMode&&!autoAttempted&&!busy&&!socket&&!connecting&&account.defaultEnabled&&context()){
     autoAttempted=true;const n=ticket;queueMicrotask(()=>{if(!stopped&&ticket===n&&!socket&&!connecting&&context())void connect()});
   }
   if(online&&!busy&&turn&&!valid()){record('turn_changed');const wasCollecting=collecting;clearTurn();collecting=wasCollecting}
+  if(candidate&&context()?.state!==candidate.state)cancelCandidate(true);
   if(online&&Date.now()-lastPing>35000){stop('heartbeat_timeout');return}
-  const c=context();if(online&&!busy&&phase==='waiting'&&boardReady&&!collecting&&c&&c.state!==lastSubmitted)armTurn(c,'verified_reset');const active=online&&valid()&&['capture','review'].includes(phase);layout(online||connecting,!!socket);
+  const c=context();if(online&&!busy&&phase==='waiting'&&boardReady&&!collecting&&c&&c.state!==lastSubmitted){armTurn(c,'verified_reset');if(phase==='capture'&&board.getTurn().dartsDetected>0)boardReady=false;}const active=online&&valid()&&['capture','review'].includes(phase);layout(online||connecting,!!socket);
   normal.hidden=!!socket||connecting;normal.disabled=busy;start.hidden=!!socket||connecting;start.disabled=busy;disconnect.hidden=!socket&&!connecting;disconnect.disabled=busy;
-  arm.hidden=!online||phase!=='waiting'||!c||c.state===lastSubmitted||boardReady||collecting;arm.disabled=busy;finish.hidden=!active||phase!=='capture'||collecting;finish.disabled=busy||!!picker;send.hidden=!active||phase!=='review'||(autoReview&&boardReady&&!collecting&&!!resolved(c));send.disabled=busy||!!picker||!resolved(c);download.disabled=!log.length;
+  arm.hidden=!online||phase!=='waiting'||!c||c.state===lastSubmitted||boardReady||collecting;arm.disabled=busy;finish.hidden=!active||phase!=='capture'||collecting;finish.disabled=busy||!!picker;send.hidden=!active||phase!=='review'||(autoReview&&boardReady&&!collecting&&!!resolved(c));send.disabled=busy||!!picker||calBoundary||!resolved(c);download.disabled=!log.length;
   zero.hidden=!canZero();zero.disabled=zeroPending;
   $('saFooter').classList.toggle('seer-initial-start',!arm.hidden);
   const h=shown().map(x=>x||null),names=h.map(v=>v==='D25'?'BULL':v==='S25'?'25':v==='MISS'?tr('BOM','MISS'):v||'–');
@@ -1116,33 +1133,82 @@ function makePanel(Core,args){
   for(let i=0;i<3;i++){$('saTileHit'+i).textContent=names[i];$('saTile'+i).disabled=!active||busy||collecting&&phase==='capture';$('saTile'+i).dataset.corrected=String(!!overrides[i]);selects[i].value=h[i]||''}
   renderPreview?.(active?{context:c,hits:h,tracked:h.map(Boolean)}:null);
   Core.renderConnectionStatus($('saConnection'),tr,{connected:online,connecting,hasData:online,ready:active&&!collecting,fault});
-  status.textContent=busy?tr('Registrerer…','Saving…'):connecting?tr('Kobler til…','Connecting…'):!online?fault||tr('Manuell scoring aktiv.','Manual scoring active.'):!c?tr('Venter på din tur','Waiting for your turn'):phase==='waiting'?tr('Venter på tom skive','Waiting for empty board'):phase==='review'?(autoReview&&boardReady&&!collecting&&resolved(c)?tr('Registrerer runden automatisk …','Submitting visit automatically …'):tr('Kontroller uavklarte piler','Check unresolved darts')):collecting?tr('Piluttak – venter på reset','Collecting – waiting for reset'):tr('Klar for kast','Ready for throws');
+  status.textContent=busy?tr('Registrerer…','Saving…'):connecting?tr('Kobler til…','Connecting…'):!online?fault||tr('Manuell scoring aktiv.','Manual scoring active.'):!c?tr('Venter på din tur','Waiting for your turn'):phase==='waiting'?tr('Venter på tom skive','Waiting for empty board'):phase==='review'?(calBoundary?tr('SEER rekalibrert – ta ut pilene og kontroller runden.','SEER recalibrated – remove darts and review the visit.'):autoReview&&boardReady&&!collecting&&resolved(c)?tr('Registrerer runden automatisk …','Submitting visit automatically …'):tr('Kontroller uavklarte piler','Check unresolved darts')):collecting?tr('Piluttak – venter på reset','Collecting – waiting for reset'):tr('Klar for kast','Ready for throws');
   scheduleAuto();
  }
  async function connect(){if(stopped||socket||connecting||busy)return;autoAttempted=true;const n=++ticket;fault='';connecting=true;sync();try{
    const a=await root.DartArenaSeerAccount.load();if(n!==ticket||stopped)return;if(!a?.board||a.userId!==account.userId)throw Error('Owner access required');
    await Core.loadDependencies();if(n!==ticket||stopped)return;
    vendor=await loadVendor();if(n!==ticket||stopped)return;showDebug();
-   board=new vendor.AutoscoringBoard();seen=new Set();cal=null;lastSubmitted=null;const s=Core.createSocket();socket=s;
-   s.on('connect',()=>{if(s!==socket)return;online=true;connecting=false;lastPing=Date.now();clearTurn();details.open=false;Core.join(s,a.board);record('connected');sync()});
+   board=new vendor.AutoscoringBoard();seen=new Set();cal=null;retiredCal=new Set();lastCapture=null;recoverAfter=null;lastSubmitted=null;const s=Core.createSocket();socket=s;
+   s.on('connect',()=>{if(s!==socket)return;clearReconnect();online=true;connecting=false;lastPing=Date.now();clearTurn();details.open=false;Core.join(s,a.board);record('connected');sync()});
    s.on('ping',()=>{if(s===socket)lastPing=Date.now()});
    s.on('board_status',input=>{if(s!==socket)return;const st=Core.readBoardStatus(input);if(st){record('board_status',{status:st.status,fault:st.fault,connected:st.connected,slow:st.slow,lastCalibrationAt:st.lastCalibrationAt});if(st.fault)stop(st.fault)}});
-   for(const e of ['disconnect','connect_error','join_refused','calibration-failed','board-calibration-error'])s.on(e,()=>{if(s===socket)stop(e)});
-   s.on('hand_detected',input=>{if(s!==socket||!online)return;collecting=true;boardReady=false;cancelAuto();if(phase==='capture'&&valid())closePicker();record('hand_detected',{collecting});sync()});
+   // Rejoin only when no uncommitted visit is at risk.
+   s.on('disconnect',()=>{if(s!==socket)return;
+     if(busy||phase==='review'||phase==='capture'&&(collecting||board.getTurn().dartsDetected>0||overrides.some(Boolean))){stop('disconnect');return}
+     online=false;connecting=true;clearTurn();record('reconnecting');sync();
+     clearReconnect();reconnectTimer=setTimeout(()=>{if(s===socket&&!online)stop('connect_error')},35000);
+     if(!s.active)s.connect();
+   });
+   s.on('connect_error',()=>{if(s===socket&&reconnectTimer===null)stop('connect_error')});
+   for(const e of ['join_refused','calibration-failed','board-calibration-error'])s.on(e,()=>{if(s===socket)stop(e)});
+   s.on('hand_detected',input=>{if(s!==socket||!online)return;cancelCandidate(true);collecting=true;boardReady=false;cancelAuto();if(phase==='capture'&&valid())closePicker();record('hand_detected',{collecting});sync()});
    s.on('score',input=>{if(s!==socket||!online)return;lastPing=Date.now();let trace=null;try{
      const p=typeof input==='string'?vendor.parsePayload(input):structuredClone(input);if(!Array.isArray(p)||!p[0]?.id||!p[1]?.time)throw Error('Invalid payload');const raw=structuredClone(p);const throwId=p[0].id;
-     if(seen.has(throwId))return;seen.add(throwId);if(seen.size>10000)throw Error('Diagnostic session limit');
-     const meta=p[1];if(meta.has_calibration_error===true||cal!=null&&meta.calibration_id!=null&&cal!==meta.calibration_id){record('calibration_fault',{throwId,previousCalibrationId:cal,nextCalibrationId:meta.calibration_id,calibrationError:meta.has_calibration_error===true});stop('calibration_fault');return}if(meta.calibration_id!=null)cal=meta.calibration_id;
+     if(seen.has(throwId))return;seen.add(throwId);if(seen.size>2048)seen.delete(seen.values().next().value);
+     const meta=p[1],stamp=captureStamp(p),nextCal=meta.calibration_id;
+     if(board.isOutdated(p)||nextCal!=null&&retiredCal.has(nextCal)){
+       record('score',{throwId,payload:raw,decision:'outdated',proposal:pending??current()});return
+     }
+     if(meta.has_calibration_error===true){record('calibration_fault',{throwId,previousCalibrationId:cal,nextCalibrationId:nextCal,calibrationError:true});stop('calibration_fault');return}
+     if(cal!=null&&nextCal!=null&&cal!==nextCal){
+       if(!newer(stamp,lastCapture)||board.isTooOld(p)&&!board.isReset(p)){
+         record('score',{throwId,payload:raw,decision:'outdated_calibration',proposal:pending??current()});return
+       }
+       record('calibration_changed',{throwId,previousCalibrationId:cal,nextCalibrationId:nextCal,reloaded:meta.is_calibration_reloaded});
+       retiredCal.add(cal);cancelCandidate(true);recoverReady=false;recoverAfter=null;
+       // Never merge camera coordinates across calibration generations.
+       // Freeze an occupied visit for review after the next verified reset.
+       const active=!busy&&valid()&&['capture','review'].includes(phase);
+       if(active&&(phase==='review'||board.getTurn().dartsDetected>0||overrides.some(Boolean))){
+         cancelAuto();autoReview=false;calBoundary=true;boardReady=false;collecting=true;
+         if(phase==='capture')review(board.getTurn(),true);
+       }else{board.clear({keepLastReset:true});if(!active)boardReady=false}
+     }
+     if(nextCal!=null)cal=nextCal;
+     if(newer(stamp,lastCapture))lastCapture=stamp;
      if(!busy&&turn&&!valid()){record('turn_changed');const wasCollecting=collecting;clearTurn();collecting=wasCollecting}
      if(debugEnabled&&typeof vendor.setLogger==='function'){trace=Core.createDebugTrace();vendor.setLogger(trace.log)}
      let decision='inactive';
      if(board.isOutdated(p))decision='outdated';
      else if(board.isReset(p)){
+       if(candidate&&context()?.state!==candidate.state)cancelCandidate(true);
        const u=board.addPayload(p);decision=u.type;
        if(u.type==='reset'){
+         cancelCandidate();recoverReady=false;recoverAfter=null;calBoundary=false;
          collecting=false;boardReady=true;
          if(phase==='capture'&&valid()&&!busy){if(u.endedTurn.dartsDetected>0||overrides.some(Boolean))review(u.endedTurn);else pending=null}
        }
+     }
+     else if(calBoundary){decision='calibration_review_waiting_reset'}
+     else if(phase==='waiting'&&recoverReady&&!busy&&context()?.state&&context().state!==lastSubmitted&&newer(stamp,recoverAfter)&&!board.isTooOld(p)){
+       const c=context();
+       // A manually confirmed visit, authoritative next turn and new dart
+       // are prerequisites. Give a delayed reset a short chance to arrive.
+       if(!candidate&&board.isNewTurnWithoutReset(p)){
+         candidate={state:c.state,first:p,stamp,extra:[]};
+         board.ignorePayload(p,{carryOver:true});decision='awaiting_late_reset';
+         candidateTimer=setTimeout(()=>{
+           const q=candidate;cancelCandidate();
+           if(!q||!online||busy||phase!=='waiting'||!recoverReady||context()?.state!==q.state){board?.clear({keepLastReset:true});recoverReady=false;boardReady=false;sync();return}
+           board.startTurnWithoutReset(q.first);for(const frame of q.extra)board.addPayload(frame);
+           recoverReady=false;recoverAfter=null;collecting=false;boardReady=true;armTurn(context(),'vendor_missing_reset');
+           boardReady=false;record('missing_reset_recovered',{throwId:q.first[0].id});sync();
+         },350);
+       }else if(candidate&&candidate.state===c.state&&newer(stamp,candidate.stamp)&&candidate.extra.length<8){
+         candidate.extra.push(p);candidate.stamp=stamp;board.ignorePayload(p,{carryOver:true});decision='awaiting_late_reset';
+       }else{board.ignorePayload(p,{carryOver:false});decision='waiting_reset'}
      }
      else if(collecting){
        // Let the vendor remember darts seen during removal without carrying
@@ -1156,8 +1222,9 @@ function makePanel(Core,args){
        // The game host owns turn identity. Non-scoring frames must never
        // become darts for a different player or an outstanding commit.
        board.ignorePayload(p,{carryOver:false});
-       boardReady=false;cancelAuto();
-       if(phase==='review'&&!busy){autoReview=false;record('auto_review_cancelled',{throwId})}
+       if(!board.isTooOld(p)){boardReady=false;cancelAuto();
+         if(phase==='review'&&!busy){autoReview=false;record('auto_review_cancelled',{throwId})}
+       }
      }
      const proposal=pending??current();
      if(trace)vendor.setLogger(null);
