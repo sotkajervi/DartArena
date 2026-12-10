@@ -4,7 +4,7 @@
   const db=(window.DartArenaSupabaseClient||(window.DartArenaSupabaseClient=window.supabase.createClient('https://jqpxlbhwvskhjbqrbidk.supabase.co','sb_publishable_aqx1Q36C3cznImJ5KMDk3w_I1uUTHQK')));
   const key='dartarena-client-error-queue-v1',MAX=30,TTL=86400000,delays=[30000,120000,300000];
   const uuid=v=>/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(v||'')?v:null;
-  const seen=new Map();let userId=null,epoch=0,queue=[],timer=null,sending=false,warned=false;
+  const seen=new Map();let userId=undefined,epoch=0,queue=[],timer=null,sending=false,warned=false;
   function clean(v,limit){
     return String(v??'').replace(/\b(?:data|blob):[^\s"'<>]+/gi,'[resource]')
       .replace(/https?:\/\/[^\s"'<>]+/gi,u=>{try{const x=new URL(u);return x.origin+x.pathname}catch{return '[url]'}})
