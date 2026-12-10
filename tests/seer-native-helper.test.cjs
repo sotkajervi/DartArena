@@ -94,9 +94,9 @@ test('Debug trace retains first and last decisions and bounds log size',()=>{
 
 // Real native adapter and pinned vendor engine with fake socket, authoritative
 // game tokens and deterministic timers. All payloads are synthetic.
-async function nativeHarness(){
+async function nativeHarness({initialRest=501,actualRules=false}={}){
  const base=require('../seer-core.js'),events=[],commits=[],timers=new Map(),nodes=new Map();
- let seq=0,token={},rest=501,preview=null,available=true;
+ let seq=0,token={},rest=initialRest,preview=null,available=true;
  const element=()=>({hidden:false,disabled:false,open:false,textContent:'',dataset:{},classList:{toggle(){}},
    setAttribute(){},addEventListener(){},querySelector(){return element()},querySelectorAll(){return []},
    append(){},before(){},after(){},close(){this.open=false},showModal(){this.open=true}});
@@ -116,7 +116,7 @@ async function nativeHarness(){
    setTimeout:(fn,delay)=>{timers.set(++seq,{fn,delay});return seq},clearTimeout:id=>timers.delete(id),setInterval:()=>0,clearInterval(){}});
  const panel=win.DartArenaSeerCore.mountVisitPanel({element:element(),account:{board:'synthetic',userId:'owner'},logPrefix:'dartarena-seer-local-x01',
    db:{auth:{onAuthStateChange(){}}},context:()=>available?{state:token,rest,stage:'local-x01-501'}:null,layout(){},
-   resolveResult:(_c,h)=>h.every(Boolean)?{hits:h,assumed:[]}:null,
+   resolveResult:(c,h,tracked,missOnly)=>actualRules?require('../seer-live-501.js').removedVisit(c.rest,h,tracked,missOnly):h.every(Boolean)?{hits:h,assumed:[]}:null,
    renderPreview:p=>{preview=p},commit:async(expected,h)=>{a.equal(expected,token);commits.push(Array.from(h));rest-=h.reduce((n,v)=>n+base.points(v),0);token={};return true}});
  await panel.connect();
  const flush=()=>new Promise(resolve=>setImmediate(resolve));
@@ -166,4 +166,28 @@ test('Native idle disconnect can rejoin but occupied disconnect falls back to ma
  const h=await nativeHarness();h.socket.fire('disconnect');
  a.ok(h.events.some(e=>e.event==='reconnecting'));h.socket.fire('connect');h.firstVisit();
  h.socket.fire('disconnect');a.equal(h.events.at(-1).event,'disconnect');
+});
+
+test('Native verified reset commits two detected darts plus a bounce-out without confirmation',async()=>{
+ const h=await nativeHarness({actualRules:true});
+ h.score(payload(0,0));h.score(payload(1,1));h.score(payload(2,2));
+ a.equal(h.commits.length,0);
+ h.socket.fire('hand_detected');
+ h.score(payload(3,0));h.runTimer(0);await h.flush();
+ a.deepEqual(h.commits,[['S19','T19','MISS']]);
+ a.ok(h.events.some(e=>e.event==='unobserved_darts_as_miss'&&e.slots.join(',')==='3'));
+ h.score(payload(3,0));h.runTimer(0);await h.flush();a.equal(h.commits.length,1);
+});
+
+test('Native manual end does not silently assume an unobserved dart',async()=>{
+ const h=await nativeHarness({actualRules:true});
+ h.score(payload(0,0));h.score(payload(1,1));h.score(payload(2,2));
+ h.get('saEnd').onclick();await h.flush();h.runTimer(0);
+ a.equal(h.commits.length,0);a.equal(h.get('saSaveEdit').disabled,true);
+ a.ok(!h.events.some(e=>e.event==='unobserved_darts_as_miss'));
+});
+
+test('Native empty-board reset alone does not register three misses',async()=>{
+ const h=await nativeHarness({actualRules:true});h.score(payload(0,0));h.score(payload(1,0));h.runTimer(0);await h.flush();
+ a.equal(h.commits.length,0);
 });
