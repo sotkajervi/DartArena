@@ -50,7 +50,7 @@
   }
   async function load(){
     const serial=++loadSerial,list=box.querySelector('[data-list]'),filters=box.querySelector('[data-error-filters]'),reviewFilters=box.querySelector('[data-review-filters]');
-    list.innerHTML='<p class="muted">Laster…</p>';
+    filters.replaceChildren();reviewFilters.replaceChildren();list.innerHTML='<p class="muted">Laster…</p>';
     const {data,error}=await db.rpc('admin_recent_client_errors',{p_limit:100});
     if(serial!==loadSerial)return;
     if(error){list.textContent='Kunne ikke hente feillogg.';return}
