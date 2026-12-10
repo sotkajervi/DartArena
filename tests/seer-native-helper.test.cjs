@@ -128,17 +128,51 @@ async function nativeHarness({initialRest=501,actualRules=false}={}){
  return {events,commits,get,score,socket,runTimer,flush,firstVisit,manualVisit,newDart,preview:()=>preview,changeContext(){token={}},setAvailable(v){available=v}};
 }
 
-test('Native calibration ID change keeps connection, freezes occupied visit, then allows reviewed submission after reset',async()=>{
- const h=await nativeHarness();h.firstVisit();
- const changed=payload(4,3);changed[1].calibration_id='new-cal';h.score(changed);
- a.ok(h.events.some(e=>e.event==='calibration_changed'));a.ok(!h.events.some(e=>e.event==='calibration_fault'));
- a.equal(h.get('saSaveEdit').disabled,true);
- const reset=payload(5,0);reset[1].calibration_id='new-cal';h.score(reset);
- a.equal(h.get('saSaveEdit').disabled,false);
- h.get('saSaveEdit').onclick();await h.flush();a.deepEqual(h.commits,[['S19','T19','T7']]);
- const stale=payload(6,1);h.score(stale);a.equal(h.events.filter(e=>e.event!=='score_perf').at(-1).decision,'outdated');
- const actualFault=payload(7,1);actualFault[1].calibration_id='new-cal';actualFault[1].has_calibration_error=true;h.score(actualFault);
+test('Native completed visit survives silent calibration and auto-submits only after verified reset',async()=>{
+ const h=await nativeHarness({actualRules:true});h.firstVisit();timedHand(h,4);
+ const changed=payload(5,3);changed[1].calibration_id='new-cal';changed[1].is_calibration_reloaded=1;h.score(changed);
+ a.ok(h.events.some(e=>e.event==='calibration_complete_visit_preserved'));a.ok(!h.events.some(e=>e.event==='calibration_fault'));
+ a.equal(h.get('saSaveEdit').disabled,true);h.runTimer(0);await h.flush();a.equal(h.commits.length,0);
+ const reset=payload(6,0);reset[1].calibration_id='new-cal';h.score(reset);
+ h.runTimer(0);await h.flush();a.deepEqual(h.commits,[['S19','T19','T7']]);
+ a.equal(h.events.find(e=>e.event==='visit_confirmed').reason,'auto_reset');
+ const stale=payload(7,1);h.score(stale);a.equal(h.events.filter(e=>e.event!=='score_perf').at(-1).decision,'outdated');
+ const actualFault=payload(8,1);actualFault[1].calibration_id='new-cal';actualFault[1].has_calibration_error=true;h.score(actualFault);
  a.ok(h.events.some(e=>e.event==='calibration_fault'&&e.calibrationError===true));
+});
+test('Native documented silent reload between darts preserves matching hits and completes normally',async()=>{
+ const h=await nativeHarness({actualRules:true});
+ h.score(payload(0,0));h.score(payload(1,1));
+ const second=payload(2,2);second[1].calibration_id='new-cal';second[1].is_calibration_reloaded=1;h.score(second);
+ a.equal(h.preview().hits[0],'S19');a.equal(h.preview().hits[1],'T19');
+ const third=payload(3,3);third[1].calibration_id='new-cal';h.score(third);
+ const reset=payload(4,0);reset[1].calibration_id='new-cal';h.score(reset);h.runTimer(0);await h.flush();
+ a.deepEqual(h.commits,[['S19','T19','T7']]);
+ a.ok(h.events.some(e=>e.event==='calibration_continued'));
+ a.ok(!h.events.some(e=>e.event==='calibration_hit_conflict'));
+});
+test('Native unexpected generation switch with unresolved darts remains a manual review',async()=>{
+ const h=await nativeHarness({actualRules:true});
+ h.score(payload(0,0));h.score(payload(1,1));
+ const second=payload(2,2);second[1].calibration_id='unexpected';h.score(second);
+ const reset=payload(3,0);reset[1].calibration_id='unexpected';h.score(reset);
+ h.runTimer(0);h.runTimer(800);await h.flush();
+ a.equal(h.commits.length,0);
+ a.ok(h.events.some(e=>e.event==='visit_review'&&e.manual));
+});
+test('Native calibration success notification is logged without switching the scoring generation',async()=>{
+ const h=await nativeHarness({actualRules:true});h.score(payload(0,0));h.score(payload(1,1));
+ h.socket.fire('calibration-successfully',JSON.stringify({calibration_id:'next-cal',time:12345,last_calibration_time:12.345}));
+ a.ok(h.events.some(e=>e.event==='calibration-successfully'&&e.calibrationId==='next-cal'&&e.time===12345));
+ h.score(payload(2,2));h.score(payload(3,3));h.score(payload(4,0));h.runTimer(0);await h.flush();
+ a.deepEqual(h.commits,[['S19','T19','T7']]);
+ a.ok(!h.events.some(e=>e.event==='calibration_changed'));
+});
+test('Native completed visit can auto-submit on a new calibration reset itself',async()=>{
+ const h=await nativeHarness({actualRules:true});h.firstVisit();
+ const reset=payload(4,0);reset[1].calibration_id='new-cal';reset[1].is_calibration_reloaded=1;h.score(reset);
+ h.runTimer(0);await h.flush();
+ a.deepEqual(h.commits,[['S19','T19','T7']]);
 });
 
 test('Native missing reset recovers first new dart only after an accepted manual visit',async()=>{
