@@ -46,7 +46,8 @@
    // Preference is only a local UX choice, never an authorization claim.
    const key=matchKey(match,user);
    if(read(key)!==null)return; // preserve manual fallback during a rejoin
-   if(roomChoice?.checked&&read(roomKey(roomChallenge,user))==='seer')write(key,'seer');
+   const preference=read(roomKey(roomChallenge,user));
+   if(roomChoice&&['seer','manual'].includes(preference))write(key,preference);
  }
  root.DartArenaSeerOnline=Object.freeze({rememberMatch,supported,needsOpening,stageKey});
  async function setupRoom(){
@@ -65,7 +66,9 @@
      hint.textContent=tr('Automatisk scoring i X01. Anbefalt: oppvarmingskamp først.','Automatic X01 scoring. Recommended: warm-up match first.');
      copy.append(title,hint);label.append(check,copy);game.closest('label').after(label);
      roomChoice=check;const key=roomKey(challenge,a.userId);
-     check.checked=read(key)==='seer';
+     const stored=read(key);
+     check.checked=stored===null?a.defaultEnabled===true:stored==='seer';
+     if(!write(key,check.checked?'seer':'manual'))check.checked=false;
      check.addEventListener('change',()=>{if(!write(key,check.checked?'seer':'manual'))check.checked=false});
      a.db.auth.onAuthStateChange((event,session)=>{
        if(event==='SIGNED_OUT'||event==='USER_UPDATED'||event==='SIGNED_IN'&&session?.user?.id!==a.userId){roomAccount=null;check.checked=false;label.hidden=true;remove(key)}
@@ -81,17 +84,19 @@
    const m=state?.match?.(),me=state?.profile?.()?.id,entry=$('matchScoreInput')?.closest('.score-entry');
    if(!score||!entry||!supported(m)||!me||![m.player1_id,m.player2_id].includes(me))return;
    const isTournament=tournamentPage();
-   // Tournament 501 starts in manual mode unless this exact match was opted in.
-   // Account authorization is still checked before mounting any controls.
-   const id=m.id,key=matchKey(m,me),initialStage=stageKey(m),mode=read(key)??(isTournament||flag(m.game_config?.chicago)?'manual':null);
-   if(!['seer','manual'].includes(mode)||attemptedId===id)return;
+   // Fresh tournament matches inherit the verified account preference.
+   // An explicit per-match choice (including recovery/manual) always wins.
+   const id=m.id,key=matchKey(m,me),initialStage=stageKey(m),stored=read(key);
+   if(!['seer','manual'].includes(stored)&&!isTournament&&!flag(m.game_config?.chicago)||attemptedId===id)return;
    attemptedId=id;booting=true;
    let mount=null,preview=null,locked=false,token=null,terminal=false,unconfirmed=false;
    try{
      const a=await account();
      if(closed||!a?.board||a.userId!==me||state.match()?.id!==id||!supported(state.match())||!entry.isConnected)return;
-     await load('./seer-core.js?v=20261209-seerdialog1',()=>!!root.DartArenaSeerCore);
-     await load('./seer-live-501.js?v=20261209-seerdialog1',()=>!!root.DartArenaSeerLive501);
+     const mode=read(key)??(a.defaultEnabled===true?'seer':'manual');
+     if(!['seer','manual'].includes(mode))return;
+     await load('./seer-core.js?v=20261211-autostart1',()=>!!root.DartArenaSeerCore);
+     await load('./seer-live-501.js?v=20261210-prevreport1',()=>!!root.DartArenaSeerLive501);
      if(closed||state.match()?.id!==id||!supported(state.match())||!entry.isConnected)return;
      const Core=root.DartArenaSeerCore,X01=root.DartArenaSeerLive501;
      if(!document.querySelector('link[data-seer-online-css]')){
@@ -145,7 +150,7 @@
          return r?.p?.kind==='bust'?{...r,p:{...r.p,score:0}}:r;
        },
        commit,layout,renderPreview,logFormat:'dartarena-seer-online-501-v1',logPrefix:'dartarena-seer-'+(isTournament?'tournament-':'online-')+initialStage,showTotal:()=>true});
-     // Fresh tournament matches are manual; make the connect action visible.
+     // A manual preference or recovery must remain available without auto-connect.
      if(mode==='manual')mount.querySelector('#saDetails').open=true;
      // Presentation only: group the existing live tiles, rest and footer without
      // rebuilding controls or touching the shared tracker and score callbacks.
