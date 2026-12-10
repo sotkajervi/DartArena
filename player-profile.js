@@ -172,6 +172,7 @@ async function boot(){
   }
   allMatches=matches||[];
   renderStats(row);
+  window.DartArenaProfileRecords?.mount({db,userId,me});
   renderCricketStats(cricketStats?.[0]||{});
   renderMatches();
 }
