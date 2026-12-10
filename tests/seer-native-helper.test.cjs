@@ -112,7 +112,7 @@ async function nativeHarness(){
    DartArenaSeerAccount:{load:async()=>({board:'synthetic',userId:'owner'})},localStorage:{getItem:()=> 'helper'},
    crypto:{getRandomValues:x=>x.fill(1)},addEventListener(){}};
  const adapter=fs.readFileSync('seer-core.js','utf8').split('// Owner-only native Payload Helper pilot. Legacy CommonJS API remains unchanged.')[1];
- vm.runInNewContext(adapter,{window:win,document,location,URL,URLSearchParams,structuredClone,queueMicrotask,
+ vm.runInNewContext(adapter,{window:win,document,location,localStorage:win.localStorage,URL,URLSearchParams,structuredClone,queueMicrotask,
    setTimeout:(fn,delay)=>{timers.set(++seq,{fn,delay});return seq},clearTimeout:id=>timers.delete(id),setInterval:()=>0,clearInterval(){}});
  const panel=win.DartArenaSeerCore.mountVisitPanel({element:element(),account:{board:'synthetic',userId:'owner'},logPrefix:'dartarena-seer-local-x01',
    db:{auth:{onAuthStateChange(){}}},context:()=>available?{state:token,rest,stage:'local-x01-501'}:null,layout(){},
