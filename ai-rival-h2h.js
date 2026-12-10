@@ -657,9 +657,10 @@ if(seerAllowed&&$('seer501Setup'))window.addEventListener('DOMContentLoaded',asy
     current:()=>state,
     manual(enabled){if(!state)return;const human=state.status==='playing'&&(!botConfig||state.turn===0);ui.scoreForm.hidden=!human||!enabled;ui.keypad.hidden=!human||!enabled;ui.score.disabled=!human||!enabled;ui.submit.disabled=!human||!enabled;ui.bust.disabled=!human||!enabled},
     engine:E,
-    submit(expected,p,hits){
+    submit(expected,p,hits,feedbackRef=null){
       if(state!==expected||!botConfig||state.turn!==0||!canEnterHumanScore())return false;
       const next=E.submit(state,p.score,p.options);next.visits.at(-1).seerHits=hits.slice(0,p.darts);
+      if(Number.isSafeInteger(feedbackRef)&&feedbackRef>0)next.visits.at(-1).seerFeedbackRef=feedbackRef;
       commit(()=>next,p.kind==='bust'?'SEER: BUST':'SEER: '+p.score+' poeng.');
       return state===next;
     },
@@ -671,6 +672,8 @@ if(seerAllowed&&$('seer501Setup'))window.addEventListener('DOMContentLoaded',asy
       if(state.doubleIn&&!!old.doubleInConfirmed!==!!p.options.doubleInConfirmed)throw Error('Endring av åpningsdobbel krever Angre / manuell registrering.');
       const next=E.correctVisit(state,index,p.score);
       next.visits[index].seerHits=hits.slice();
+      // Preserve only an opaque local visit reference; capture data stays in the Owner helper.
+      for(let i=0;i<next.visits.length;i++)if(Number.isSafeInteger(state.visits[i]?.seerFeedbackRef))next.visits[i].seerFeedbackRef=state.visits[i].seerFeedbackRef;
       for(let i=0;i<next.visits.length;i++){
         if(i!==index&&state.visits[i]?.seerHits)next.visits[i].seerHits=state.visits[i].seerHits.slice();
         if(state.visits[i]?.dartDetails)next.visits[i].dartDetails=state.visits[i].dartDetails;

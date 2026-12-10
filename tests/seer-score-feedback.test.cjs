@@ -39,3 +39,10 @@ test('feedback function checks authenticated user, Owner and server board before
  a.ok(up>0);for(const x of ['db.auth.getUser','db.rpc("is_owner")','owner.data!==true','SEER_FEEDBACK_BOARD_ID','buildEvent(JSON.parse(raw)'])a.ok(s.indexOf(x)>=0&&s.indexOf(x)<up,x);
  a.ok(!s.includes('SUPABASE_SERVICE_ROLE_KEY'));a.ok(s.includes('redirect:"error"'));
 });
+
+test('history shows only the latest candidate for each report and hides revoked candidates',()=>{
+ const {feedbackCandidates}=require('../seer-core.js'),first={event:'feedback_candidate',report:make()},latest={event:'feedback_candidate',report:buildScoreFeedback('board',123,evidence,['S20','T20','S2'],[false,false,true])};
+ const other={event:'feedback_candidate',report:{...make(),report_id:456}};
+ a.deepEqual(feedbackCandidates([first,other,latest]).map(e=>e.report),[latest.report,other.report]);
+ a.deepEqual(feedbackCandidates([first,other,latest,{event:'feedback_candidate_revoked',report_id:123}]).map(e=>e.report),[other.report]);
+});
