@@ -55,3 +55,27 @@ test('waiting room resolves both players in either orientation and respects nick
   for(const id of ['roomTitle','localVideoName','remoteVideoName'])assert.equal($(id).attrs['data-no-i18n'],'');
  }
 });
+
+
+test('X01 names are resolved for both players in scoreboard, title and cameras',async()=>{
+ const src=fs.readFileSync('match.js','utf8'),start=src.indexOf("const{data:p}=await db.from('profiles').select('id,username').in("),end=src.indexOf("$('matchFormat').textContent",start);
+ assert.ok(start>=0&&end>start);
+ for(const [self,mode] of [[0,'full'],[1,'nick'],[1,'both']]){
+  const elements=new Map(),$=id=>{if(!elements.has(id))elements.set(id,{dataset:{},textContent:'',attrs:{},setAttribute(k,v){this.attrs[k]=v}});return elements.get(id)};
+  const db={from(table){return{select(){return this},async in(){return table==='profiles'?{data:players}:{data:[{user_id:ids[0],full_name:'Full A',display_mode:'full'},{user_id:ids[1],full_name:'Full B',display_mode:mode}]}}}}};
+  const m={player1_id:ids[0],player2_id:ids[1]},profile={id:ids[self]},other=ids[1-self],ctx={window:{DartArenaProfileLink:link},db,$,m,profile,other,names:{}};
+  await vm.runInNewContext('(async()=>{'+src.slice(start,end)+'})()',ctx);
+  const expected=['Full A',mode==='nick'?'NickB':mode==='both'?'Full B «NickB»':'Full B'];
+  assert.equal($('matchName1').textContent,expected[0]);assert.equal($('matchName2').textContent,expected[1]);
+  assert.equal($('matchTitle').textContent,expected.join(' vs '));
+  assert.equal($('localVideoName').textContent,expected[self]);assert.equal($('remoteVideoName').textContent,expected[1-self]);
+  assert.equal($('matchName1').dataset.userId,ids[0]);assert.equal($('matchName2').dataset.userId,ids[1]);
+ }
+ assert.match(src,/names\[m\.turn_player_id\]/);
+ for(const path of ['match.html','room.html','tournament-match-room.html']){
+  const html=fs.readFileSync(path,'utf8');
+  assert.ok(html.includes('profile-name-link.js'));assert.equal((html.match(/profile-name-link\.js/g)||[]).length,1);
+  if(path==='match.html')assert.ok(html.indexOf('profile-name-link.js')<html.indexOf('match.js?v=20261211-displaynames1'));
+ }
+ for(const path of ['challenge-same-page-handoff-dev.js','tournament-same-page-handoff-dev.js'])assert.match(fs.readFileSync(path,'utf8'),/match\.js\?v=20261211-displaynames1/);
+});
