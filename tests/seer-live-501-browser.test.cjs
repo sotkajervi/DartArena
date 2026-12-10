@@ -521,6 +521,8 @@ test('Native local 501 against bot: one engine, automatic removal, bot turn isol
   await p.locator('#saPreviousPicker [data-hit="S20"]').click();
   await p.locator('#saPreviousSave').click();
   await p.waitForFunction(()=>document.querySelector('#localScore0').textContent==='361');
+  // Correction changes the authoritative game token; verify the empty board again before another edit.
+  await p.locator('#saRearm').click();
   await p.locator('#saPreviousEdit').click();
   await p.locator('#saPreviousDart2').click();
   await p.locator('#saPreviousPicker [data-hit="T20"]').click();
