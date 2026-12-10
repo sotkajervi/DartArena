@@ -925,6 +925,15 @@
    element.hidden=false;sync();return {sync,stop,reset(){stop('match_reset');autoAttempted=false;sync()}};
  }
 
+ // Bounded local-only trace; retain first and last decisions.
+ function createDebugTrace(){
+   const first=[],last=[];let count=0,truncated=0;
+   return {log(...args){try{
+     let line=args.map(value=>typeof value==='string'?value:JSON.stringify(value)??String(value)).join(' ');
+     if(line.length>240){line=line.slice(0,239)+'…';truncated++}
+     count++;if(first.length<8)first.push(line);else{if(last.length>=24)last.shift();last.push(line)}
+   }catch{truncated++}},finish(){return {lines:[...first,...last],omitted:Math.max(0,count-first.length-last.length),truncated}}};
+ }
  // Local-only diagnostic history. Store each event once, never rewrite the full visit log.
  function createLogArchive(storage,userId,now=Date.now){
    if(!storage||typeof userId!=='string'||!userId)throw Error('Owner storage required');
@@ -1000,7 +1009,7 @@
    return null;
  }
 
- return Object.freeze({nativeHelperMode,createLogArchive,recoverUnresolvedDuringRemoval,createCaptureGuard,createCaptureOrder,handTiming,emptyCameraCount,createPerformance,readPerformance,summarizePerformance,mountVisitPanel,timing,points,missEvidence,createTracker,select,earlyResolvedVisit,resolveVisit,cleanScore,aliaser,hasBoardDart,completeEmptySnapshot,hasEmptyEvidence,hasRemovalEvidence,createSingleDartRecovery,createRemovalDiagnostic,createHitEvidenceDiagnostic,mergeVerifiedRecovery,tryStartupRearm,createStartupWatch,createRemovalWatch,loadDependencies,confirmDialog,createSocket,closeSocket,join,hasScoreData,confirmAdditionalEmpty,invalidateEmpty,readBoardStatus,connectionFault,renderConnectionStatus,buildCompactPanel});
+ return Object.freeze({createDebugTrace,nativeHelperMode,createLogArchive,recoverUnresolvedDuringRemoval,createCaptureGuard,createCaptureOrder,handTiming,emptyCameraCount,createPerformance,readPerformance,summarizePerformance,mountVisitPanel,timing,points,missEvidence,createTracker,select,earlyResolvedVisit,resolveVisit,cleanScore,aliaser,hasBoardDart,completeEmptySnapshot,hasEmptyEvidence,hasRemovalEvidence,createSingleDartRecovery,createRemovalDiagnostic,createHitEvidenceDiagnostic,mergeVerifiedRecovery,tryStartupRearm,createStartupWatch,createRemovalWatch,loadDependencies,confirmDialog,createSocket,closeSocket,join,hasScoreData,confirmAdditionalEmpty,invalidateEmpty,readBoardStatus,connectionFault,renderConnectionStatus,buildCompactPanel});
 });
 
 
@@ -1011,7 +1020,7 @@ if(typeof window==='object'&&window.document){
 'use strict';
 const core=root.DartArenaSeerCore;
 if(!core||typeof core.mountVisitPanel!=='function')return;
-const vendorUrl=new URL('./seer-payload-helper-0.1.3.js',document.currentScript?.src||location.href).href;
+const vendorUrl=new URL('./seer-payload-helper-0.1.3.js?v=debug1',document.currentScript?.src||location.href).href;
 let loadingVendor=null;
 function loadVendor(){
  if(root.DartArenaSeerPayloadHelper?.AutoscoringBoard&&root.DartArenaSeerPayloadHelper?.parsePayload)return Promise.resolve(root.DartArenaSeerPayloadHelper);
@@ -1037,6 +1046,7 @@ function makePanel(Core,args){
  const details=$('saDetails'),status=$('saStatus'),dialog=$('saPicker');
  details.open=true;details.querySelector('summary strong').textContent='SEER · Helper';
  $('saDarts').hidden=true;
+ let debugEnabled=false;
  const log=[];let vendor=null,stopped=false,socket=null,connecting=false,online=false,board=null,turn=null,phase='idle',collecting=false,pending=null,cal=null,seen=new Set(),lastPing=0,ticket=0,busy=false,picker=null,overrides=['','',''],fault='',boardReady=false,lastSubmitted=null,autoTimer=null,autoReview=false;
  const archiveNotice=document.createElement('p');archiveNotice.setAttribute('role','status');archiveNotice.hidden=true;details.querySelector('.seer-compact-content').append(archiveNotice);
  let archive=null,archiveId=null,archiveEnabled=true,autoAttempted=false;
@@ -1050,6 +1060,9 @@ function makePanel(Core,args){
  const canZero=()=>localMode&&online&&valid()&&phase==='capture'&&boardReady&&!collecting&&!busy&&!picker&&!board?.getTurn()?.dartsDetected&&!overrides.some(Boolean);
  zero.onclick=async()=>{if(!canZero()||zeroPending)return;const n=ticket,expected=turn;zeroPending=true;sync();try{const ok=await Core.confirmDialog(tr('Registrere tre bom?','Record three misses?'),{title:tr('Bekreft bom','Confirm misses'),confirmText:tr('Registrer','Submit'),cancelText:tr('Avbryt','Cancel')});if(!ok||ticket!==n||turn!==expected||!canZero())return;overrides=['MISS','MISS','MISS'];review(board.getTurn(),true);record('manual_misses');await submit('manual')}finally{zeroPending=false;sync()}};
  const history=document.createElement('a');history.className='outline';history.href='./owner-seer-log.html';history.target='_blank';history.rel='noopener';history.textContent=tr('SEER-historikk','SEER history');download.after(history);
+ const debug=document.createElement('button');debug.id='saHelperDebug';debug.type='button';debug.className='outline';history.after(debug);
+ function showDebug(){debug.textContent=debugEnabled?tr('Debug: på','Debug: on'):tr('Debug: av','Debug: off');debug.setAttribute('aria-pressed',String(debugEnabled));debug.title=tr('Detaljerte algoritmebeslutninger lagres kun i SEER-loggen på denne enheten.','Detailed algorithm decisions are stored only in the SEER log on this device.');debug.disabled=!!vendor&&typeof vendor.setLogger!=='function'}
+ debug.onclick=()=>{if(stopped||debug.disabled)return;debugEnabled=!debugEnabled;showDebug();record('debug_mode',{enabled:debugEnabled});sync()};showDebug();
  start.textContent=tr('Koble til Payload Helper','Connect Payload Helper');start.onclick=connect;
  disconnect.onclick=()=>stop('manual_disconnect');
  let confirmationPending=false;
@@ -1109,18 +1122,19 @@ function makePanel(Core,args){
  async function connect(){if(stopped||socket||connecting||busy)return;autoAttempted=true;const n=++ticket;fault='';connecting=true;sync();try{
    const a=await root.DartArenaSeerAccount.load();if(n!==ticket||stopped)return;if(!a?.board||a.userId!==account.userId)throw Error('Owner access required');
    await Core.loadDependencies();if(n!==ticket||stopped)return;
-   vendor=await loadVendor();if(n!==ticket||stopped)return;
+   vendor=await loadVendor();if(n!==ticket||stopped)return;showDebug();
    board=new vendor.AutoscoringBoard();seen=new Set();cal=null;lastSubmitted=null;const s=Core.createSocket();socket=s;
    s.on('connect',()=>{if(s!==socket)return;online=true;connecting=false;lastPing=Date.now();clearTurn();details.open=false;Core.join(s,a.board);record('connected');sync()});
    s.on('ping',()=>{if(s===socket)lastPing=Date.now()});
    s.on('board_status',input=>{if(s!==socket)return;const st=Core.readBoardStatus(input);if(st){record('board_status',{status:st.status,fault:st.fault,connected:st.connected,slow:st.slow,lastCalibrationAt:st.lastCalibrationAt});if(st.fault)stop(st.fault)}});
    for(const e of ['disconnect','connect_error','join_refused','calibration-failed','board-calibration-error'])s.on(e,()=>{if(s===socket)stop(e)});
    s.on('hand_detected',input=>{if(s!==socket||!online)return;collecting=true;boardReady=false;cancelAuto();if(phase==='capture'&&valid())closePicker();record('hand_detected',{collecting});sync()});
-   s.on('score',input=>{if(s!==socket||!online)return;lastPing=Date.now();try{
+   s.on('score',input=>{if(s!==socket||!online)return;lastPing=Date.now();let trace=null;try{
      const p=typeof input==='string'?vendor.parsePayload(input):structuredClone(input);if(!Array.isArray(p)||!p[0]?.id||!p[1]?.time)throw Error('Invalid payload');const raw=structuredClone(p);const throwId=p[0].id;
      if(seen.has(throwId))return;seen.add(throwId);if(seen.size>10000)throw Error('Diagnostic session limit');
      const meta=p[1];if(meta.has_calibration_error===true||cal!=null&&meta.calibration_id!=null&&cal!==meta.calibration_id){record('calibration_fault',{throwId,previousCalibrationId:cal,nextCalibrationId:meta.calibration_id,calibrationError:meta.has_calibration_error===true});stop('calibration_fault');return}if(meta.calibration_id!=null)cal=meta.calibration_id;
      if(!busy&&turn&&!valid()){record('turn_changed');const wasCollecting=collecting;clearTurn();collecting=wasCollecting}
+     if(debugEnabled&&typeof vendor.setLogger==='function'){trace=Core.createDebugTrace();vendor.setLogger(trace.log)}
      let decision='inactive';
      if(board.isOutdated(p))decision='outdated';
      else if(board.isReset(p)){
@@ -1145,8 +1159,10 @@ function makePanel(Core,args){
        boardReady=false;cancelAuto();
        if(phase==='review'&&!busy){autoReview=false;record('auto_review_cancelled',{throwId})}
      }
-     record('score',{throwId,payload:raw,decision,proposal:pending??current()});sync();
-   }catch(e){record('payload_error',{message:String(e)});stop('payload_error')}});
+     const proposal=pending??current();
+     if(trace)vendor.setLogger(null);
+     record('score',{throwId,payload:raw,decision,proposal,...(trace?{debug:trace.finish()}:{})});sync();
+   }catch(e){if(trace)vendor.setLogger(null);record('payload_error',{message:String(e),...(trace?{debug:trace.finish()}:{})});stop('payload_error')}finally{if(trace)vendor.setLogger(null)}});
    s.connect();
  }catch(e){if(n===ticket){record('connect_error',{message:String(e)});stop('connect_error')}}}
  const tick=setInterval(()=>{if(stopped){clearInterval(tick);return}sync()},500);

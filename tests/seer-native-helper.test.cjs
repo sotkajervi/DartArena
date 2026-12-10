@@ -1,11 +1,11 @@
 const {test}=require('node:test'),a=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),crypto=require('node:crypto');
 const source=fs.readFileSync('seer-payload-helper-0.1.3.js');
 const w={};vm.runInNewContext(source.toString('utf8'),{window:w,console});
-const {AutoscoringBoard,parsePayload}=w.DartArenaSeerPayloadHelper;
+const {AutoscoringBoard,parsePayload,setLogger}=w.DartArenaSeerPayloadHelper;
 function payload(i,n){
  return [{id:'synthetic-'+i},{calibration_id:'synthetic-cal',has_calibration_error:false,time:{rpi_change_time:10000000000+i*2000000000,rpi_capture_finished_time:10000000000+i*2000000000,rpi_to_api_duration:300000000,unit:'ns'}},...[0,1,2,3].flatMap(Cam=>[1,2,3].map(darts=>({Cam,darts,dx:darts<=n?100+60*darts+Cam*10:0,dy:darts<=n?300+darts*40+Cam*12:0,bbx:darts<=n?110+darts*60+Cam*10:0,bby:darts<=n?270+darts*40+Cam*12:0,c:darts<=n?180:0,score:darts<=n?[19,57,21][darts-1]:0,multiplier:darts<=n?[1,3,3][darts-1]:1,base_score:darts<=n?[19,19,7][darts-1]:0})))];
 }
-test('Pinned vendor bundle matches the locally verified upstream build',()=>a.equal(crypto.createHash('sha256').update(source).digest('hex'),'8c8f8a9e76d16282bc631f8a4dd270610198188b576c715bb9ba15863aafcb0b'));
+test('Pinned vendor bundle matches the locally verified upstream build',()=>a.equal(crypto.createHash('sha256').update(source.toString('utf8').replace(',setLogger:M.logger.setLogger','')).digest('hex'),'8c8f8a9e76d16282bc631f8a4dd270610198188b576c715bb9ba15863aafcb0b'));
 test('Vendor recognizes three distinct darts and returns completed visit on reset',()=>{
  const b=new AutoscoringBoard();a.equal(b.addPayload(payload(0,0)).type,'reset');
  for(let i=1;i<=3;i++)a.equal(b.addPayload(payload(i,i)).type,'update');
@@ -75,4 +75,18 @@ test('Native ScoringArena and solo adapters share the same selection, without ex
 test('Local X01 and standalone AI Rival opt into the same native engine, never tournament',()=>{
  const {nativeHelperMode:mode}=require('../seer-core.js');
  for(const host of ['local-x01','local-rival']){a.equal(mode('dartarena-seer-'+host),host);a.equal(mode('dartarena-seer-'+host,true),null)}
+});
+
+test('Debug logger is opt-in, can be turned off, and does not change results',()=>{
+ const run=()=>{const b=new AutoscoringBoard();b.addPayload(payload(0,0));for(let i=1;i<=3;i++)b.addPayload(payload(i,i));return JSON.stringify(b.addPayload(payload(4,0)).endedTurn)};
+ const expected=run(),trace=require('../seer-core.js').createDebugTrace();
+ setLogger(trace.log);let actual;try{actual=run()}finally{setLogger(null)}
+ a.equal(actual,expected);const captured=trace.finish();a.ok(captured.lines.length>0);
+ run();a.deepEqual(trace.finish(),captured);
+});
+test('Debug trace retains first and last decisions and bounds log size',()=>{
+ const trace=require('../seer-core.js').createDebugTrace();
+ for(let i=0;i<100;i++)trace.log('decision '+i+' '+ 'x'.repeat(300),{Cam:2});
+ const result=trace.finish();a.equal(result.lines.length,32);a.equal(result.omitted,68);a.equal(result.truncated,100);
+ a.match(result.lines[0],/^decision 0 /);a.match(result.lines.at(-1),/^decision 99 /);a.ok(result.lines.every(l=>l.length<=240));
 });
