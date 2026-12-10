@@ -173,7 +173,7 @@ test('Native verified reset commits two detected darts plus a bounce-out without
  h.score(payload(0,0));h.score(payload(1,1));h.score(payload(2,2));
  a.equal(h.commits.length,0);
  h.socket.fire('hand_detected');
- h.score(payload(3,0));h.runTimer(0);await h.flush();
+ h.score(payload(3,0));h.runTimer(800);h.runTimer(0);await h.flush();
  a.deepEqual(h.commits,[['S19','T19','MISS']]);
  a.ok(h.events.some(e=>e.event==='unobserved_darts_as_miss'&&e.slots.join(',')==='3'));
  h.score(payload(3,0));h.runTimer(0);await h.flush();a.equal(h.commits.length,1);
@@ -189,5 +189,41 @@ test('Native manual end does not silently assume an unobserved dart',async()=>{
 
 test('Native empty-board reset alone does not register three misses',async()=>{
  const h=await nativeHarness({actualRules:true});h.score(payload(0,0));h.score(payload(1,0));h.runTimer(0);await h.flush();
+ a.equal(h.commits.length,0);
+});
+
+function timedHand(h,i){
+ const p=payload(i,0);
+ h.socket.fire('hand_detected',JSON.stringify({time:{unit:'ns',rpi_capture_finished_time:String(p[1].time.rpi_capture_finished_time)}}));
+}
+test('Native accepts a late pre-hand third dart, even after a reset overtakes it',async()=>{
+ const h=await nativeHarness({actualRules:true});
+ h.score(payload(0,0));h.score(payload(1,1));h.score(payload(2,2));
+ timedHand(h,4);h.score(payload(5,0));
+ h.score(payload(3,3));h.runTimer(800);h.runTimer(0);await h.flush();
+ a.deepEqual(h.commits,[['S19','T19','T7']]);
+ a.ok(h.events.some(e=>e.event==='late_pre_hand_score'));
+ a.ok(!h.events.some(e=>e.event==='unobserved_darts_as_miss'));
+});
+test('Native ignores a post-hand occupied frame and blocks an unsafe inferred miss',async()=>{
+ const h=await nativeHarness({actualRules:true});
+ h.score(payload(0,0));h.score(payload(1,1));h.score(payload(2,2));
+ timedHand(h,3);h.score(payload(4,3));h.score(payload(5,0));
+ h.runTimer(800);h.runTimer(0);await h.flush();
+ a.equal(h.commits.length,0);
+ a.ok(h.events.some(e=>e.event==='unobserved_dart_uncertain'));
+ a.ok(!h.events.some(e=>e.event==='unobserved_darts_as_miss'));
+});
+test('Native missing hand timestamp cannot convert an observed possible third dart into MISS',async()=>{
+ const h=await nativeHarness({actualRules:true});
+ h.score(payload(0,0));h.score(payload(1,1));h.score(payload(2,2));
+ h.socket.fire('hand_detected');h.score(payload(3,3));h.score(payload(4,0));h.runTimer(800);h.runTimer(0);await h.flush();
+ a.equal(h.commits.length,0);
+ a.ok(h.events.some(e=>e.event==='unobserved_dart_uncertain'));
+});
+test('Native held reset cannot submit against a changed game token',async()=>{
+ const h=await nativeHarness({actualRules:true});
+ h.score(payload(0,0));h.score(payload(1,1));h.score(payload(2,2));h.score(payload(3,0));
+ h.changeContext();h.runTimer(800);h.runTimer(0);await h.flush();
  a.equal(h.commits.length,0);
 });
