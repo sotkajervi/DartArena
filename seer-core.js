@@ -1077,6 +1077,24 @@ function makePanel(Core,args){
  let retiredCal=new Set(),calBoundary=false,recoverReady=false,candidate=null,candidateTimer=null,lastCapture=null,recoverAfter=null,reconnectTimer=null;
  let handCutoff=null,handUncertain=false,resetHold=null,resetTimer=null,calPrior=null;
  let feedbackEvidence=null,feedbackExplicit=[false,false,false];
+ const feedbackVisits=new Map(); // Actual provenance remains private to this mounted Owner session.
+ const sameHits=(a,b)=>Array.isArray(a)&&Array.isArray(b)&&a.length===b.length&&a.every((h,i)=>h===b[i]);
+ const reportState=id=>{try{return root.localStorage.getItem('dartarena-seer-feedback:'+account.userId+':'+id)}catch{return null}};
+ function previousFeedback(ref,before,after){
+   const v=feedbackVisits.get(ref);if(stopped||!archiveEnabled||!v||!sameHits(v.hits,before)||sameHits(before,after)||!Array.isArray(after)||after.length!==before.length||['accepted','ignored'].includes(reportState(ref)))return null;
+   const explicit=v.explicit.map((was,i)=>was||before[i]!==after[i]);
+   return Core.buildScoreFeedback(account.board,ref,v.evidence,after,explicit);
+ }
+ function recordPreviousCorrection(details){
+   record('visit_corrected',{index:details.index,hits:details.hits,score:details.score});
+   const ref=details.feedbackRef,v=feedbackVisits.get(ref);if(!v||!sameHits(v.hits,details.before)||!Array.isArray(details.hits)||sameHits(v.hits,details.hits))return false;
+   const report=details.requestFeedback?previousFeedback(ref,details.before,details.hits):null;
+   v.explicit=v.explicit.map((was,i)=>was||details.before[i]!==details.hits[i]);v.hits=details.hits.slice();
+   if(!archiveEnabled||stopped)return false;
+   // A later saved correction supersedes any unsent candidate for this visit.
+   if(report){record('feedback_candidate',{report});return true}
+   record('feedback_candidate_revoked',{report_id:ref});return false;
+ }
  const nsStamp=v=>{try{if(v==null)return null;const n=BigInt(v);return n>0n?n:null}catch{return null}};
  const captureStamp=p=>nsStamp(p[1]?.time?.rpi_capture_finished_time);
  function handCapture(input){
@@ -1190,10 +1208,10 @@ function makePanel(Core,args){
   const c=context(),id=turn,token=ticket,r=resolved(c);
   if(!r){status.textContent=tr('Kontroller alle kast. Velg BOM for manglende piler.','Check all darts. Select MISS for missing darts.');return}
   cancelAuto();busy=true;lastSubmitted=id;const proposal=pending?.slice(),submitStart=clock();
-  let feedback=null;
+  let feedback=null,feedbackRef=null,visitEvidence=null;
   // No network call or user prompt on the scoring path. Only a successful
   // committed visit may produce an optional, locally archived report.
-  try{if(feedbackExplicit.some(Boolean)&&feedbackEvidence){const reportId=Array.from(root.crypto.getRandomValues(new Uint8Array(6))).reduce((n,b)=>n*256+b,0);feedback=Core.buildScoreFeedback(account.board,reportId,feedbackEvidence,r.hits,feedbackExplicit)}}catch{}sync();const commitStart=clock();let ok=false;try{ok=await commit(id,r.hits)===true}catch(e){record('commit_error',{message:String(e)})}finally{const commitMs=roundMs(clock()-commitStart);busy=false;record('visit_confirmed',{accepted:ok,proposal,hits:r.hits,rest:c.rest,stage:c.stage,reason,commitMs,submitMs:roundMs(clock()-submitStart)});if(ok&&feedback&&token===ticket&&!stopped){try{record('feedback_candidate',{report:feedback})}catch{}}if(token===ticket){if(ok){
+  try{if(feedbackEvidence){const reportId=Array.from(root.crypto.getRandomValues(new Uint8Array(6))).reduce((n,b)=>n*256+b,0);if(reportId>0){feedback=Core.buildScoreFeedback(account.board,reportId,feedbackEvidence,r.hits,feedbackExplicit);if(localMode&&['local-x01','local-rival','tournament-rival'].includes(mode)&&feedbackEvidence.some(e=>e?.hit&&typeof e.captureId==='string'&&e.captureId.startsWith(account.board+'_'))){feedbackRef=reportId;visitEvidence={evidence:feedbackEvidence.map(e=>({...e})),explicit:feedbackExplicit.slice(),hits:r.hits.slice()}}}}}catch{}sync();const commitStart=clock();let ok=false;try{ok=await commit(id,r.hits,feedbackRef)===true}catch(e){record('commit_error',{message:String(e)})}finally{const commitMs=roundMs(clock()-commitStart);busy=false;record('visit_confirmed',{accepted:ok,proposal,hits:r.hits,rest:c.rest,stage:c.stage,reason,commitMs,submitMs:roundMs(clock()-submitStart)});if(ok&&token===ticket&&!stopped&&archiveEnabled){try{if(feedbackRef&&visitEvidence){feedbackVisits.set(feedbackRef,visitEvidence);if(feedbackVisits.size>64)feedbackVisits.delete(feedbackVisits.keys().next().value)}if(feedback)record('feedback_candidate',{report:feedback})}catch{}}if(token===ticket){if(ok){
       const keepReset=reason==='auto_reset'||autoReview||boardReady;
       // Keep the vendor's known dart positions after a confirmed manual visit.
       const keepBoard=!keepReset&&board.getTurn().dartsDetected>0;
@@ -1402,7 +1420,7 @@ function makePanel(Core,args){
  const tick=setInterval(()=>{if(stopped){clearInterval(tick);return}sync()},500);
  db.auth.onAuthStateChange((e,session)=>{if(e==='SIGNED_OUT'||e==='USER_UPDATED'||e==='SIGNED_IN'&&session?.user?.id!==account.userId){archiveEnabled=false;stop('access_revoked');stopped=true;element.hidden=true;clearInterval(tick)}});
  root.addEventListener('pagehide',()=>{stop('page_left');stopped=true;clearInterval(tick)},{once:true});
- sync();if(!localMode&&account.defaultEnabled)queueMicrotask(()=>{if(!stopped&&context())void connect()});return {sync,stop,connect,hasLog:()=>!stopped&&log.length>0,downloadLog,reset(){stop('match_reset');if(localMode){autoAttempted=false;sync()}},canEditPrevious:()=>!busy&&!connecting&&!collecting&&!picker&&!zeroPending&&(!socket||phase==='waiting'&&boardReady||phase==='capture'&&boardReady&&!current().some(Boolean)&&!overrides.some(Boolean)),recordPreviousCorrection(details){record('visit_corrected',details)}};
+ sync();if(!localMode&&account.defaultEnabled)queueMicrotask(()=>{if(!stopped&&context())void connect()});return {sync,stop,connect,hasLog:()=>!stopped&&log.length>0,downloadLog,reset(){stop('match_reset');if(localMode){autoAttempted=false;sync()}},canEditPrevious:()=>!busy&&!connecting&&!collecting&&!picker&&!zeroPending&&(!socket||phase==='waiting'&&boardReady||phase==='capture'&&boardReady&&!current().some(Boolean)&&!overrides.some(Boolean)),previewPreviousFeedback:previousFeedback,recordPreviousCorrection};
 }
 // Only existing Owner-gated hosts opt in. Do not run two scoring clients.
 // Switching engines requires a disconnected panel and reload; no stale callbacks survive.
