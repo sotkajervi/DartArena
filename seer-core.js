@@ -1050,7 +1050,30 @@ function makePanel(Core,args){
  const log=[];let vendor=null,stopped=false,socket=null,connecting=false,online=false,board=null,turn=null,phase='idle',collecting=false,pending=null,cal=null,seen=new Set(),lastPing=0,ticket=0,busy=false,picker=null,overrides=['','',''],fault='',boardReady=false,lastSubmitted=null,autoTimer=null,autoReview=false;
  // The game owns visit identity; the vendor owns physical board history.
  let retiredCal=new Set(),calBoundary=false,recoverReady=false,candidate=null,candidateTimer=null,lastCapture=null,recoverAfter=null,reconnectTimer=null;
- const captureStamp=p=>{try{return BigInt(p[1].time.rpi_capture_finished_time)}catch{return null}};
+ let handCutoff=null,handUncertain=false,resetHold=null,resetTimer=null;
+ const nsStamp=v=>{try{if(v==null)return null;const n=BigInt(v);return n>0n?n:null}catch{return null}};
+ const captureStamp=p=>nsStamp(p[1]?.time?.rpi_capture_finished_time);
+ function handCapture(input){
+   try{const data=typeof input==='string'?vendor.parsePayload(input):input;const time=data?.time;
+     return time?.unit==='ns'?nsStamp(time.rpi_capture_finished_time):null
+   }catch{return null}
+ }
+ function clearResetHold(){if(resetTimer!==null){clearTimeout(resetTimer);resetTimer=null}resetHold=null}
+ function beforeHand(p,stamp){
+   const change=nsStamp(p[1]?.time?.rpi_change_time);
+   return handCutoff!==null&&stamp!==null&&stamp<handCutoff&&(change===null||change<handCutoff);
+ }
+ // Evidence of another physical dart makes automatic MISS unsafe if we cannot
+ // prove its timing. This is a review guard, not an alternative scoring algorithm.
+ function possibleUnseenDart(p){
+   const n=board.getTurn().dartsDetected,counts=new Map();
+   if(n>=3)return false;
+   for(const d of p.slice(2)){
+     if(Number.isInteger(d.Cam)&&d.Cam>=0&&d.Cam<=3&&Number.isFinite(d.dx)&&Number.isFinite(d.dy)&&(d.dx||d.dy))
+       counts.set(d.Cam,(counts.get(d.Cam)||0)+1);
+   }
+   return [...counts.values()].filter(count=>count>n).length>=2;
+ }
  const newer=(a,b)=>a!==null&&(b===null||a>b);
  function cancelCandidate(discard=false){
    if(candidateTimer!==null){clearTimeout(candidateTimer);candidateTimer=null}
@@ -1098,8 +1121,8 @@ function makePanel(Core,args){
  function valid(){return !!turn&&context()?.state===turn}
  function current(){return board?.getTurn()?.darts.map(label)||['','','']}
  function cancelAuto(){if(autoTimer!==null){clearTimeout(autoTimer);autoTimer=null}}
- function armTurn(c,reason){if(!boardReady||collecting||!c||c.state===lastSubmitted||busy||phase!=='waiting')return;turn=c.state;phase='capture';pending=null;overrides=['','',''];autoReview=false;record('armed',{rest:c.rest,stage:c.stage,reason})}
- function clearTurn({preserveReset=false,preserveBoard=false}={}){cancelAuto();cancelCandidate(!preserveReset);closePicker();overrides=['','',''];turn=null;pending=null;autoReview=false;calBoundary=false;phase=online?'waiting':'idle';if(!preserveReset){boardReady=false;collecting=false;if(!preserveBoard){recoverReady=false;recoverAfter=null;if(board)board.clear({keepLastReset:true})}}selects.forEach(s=>s.value='')}
+ function armTurn(c,reason){if(!boardReady||collecting||!c||c.state===lastSubmitted||busy||phase!=='waiting')return;handCutoff=null;handUncertain=false;turn=c.state;phase='capture';pending=null;overrides=['','',''];autoReview=false;record('armed',{rest:c.rest,stage:c.stage,reason})}
+ function clearTurn({preserveReset=false,preserveBoard=false}={}){clearResetHold();handCutoff=null;handUncertain=false;cancelAuto();cancelCandidate(!preserveReset);closePicker();overrides=['','',''];turn=null;pending=null;autoReview=false;calBoundary=false;phase=online?'waiting':'idle';if(!preserveReset){boardReady=false;collecting=false;if(!preserveBoard){recoverReady=false;recoverAfter=null;if(board)board.clear({keepLastReset:true})}}selects.forEach(s=>s.value='')}
  function resolved(c){if(!c)return null;const all=shown().map(h=>h||null),r=resolveResult(c,all,all.map(Boolean),false);return r&&!r.assumed?.length&&r.hits.every((h,i)=>all[i]===h)&&!all.slice(r.hits.length).some(h=>h&&h!=='MISS')?r:null}
  function scheduleAuto(){if(!online||busy||picker||phase!=='review'||!valid()||!autoReview||!boardReady||collecting||!resolved(context())){cancelAuto();return}if(autoTimer!==null)return;const expected=turn,n=ticket;autoTimer=setTimeout(()=>{autoTimer=null;if(ticket===n&&turn===expected&&valid()&&autoReview&&boardReady&&!collecting&&!picker)void submit('auto_reset')},0)}
  function stop(reason='stopped'){clearReconnect();autoAttempted=true;fault=Core.connectionFault(reason,tr)||(['manual_disconnect','match_reset','page_left'].includes(reason)?'':tr('SEER stoppet: ','SEER stopped: ')+reason);ticket++;const old=socket;socket=null;connecting=false;online=false;clearTurn();if(old)Core.closeSocket(old);layout(false);renderPreview?.(null);record(reason);sync()}
@@ -1107,7 +1130,7 @@ function makePanel(Core,args){
    // A verified reset ends the visit. Unobserved slots are presumed misses
    // (e.g. bounce-outs), but a detected dart with an unknown hit is not a miss.
    // Never infer misses on manual end or across a calibration boundary.
-   if(!manual&&!calBoundary&&t.dartsDetected>0&&t.darts.every((d,i)=>!d.detected||pending[i]||overrides[i])){
+   if(!manual&&!calBoundary&&!handUncertain&&t.dartsDetected>0&&t.darts.every((d,i)=>!d.detected||pending[i]||overrides[i])){
      const assumed=[];
      pending=pending.map((h,i)=>{if(h||overrides[i]||t.darts[i].detected)return h;assumed.push(i+1);return 'MISS'});
      if(assumed.length)record('unobserved_darts_as_miss',{slots:assumed,reason:'verified_reset'});
@@ -1163,7 +1186,16 @@ function makePanel(Core,args){
    });
    s.on('connect_error',()=>{if(s===socket&&reconnectTimer===null)stop('connect_error')});
    for(const e of ['join_refused','calibration-failed','board-calibration-error'])s.on(e,()=>{if(s===socket)stop(e)});
-   s.on('hand_detected',input=>{if(s!==socket||!online)return;cancelCandidate(true);collecting=true;boardReady=false;cancelAuto();if(phase==='capture'&&valid())closePicker();record('hand_detected',{collecting});sync()});
+   s.on('hand_detected',input=>{
+     if(s!==socket||!online)return;
+     const stamp=handCapture(input),lastReset=nsStamp(board.lastResetTime);
+     if(stamp!==null&&lastReset!==null&&stamp<=lastReset){record('hand_ignored_outdated',{captureTime:String(stamp)});return}
+     if(!collecting)handCutoff=stamp;
+     else if(handCutoff!==null&&stamp!==null&&stamp<handCutoff)handCutoff=stamp;
+     cancelCandidate(true);collecting=true;boardReady=false;cancelAuto();
+     if(phase==='capture'&&valid())closePicker();
+     record('hand_detected',{collecting,captureTime:stamp===null?null:String(stamp),cutoff:handCutoff===null?null:String(handCutoff)});sync()
+   });
    s.on('score',input=>{if(s!==socket||!online)return;lastPing=Date.now();let trace=null;try{
      const p=typeof input==='string'?vendor.parsePayload(input):structuredClone(input);if(!Array.isArray(p)||!p[0]?.id||!p[1]?.time)throw Error('Invalid payload');const raw=structuredClone(p);const throwId=p[0].id;
      if(seen.has(throwId))return;seen.add(throwId);if(seen.size>2048)seen.delete(seen.values().next().value);
@@ -1177,7 +1209,7 @@ function makePanel(Core,args){
          record('score',{throwId,payload:raw,decision:'outdated_calibration',proposal:pending??current()});return
        }
        record('calibration_changed',{throwId,previousCalibrationId:cal,nextCalibrationId:nextCal,reloaded:meta.is_calibration_reloaded});
-       retiredCal.add(cal);cancelCandidate(true);recoverReady=false;recoverAfter=null;
+       retiredCal.add(cal);clearResetHold();cancelCandidate(true);recoverReady=false;recoverAfter=null;
        // Never merge camera coordinates across calibration generations.
        // Freeze an occupied visit for review after the next verified reset.
        const active=!busy&&valid()&&['capture','review'].includes(phase);
@@ -1194,12 +1226,30 @@ function makePanel(Core,args){
      if(board.isOutdated(p))decision='outdated';
      else if(board.isReset(p)){
        if(candidate&&context()?.state!==candidate.state)cancelCandidate(true);
-       const u=board.addPayload(p);decision=u.type;
-       if(u.type==='reset'){
-         cancelCandidate();recoverReady=false;recoverAfter=null;calBoundary=false;
-         collecting=false;boardReady=true;
-         if(phase==='capture'&&valid()&&!busy){if(u.endedTurn.dartsDetected>0||overrides.some(Boolean))review(u.endedTurn);else pending=null}
-       }
+       const applyReset=frame=>{
+         const u=board.addPayload(frame);
+         if(u.type==='reset'){
+           cancelCandidate();recoverReady=false;recoverAfter=null;calBoundary=false;
+           collecting=false;boardReady=true;handCutoff=null;
+           if(phase==='capture'&&valid()&&!busy){if(u.endedTurn.dartsDetected>0||overrides.some(Boolean))review(u.endedTurn);else pending=null}
+         }
+         return u.type;
+       };
+       const n=board.getTurn().dartsDetected;
+       if(phase==='capture'&&valid()&&!busy&&!calBoundary&&n>0&&n<3&&stamp!==null){
+         // Only incomplete visits wait briefly: a reset may overtake the last
+         // scoring frame. Keep the earliest valid reset as the visit boundary.
+         if(!resetHold){
+           resetHold={p,stamp,turn,ticket};collecting=true;boardReady=false;
+           resetTimer=setTimeout(()=>{
+             const q=resetHold;clearResetHold();
+             if(!q||!online||busy||phase!=='capture'||!valid()||turn!==q.turn||ticket!==q.ticket)return;
+             const result=applyReset(q.p);record('reset_finalized',{throwId:q.p[0].id,decision:result,uncertain:handUncertain});sync();
+           },800);
+         }else if(stamp<resetHold.stamp){resetHold.p=p;resetHold.stamp=stamp}
+         decision='reset_buffered';
+       }else if(resetHold){decision='reset_buffered'}
+       else decision=applyReset(p);
      }
      else if(calBoundary){decision='calibration_review_waiting_reset'}
      else if(phase==='waiting'&&recoverReady&&!busy&&context()?.state&&context().state!==lastSubmitted&&newer(stamp,recoverAfter)&&!board.isTooOld(p)){
@@ -1221,9 +1271,18 @@ function makePanel(Core,args){
        }else{board.ignorePayload(p,{carryOver:false});decision='waiting_reset'}
      }
      else if(collecting){
-       // Let the vendor remember darts seen during removal without carrying
-       // them into the following visit (documented ignorePayload option).
-       board.ignorePayload(p,{carryOver:false});decision='hand_ignored';
+       // Arrival order is not capture order. Only accept a proven pre-hand
+       // frame for this same active visit, never a post-reset frame.
+       const preReset=!resetHold||stamp!==null&&stamp<resetHold.stamp;
+       if(phase==='capture'&&valid()&&!busy&&preReset&&beforeHand(p,stamp)&&!board.isTooOld(p)){
+         decision=board.addPayload(p).type;
+         record('late_pre_hand_score',{throwId,captureTime:String(stamp),handCutoff:String(handCutoff),decision});
+       }else{
+         if(phase==='capture'&&valid()&&!busy&&!board.isTooOld(p)&&possibleUnseenDart(p)){
+           handUncertain=true;record('unobserved_dart_uncertain',{throwId,reason:preReset?'hand_timing_or_removal':'after_reset'});
+         }
+         board.ignorePayload(p,{carryOver:false});decision='hand_ignored';
+       }
      }else if(phase==='capture'&&valid()&&!busy){
        boardReady=false;
        // Vendor addPayload already applies its own age and reset checks.
