@@ -1119,8 +1119,13 @@ function makePanel(Core,args){
    if(confirmationPending)return;confirmationPending=true;
    try{if(await Core.confirmDialog(message,{title,confirmText:tr('Bekreft','Confirm'),cancelText:tr('Avbryt','Cancel')})&&validAction())action()}finally{confirmationPending=false;sync()}
  }
- arm.textContent=tr('Start!','Start!');arm.onclick=()=>{const c=context(),n=ticket,canArm=()=>online&&!busy&&phase==='waiting'&&!!c&&context()?.state===c.state&&c.state!==lastSubmitted&&!collecting&&ticket===n&&!boardReady;
-   if(!canArm())return;void confirmAction(tr('Er skiven helt tom?','Is the board completely empty?'),tr('Bekreft tom skive','Confirm empty board'),canArm,()=>{cancelCandidate(true);recoverReady=false;calBoundary=false;board.clear({keepLastReset:true});boardReady=true;armTurn(c,'manual');sync()})};
+ // START itself is the player's empty-board confirmation. Keep all state
+ // guards, but do not require a second confirmation for the same action.
+ arm.textContent=tr('Start!','Start!');arm.title=tr('Start når skiven er helt tom.','Start when the board is completely empty.');
+ arm.onclick=()=>{const c=context(),n=ticket,canArm=()=>online&&!busy&&!confirmationPending&&phase==='waiting'&&!!c&&context()?.state===c.state&&c.state!==lastSubmitted&&!collecting&&ticket===n&&!boardReady;
+   if(!canArm())return;
+   cancelCandidate(true);recoverReady=false;calBoundary=false;board.clear({keepLastReset:true});boardReady=true;armTurn(c,'manual');sync()
+ };
  finish.textContent=tr('Avslutt runden manuelt','End visit manually');finish.onclick=()=>{const n=ticket,expected=turn,signature=JSON.stringify(shown()),canFinish=()=>phase==='capture'&&valid()&&!busy&&!collecting&&!picker&&ticket===n&&turn===expected&&signature===JSON.stringify(shown());
    if(!canFinish())return;void confirmAction(tr('Er alle pilene tatt ut?','Are all darts removed?'),tr('Avslutte runden?','End visit?'),canFinish,()=>review(board.getTurn(),true))};
  send.textContent=tr('Bekreft og registrer score','Confirm and submit score');send.onclick=()=>void submit('manual');

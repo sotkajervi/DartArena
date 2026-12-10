@@ -95,7 +95,7 @@ test('Debug trace retains first and last decisions and bounds log size',()=>{
 // Real native adapter and pinned vendor engine with fake socket, authoritative
 // game tokens and deterministic timers. All payloads are synthetic.
 async function nativeHarness({initialRest=501,actualRules=false}={}){
- const base=require('../seer-core.js'),events=[],commits=[],timers=new Map(),nodes=new Map();
+ const base=require('../seer-core.js'),events=[],commits=[],confirmations=[],timers=new Map(),nodes=new Map();
  let seq=0,token={},rest=initialRest,preview=null,available=true;
  const element=()=>({hidden:false,disabled:false,open:false,textContent:'',dataset:{},classList:{toggle(){}},
    setAttribute(){},addEventListener(){},querySelector(){return element()},querySelectorAll(){return []},
@@ -105,7 +105,7 @@ async function nativeHarness({initialRest=501,actualRules=false}={}){
  const socket={active:true,on:(n,fn)=>handlers.set(n,fn),connect(){handlers.get('connect')?.()},fire(n,p){handlers.get(n)?.(p)}};
  const core={...base,mountVisitPanel(){throw Error('legacy should not be selected')},
    buildCompactPanel:()=>get,createLogArchive:()=>({newSession:()=> 'synthetic',append:(_id,_seq,e)=>{events.push(e);return true}}),
-   confirmDialog:async()=>true,createSocket:()=>socket,closeSocket(){},join(){},loadDependencies:async()=>{},renderConnectionStatus(){}};
+   confirmDialog:async(message)=>{confirmations.push(message);return true},createSocket:()=>socket,closeSocket(){},join(){},loadDependencies:async()=>{},renderConnectionStatus(){}};
  const document={currentScript:{src:'https://dartarena.test/seer-core.js'},createElement:element};
  const location={href:'https://dartarena.test/local-head-to-head.html',pathname:'/local-head-to-head.html',search:''};
  const win={document,DartArenaSeerCore:core,DartArenaSeerPayloadHelper:w.DartArenaSeerPayloadHelper,
@@ -125,7 +125,7 @@ async function nativeHarness({initialRest=501,actualRules=false}={}){
  const firstVisit=()=>{score(payload(0,0));for(let i=1;i<=3;i++)score(payload(i,i))};
  const manualVisit=async()=>{firstVisit();get('saEnd').onclick();await flush();get('saSaveEdit').onclick();await flush();a.equal(commits.length,1)};
  const newDart=i=>{const p=payload(i,1);for(const d of p.slice(2))if(d.dx){d.dx+=350;d.dy+=250;d.bbx+=350;d.bby+=250}return p};
- return {events,commits,get,score,socket,runTimer,flush,firstVisit,manualVisit,newDart,preview:()=>preview,changeContext(){token={}},setAvailable(v){available=v}};
+ return {events,commits,confirmations,get,score,socket,runTimer,flush,firstVisit,manualVisit,newDart,preview:()=>preview,changeContext(){token={}},setAvailable(v){available=v}};
 }
 
 test('Native completed visit survives silent calibration and auto-submits only after verified reset',async()=>{
@@ -277,4 +277,25 @@ test('Native browser timings correlate by throw ID and preserve score decisions'
  const commit=h.events.find(e=>e.event==='visit_confirmed');
  a.ok(Number.isFinite(commit.commitMs)&&commit.commitMs>=0);
  a.ok(commit.submitMs>=commit.commitMs);
+});
+
+
+test('Native START directly arms the current turn without a confirmation dialog',async()=>{
+ const h=await nativeHarness({actualRules:true});
+ h.get('saRearm').onclick();
+ a.equal(h.confirmations.length,0);
+ a.equal(h.events.filter(e=>e.event==='armed'&&e.reason==='manual').length,1);
+ h.get('saRearm').onclick();
+ a.equal(h.events.filter(e=>e.event==='armed').length,1);
+ for(let i=1;i<=3;i++)h.score(payload(i,i));
+ h.get('saEnd').onclick();await h.flush();
+ a.equal(h.confirmations.length,1);
+ a.equal(h.commits.length,0);
+ h.get('saSaveEdit').onclick();await h.flush();
+ a.deepEqual(h.commits,[['S19','T19','T7']]);
+});
+test('Native START does not arm while no human turn exists',async()=>{
+ const h=await nativeHarness({actualRules:true});h.setAvailable(false);
+ h.get('saRearm').onclick();a.equal(h.confirmations.length,0);
+ a.ok(!h.events.some(e=>e.event==='armed'));
 });
