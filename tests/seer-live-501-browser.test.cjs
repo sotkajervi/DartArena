@@ -476,7 +476,7 @@ test('Native local 501 against bot: one engine, automatic removal, bot turn isol
   await p.evaluate(()=>{
    let i=0;window.frame=n=>{
     const k=++i,t=10000000000+k*2000000000;
-    const payload=[{id:'native-x01-'+k},{calibration_id:'synthetic-cal',has_calibration_error:false,time:{rpi_change_time:t,rpi_capture_finished_time:t,rpi_to_api_duration:300000000,unit:'ns'}},...[0,1,2,3].flatMap(Cam=>[1,2,3].map(darts=>({Cam,darts,dx:darts<=n?100+60*darts+Cam*10:0,dy:darts<=n?300+darts*40+Cam*12:0,bbx:darts<=n?110+darts*60+Cam*10:0,bby:darts<=n?270+darts*40+Cam*12:0,c:darts<=n?180:0,score:darts<=n?60:0,multiplier:darts<=n?3:1,base_score:darts<=n?20:0})))];
+    const payload=[{id:'test-board_native-x01-'+k},{calibration_id:'synthetic-cal',has_calibration_error:false,time:{rpi_change_time:t,rpi_capture_finished_time:t,rpi_to_api_duration:300000000,unit:'ns'}},...[0,1,2,3].flatMap(Cam=>[1,2,3].map(darts=>({Cam,darts,dx:darts<=n?100+60*darts+Cam*10:0,dy:darts<=n?300+darts*40+Cam*12:0,bbx:darts<=n?110+darts*60+Cam*10:0,bby:darts<=n?270+darts*40+Cam*12:0,c:darts<=n?180:0,score:darts<=n?60:0,multiplier:darts<=n?3:1,base_score:darts<=n?20:0})))];
     window.mockScore('score',payload);
    };window.frame(0);
   });
@@ -499,7 +499,7 @@ test('Native local 501 against bot: one engine, automatic removal, bot turn isol
   await p.waitForFunction(()=>document.querySelector('#localScore0').textContent==='321');
   await p.waitForFunction(()=>JSON.parse(localStorage.getItem('dartarena-local-h2h-state-v1')).visits.length===2);
   const visits=await p.evaluate(()=>JSON.parse(localStorage.getItem('dartarena-local-h2h-state-v1')).visits);
-  a.equal(visits[0].player,0);a.deepEqual(visits[0].seerHits,['T20','T20','T20']);
+  a.equal(visits[0].player,0);a.deepEqual(visits[0].seerHits,['T20','T20','T20']);a.ok(Number.isSafeInteger(visits[0].seerFeedbackRef));
   a.deepEqual(await p.evaluate(()=>window.autoSubmitDelays),[0]);
   a.deepEqual(await p.evaluate(()=>window.ignoredFrames),[{carryOver:false},{carryOver:false}]);
   a.equal(visits[1].player,1);a.equal(visits[1].seerHits,undefined);
@@ -514,13 +514,21 @@ test('Native local 501 against bot: one engine, automatic removal, bot turn isol
   a.equal(await p.locator('#saPreviousPicker [data-hit="T20"]').getAttribute('aria-pressed'),'true');
   await p.locator('#saPreviousPicker [data-hit="S20"]').click();
   a.match(await p.locator('#saPreviousDart2').textContent(),/S20/);
+  a.equal(await p.locator('#saPreviousReport').isEnabled(),true);
+  a.equal(await p.locator('#saPreviousReport').isChecked(),false);
+  await p.locator('#saPreviousReport').check();
   await p.locator('#saPreviousCancel').click();
+  a.equal(await p.evaluate(()=>{const a=window.DartArenaSeerCore.createLogArchive(localStorage,'owner');return a.list().flatMap(s=>window.DartArenaSeerCore.feedbackCandidates(a.read(s.id)?.events)).length}),0);
   a.equal(await p.locator('#localScore0').textContent(),'321');
   await p.locator('#saPreviousEdit').click();
   await p.locator('#saPreviousDart2').click();
   await p.locator('#saPreviousPicker [data-hit="S20"]').click();
+  a.equal(await p.locator('#saPreviousReport').isChecked(),false);
+  await p.locator('#saPreviousReport').check();
   await p.locator('#saPreviousSave').click();
   await p.waitForFunction(()=>document.querySelector('#localScore0').textContent==='361');
+  const reports=await p.evaluate(()=>{const a=window.DartArenaSeerCore.createLogArchive(localStorage,'owner');return a.list().flatMap(s=>window.DartArenaSeerCore.feedbackCandidates(a.read(s.id)?.events)).map(e=>e.report)});
+  a.equal(reports.length,1);a.equal(reports[0].report_id,visits[0].seerFeedbackRef);a.equal(reports[0].payload.scores[3],60);a.equal(reports[0].payload.manualScores[3],20);a.match(reports[0].payload.dart3,/^test-board_/);
   // Correction changes the authoritative game token; verify the empty board again before another edit.
   await p.locator('#saRearm').click();
   await p.locator('#saPreviousEdit').click();
@@ -528,6 +536,7 @@ test('Native local 501 against bot: one engine, automatic removal, bot turn isol
   await p.locator('#saPreviousPicker [data-hit="T20"]').click();
   await p.locator('#saPreviousSave').click();
   await p.waitForFunction(()=>document.querySelector('#localScore0').textContent==='321');
+  a.equal(await p.evaluate(()=>{const a=window.DartArenaSeerCore.createLogArchive(localStorage,'owner');return a.list().flatMap(s=>window.DartArenaSeerCore.feedbackCandidates(a.read(s.id)?.events)).length}),0);
   await p.locator('#saDetails').evaluate(el=>{el.open=true});
   await p.locator('#saManual').click();
   await p.locator('#localScoreInput').waitFor({state:'visible'});
