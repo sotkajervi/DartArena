@@ -93,3 +93,55 @@ test('recovery navigation chooses SFU immediately without starting the peer time
  a.equal(root.DARTARENA_ACTIVE_MEDIA_MODE,'sfu');a.equal(scripts.length,1);
  a.match(scripts[0].src,/^match-sfu-media\.js\?/);
 });
+
+
+// Tournament handoff keeps its own authenticated tournament context and
+// releases old media only after both players are connected to the live match.
+function tournamentHandoffFixture(failedScript){
+ const marks=[],loads=[],navigations=[],calls=[];
+ const id='11111111-1111-1111-1111-111111111111',me='22222222-2222-2222-2222-222222222222',opponent='33333333-3333-3333-3333-333333333333',tournamentId='44444444-4444-4444-4444-444444444444';
+ const client={from:()=>({select:()=>({eq:()=>({single:async()=>({data:{id,status:'playing',player1_id:me,player2_id:opponent}})})})})};
+ const root={DartArenaTournamentRoomState:{client:()=>client,userId:()=>me},
+   DartArenaMatchSceneHost:{prepare:async()=>{},enter:async()=>{}},DartArenaCaptureHandoff:{discard:()=>calls.push('discard')},
+   DartArenaTournamentMediaOwnership:{take:()=>({})},
+   DartArenaBootLiveMatch:async liveId=>{a.equal(liveId,id);calls.push('boot')},
+   DartArenaMatchMedia:{readyForHandoff:()=>true},
+   DartArenaHandoffBarrier:{wait:async args=>{a.equal(args.matchId,id);a.equal(args.me,me);a.equal(args.opponent,opponent);calls.push('barrier')}},
+   DartArenaMediaTrace:{mark:(name,detail)=>marks.push({name,detail})}};
+ const classList={add(){},remove(){}};
+ const document={scripts:[],createElement:()=>({}),body:{classList,appendChild(el){
+   loads.push(el.src);calls.push(el.src.split('?')[0]);queueMicrotask(()=>el.src.startsWith(failedScript)?el.onerror():el.onload());
+ }}};
+ const location={hostname:'sotkajervi.github.io',search:'?id='+tournamentId+'&samePageDev=1',href:'https://sotkajervi.github.io/DartArena/tournament-match-room.html?id='+tournamentId+'&samePageDev=1',replace:url=>navigations.push(url)};
+ vm.runInNewContext(read('tournament-same-page-handoff-dev.js'),{window:root,document,location,URL,URLSearchParams,console:{warn(){},error(){}},setTimeout});
+ const enter=()=>root.DartArenaTournamentHandoff.enter({liveMatchId:id,tournamentMatchId:tournamentId,transferCapture:()=>{calls.push('transfer');return true},releaseWaitingRoom:()=>calls.push('release')});
+ return {enter,id,tournamentId,marks,loads,navigations,calls};
+}
+for(const optional of ['spectator-presence.js','match-spectator-broadcast.js']){
+ test('tournament optional failure '+optional+' cannot interrupt both-player handoff',async()=>{
+   const h=tournamentHandoffFixture(optional);
+   a.equal(await h.enter(),true);
+   await new Promise(resolve=>setImmediate(resolve));
+   a.equal(h.navigations.length,0);
+   a.ok(h.calls.indexOf('barrier')>=0);
+   a.ok(h.calls.indexOf('release')>h.calls.indexOf('barrier'));
+   for(const name of ['spectator-presence.js','match-spectator-broadcast.js']){
+     a.ok(h.calls.indexOf(name)>h.calls.indexOf('release'));
+   }
+   a.ok(h.marks.some(m=>m.name==='HANDOFF_SUCCESS'));
+   a.ok(h.marks.some(m=>m.name==='HANDOFF_OPTIONAL_MODULE_FAILED'&&m.detail.src.startsWith(optional)));
+   a.ok(!h.marks.some(m=>m.name==='HANDOFF_FAILED'));
+ });
+}
+test('tournament critical script failure recovers same live and tournament match via SFU',async()=>{
+ const h=tournamentHandoffFixture('match-controls.js');
+ a.equal(await h.enter(),true);
+ a.equal(h.navigations.length,1);
+ const target=new URL(h.navigations[0]);
+ a.equal(target.pathname,'/DartArena/match.html');
+ a.equal(target.searchParams.get('id'),h.id);
+ a.equal(target.searchParams.get('tournamentMatch'),h.tournamentId);
+ a.equal(target.searchParams.get('mediaRecovery'),'sfu');
+ a.ok(h.calls.includes('discard'));a.ok(!h.calls.includes('release'));
+ a.ok(!h.loads.some(src=>src.startsWith('spectator-presence.js')));
+});
