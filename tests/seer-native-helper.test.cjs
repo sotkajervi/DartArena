@@ -94,9 +94,9 @@ test('Debug trace retains first and last decisions and bounds log size',()=>{
 
 // Real native adapter and pinned vendor engine with fake socket, authoritative
 // game tokens and deterministic timers. All payloads are synthetic.
-async function nativeHarness(){
+async function nativeHarness({initialRest=501,actualRules=false}={}){
  const base=require('../seer-core.js'),events=[],commits=[],timers=new Map(),nodes=new Map();
- let seq=0,token={},rest=501,preview=null,available=true;
+ let seq=0,token={},rest=initialRest,preview=null,available=true;
  const element=()=>({hidden:false,disabled:false,open:false,textContent:'',dataset:{},classList:{toggle(){}},
    setAttribute(){},addEventListener(){},querySelector(){return element()},querySelectorAll(){return []},
    append(){},before(){},after(){},close(){this.open=false},showModal(){this.open=true}});
@@ -116,7 +116,7 @@ async function nativeHarness(){
    setTimeout:(fn,delay)=>{timers.set(++seq,{fn,delay});return seq},clearTimeout:id=>timers.delete(id),setInterval:()=>0,clearInterval(){}});
  const panel=win.DartArenaSeerCore.mountVisitPanel({element:element(),account:{board:'synthetic',userId:'owner'},logPrefix:'dartarena-seer-local-x01',
    db:{auth:{onAuthStateChange(){}}},context:()=>available?{state:token,rest,stage:'local-x01-501'}:null,layout(){},
-   resolveResult:(_c,h)=>h.every(Boolean)?{hits:h,assumed:[]}:null,
+   resolveResult:(c,h,tracked,missOnly)=>actualRules?require('../seer-live-501.js').removedVisit(c.rest,h,tracked,missOnly):h.every(Boolean)?{hits:h,assumed:[]}:null,
    renderPreview:p=>{preview=p},commit:async(expected,h)=>{a.equal(expected,token);commits.push(Array.from(h));rest-=h.reduce((n,v)=>n+base.points(v),0);token={};return true}});
  await panel.connect();
  const flush=()=>new Promise(resolve=>setImmediate(resolve));
@@ -136,14 +136,14 @@ test('Native calibration ID change keeps connection, freezes occupied visit, the
  const reset=payload(5,0);reset[1].calibration_id='new-cal';h.score(reset);
  a.equal(h.get('saSaveEdit').disabled,false);
  h.get('saSaveEdit').onclick();await h.flush();a.deepEqual(h.commits,[['S19','T19','T7']]);
- const stale=payload(6,1);h.score(stale);a.equal(h.events.at(-1).decision,'outdated');
+ const stale=payload(6,1);h.score(stale);a.equal(h.events.filter(e=>e.event!=='score_perf').at(-1).decision,'outdated');
  const actualFault=payload(7,1);actualFault[1].calibration_id='new-cal';actualFault[1].has_calibration_error=true;h.score(actualFault);
  a.ok(h.events.some(e=>e.event==='calibration_fault'&&e.calibrationError===true));
 });
 
 test('Native missing reset recovers first new dart only after an accepted manual visit',async()=>{
  const h=await nativeHarness();await h.manualVisit();
- h.score(h.newDart(6));a.equal(h.events.at(-1).decision,'awaiting_late_reset');
+ h.score(h.newDart(6));a.equal(h.events.filter(e=>e.event!=='score_perf').at(-1).decision,'awaiting_late_reset');
  h.runTimer(350);a.ok(h.events.some(e=>e.event==='missing_reset_recovered'));
  a.equal(h.preview().hits[0],'S19');a.equal(h.commits.length,1);
 });
@@ -166,4 +166,81 @@ test('Native idle disconnect can rejoin but occupied disconnect falls back to ma
  const h=await nativeHarness();h.socket.fire('disconnect');
  a.ok(h.events.some(e=>e.event==='reconnecting'));h.socket.fire('connect');h.firstVisit();
  h.socket.fire('disconnect');a.equal(h.events.at(-1).event,'disconnect');
+});
+
+test('Native verified reset commits two detected darts plus a bounce-out without confirmation',async()=>{
+ const h=await nativeHarness({actualRules:true});
+ h.score(payload(0,0));h.score(payload(1,1));h.score(payload(2,2));
+ a.equal(h.commits.length,0);
+ h.socket.fire('hand_detected');
+ h.score(payload(3,0));h.runTimer(800);h.runTimer(0);await h.flush();
+ a.deepEqual(h.commits,[['S19','T19','MISS']]);
+ a.ok(h.events.some(e=>e.event==='unobserved_darts_as_miss'&&e.slots.join(',')==='3'));
+ h.score(payload(3,0));h.runTimer(0);await h.flush();a.equal(h.commits.length,1);
+});
+
+test('Native manual end does not silently assume an unobserved dart',async()=>{
+ const h=await nativeHarness({actualRules:true});
+ h.score(payload(0,0));h.score(payload(1,1));h.score(payload(2,2));
+ h.get('saEnd').onclick();await h.flush();h.runTimer(0);
+ a.equal(h.commits.length,0);a.equal(h.get('saSaveEdit').disabled,true);
+ a.ok(!h.events.some(e=>e.event==='unobserved_darts_as_miss'));
+});
+
+test('Native empty-board reset alone does not register three misses',async()=>{
+ const h=await nativeHarness({actualRules:true});h.score(payload(0,0));h.score(payload(1,0));h.runTimer(0);await h.flush();
+ a.equal(h.commits.length,0);
+});
+
+function timedHand(h,i){
+ const p=payload(i,0);
+ h.socket.fire('hand_detected',JSON.stringify({time:{unit:'ns',rpi_capture_finished_time:String(p[1].time.rpi_capture_finished_time)}}));
+}
+test('Native accepts a late pre-hand third dart, even after a reset overtakes it',async()=>{
+ const h=await nativeHarness({actualRules:true});
+ h.score(payload(0,0));h.score(payload(1,1));h.score(payload(2,2));
+ timedHand(h,4);h.score(payload(5,0));
+ h.score(payload(3,3));h.runTimer(800);h.runTimer(0);await h.flush();
+ a.deepEqual(h.commits,[['S19','T19','T7']]);
+ a.ok(h.events.some(e=>e.event==='late_pre_hand_score'));
+ a.ok(!h.events.some(e=>e.event==='unobserved_darts_as_miss'));
+});
+test('Native ignores a post-hand occupied frame and blocks an unsafe inferred miss',async()=>{
+ const h=await nativeHarness({actualRules:true});
+ h.score(payload(0,0));h.score(payload(1,1));h.score(payload(2,2));
+ timedHand(h,3);h.score(payload(4,3));h.score(payload(5,0));
+ h.runTimer(800);h.runTimer(0);await h.flush();
+ a.equal(h.commits.length,0);
+ a.ok(h.events.some(e=>e.event==='unobserved_dart_uncertain'));
+ a.ok(!h.events.some(e=>e.event==='unobserved_darts_as_miss'));
+});
+test('Native missing hand timestamp cannot convert an observed possible third dart into MISS',async()=>{
+ const h=await nativeHarness({actualRules:true});
+ h.score(payload(0,0));h.score(payload(1,1));h.score(payload(2,2));
+ h.socket.fire('hand_detected');h.score(payload(3,3));h.score(payload(4,0));h.runTimer(800);h.runTimer(0);await h.flush();
+ a.equal(h.commits.length,0);
+ a.ok(h.events.some(e=>e.event==='unobserved_dart_uncertain'));
+});
+test('Native held reset cannot submit against a changed game token',async()=>{
+ const h=await nativeHarness({actualRules:true});
+ h.score(payload(0,0));h.score(payload(1,1));h.score(payload(2,2));h.score(payload(3,0));
+ h.changeContext();h.runTimer(800);h.runTimer(0);await h.flush();
+ a.equal(h.commits.length,0);
+});
+
+test('Native browser timings correlate by throw ID and preserve score decisions',async()=>{
+ const h=await nativeHarness({actualRules:true});
+ h.firstVisit();h.score(payload(4,0));h.runTimer(0);await h.flush();
+ a.deepEqual(h.commits,[['S19','T19','T7']]);
+ const samples=h.events.filter(e=>e.event==='score_perf');
+ a.equal(samples.length,5);
+ for(const sample of samples){
+   a.ok(h.events.some(e=>e.event==='score'&&e.throwId===sample.throwId&&e.decision===sample.decision));
+   for(const key of ['parseMs','helperMs','logMs','archiveMs','syncMs','previewMs','handlerMs','receiveToDomMs'])
+     a.ok(Number.isFinite(sample[key])&&sample[key]>=0,key);
+   a.ok(sample.receiveToDomMs<=sample.handlerMs);
+ }
+ const commit=h.events.find(e=>e.event==='visit_confirmed');
+ a.ok(Number.isFinite(commit.commitMs)&&commit.commitMs>=0);
+ a.ok(commit.submitMs>=commit.commitMs);
 });
