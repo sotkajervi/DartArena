@@ -29,3 +29,67 @@ test('authenticated fallback request transmits user token and exact room, never 
  const c=new root.DartArenaSecureSFU('https://secure.invalid',{kind:'match',id:'fixture-id'},{auth:{getSession:async()=>({data:{session:{access_token:'fixture-token'}}}),refreshSession:async()=>{throw Error('unexpected refresh')}}});
  await a.rejects(c.request('/api/sfu/session',undefined,'POST','subscribe'),/403/);a.equal(calls.length,1);a.equal(calls[0].opts.headers.Authorization,'Bearer fixture-token');a.equal(calls[0].opts.headers['X-DartArena-Room-Id'],'fixture-id');a.equal(calls[0].opts.headers['X-DartArena-SFU-Intent'],'subscribe');
 });
+
+
+// Exercise the actual same-page bridge with simulated script loads and a
+// functioning authenticated match transport. Never use a live SFU in CI.
+function handoffFixture(failedScript){
+ const marks=[],loads=[],navigations=[],calls=[];
+ const id='11111111-1111-1111-1111-111111111111',me='22222222-2222-2222-2222-222222222222',opponent='33333333-3333-3333-3333-333333333333';
+ const client={from:()=>({select:()=>({eq:()=>({maybeSingle:async()=>({data:{id,status:'playing',player1_id:me,player2_id:opponent,game_variant:'x01'}})})})})};
+ const root={DartArenaChallengeRoomState:{client:()=>client,user:()=>me,stream:()=>({}),takeMediaOwnership:()=>null,releaseForHandoff:()=>calls.push('release')},
+   DartArenaRoomMediaRouter:{beginHandoff:()=>calls.push('freeze-router')},DartArenaRoomMedia:{beginHandoff:()=>calls.push('freeze-transport')},
+   DartArenaMatchSceneHost:{prepare:async()=>{},enter:async()=>{}},DartArenaCaptureHandoff:{transfer:()=>true,discard:()=>calls.push('discard')},
+   DartArenaBootLiveMatch:async()=>{},DartArenaMatchMedia:{readyForHandoff:()=>true},DartArenaHandoffBarrier:{wait:async()=>calls.push('barrier')},
+   DartArenaMediaTrace:{mark:(name,detail)=>marks.push({name,detail})}};
+ const classList={add(){},remove(){}};
+ const document={scripts:[],createElement:()=>({}),documentElement:{classList},body:{classList,appendChild(el){
+   loads.push(el.src);queueMicrotask(()=>el.src.startsWith(failedScript)?el.onerror():el.onload());
+ }}};
+ const location={hostname:'sotkajervi.github.io',href:'https://sotkajervi.github.io/DartArena/room.html?id=fixture',replace:url=>navigations.push(url)};
+ vm.runInNewContext(read('challenge-same-page-handoff-dev.js'),{window:root,document,location,URL,console:{warn(){},error(){}},setTimeout});
+ return {root,id,marks,loads,navigations,calls};
+}
+test('spectator module network failure cannot navigate or interrupt a successful media handoff',async()=>{
+ const h=handoffFixture('spectator-presence.js');
+ a.equal(await h.root.DartArenaChallengeSamePageHandoff.enter({liveMatchId:h.id}),true);
+ await new Promise(resolve=>setImmediate(resolve));
+ a.deepEqual(h.calls,['freeze-router','freeze-transport','barrier','release']);
+ a.equal(h.navigations.length,0);
+ a.ok(h.marks.some(m=>m.name==='HANDOFF_SUCCESS'));
+ a.ok(h.marks.some(m=>m.name==='HANDOFF_OPTIONAL_MODULE_FAILED'&&m.detail.src.startsWith('spectator-presence.js')));
+ a.ok(h.loads.some(src=>src.startsWith('match-spectator-broadcast.js')));
+ a.ok(!h.marks.some(m=>m.name==='HANDOFF_FAILED'));
+});
+test('critical match load failure recovers the same match using SFU instead of peer-first',async()=>{
+ const h=handoffFixture('match-controls.js');
+ a.equal(await h.root.DartArenaChallengeSamePageHandoff.enter({liveMatchId:h.id}),true);
+ a.equal(h.navigations.length,1);
+ const target=new URL(h.navigations[0]);
+ a.equal(target.pathname,'/DartArena/match.html');
+ a.equal(target.searchParams.get('id'),h.id);
+ a.equal(target.searchParams.get('mediaRecovery'),'sfu');
+ a.ok(h.calls.includes('discard'));a.ok(!h.calls.includes('release'));
+});
+test('waiting-room router freezes even if the initial media preference resolves late',async()=>{
+ let resolveMode;const scripts=[],timers=[],marks=[];
+ const root={DartArenaMediaMode:{getMode:()=>new Promise(resolve=>{resolveMode=resolve})},DartArenaMediaTrace:{mark:m=>marks.push(m)}};
+ const task=vm.runInNewContext(read('room-media-router.js'),{window:root,document:{head:{appendChild:s=>scripts.push(s)}},setInterval:fn=>{timers.push(fn);return 1},clearInterval(){},console});
+ root.DartArenaRoomMediaRouter.beginHandoff();resolveMode('sfu');await task;
+ a.equal(root.DartArenaRoomMediaRouter.isHandoffStarted(),true);
+ a.equal(scripts.length,0);a.equal(timers.length,0);
+ a.deepEqual(marks,['CHALLENGE_ROOM_ROUTER_FROZEN']);
+});
+test('waiting-room router cannot overwrite match mode or start fallback after handoff',async()=>{
+ const scripts=[],timers=[],cleared=[],root={DartArenaMediaMode:{getMode:async()=> 'legacy'},addEventListener(){}};
+ let now=1000;
+ await vm.runInNewContext(read('room-media-router.js'),{window:root,document:{getElementById:()=>null,createElement:()=>({}),head:{appendChild:s=>scripts.push(s)}},localReady:true,remoteReady:true,pc:null,setInterval:fn=>{timers.push(fn);return 7},clearInterval:id=>cleared.push(id),Date:{now:()=>now},console});
+ timers[0]();root.DartArenaRoomMediaRouter.beginHandoff();root.DARTARENA_ACTIVE_MEDIA_MODE='sfu';
+ now+=30000;timers[0]();a.equal(scripts.length,0);a.equal(root.DARTARENA_ACTIVE_MEDIA_MODE,'sfu');a.ok(cleared.includes(7));
+});
+test('recovery navigation chooses SFU immediately without starting the peer timeout',async()=>{
+ const scripts=[],root={DartArenaMediaMode:{getMode:async()=> 'legacy'}};
+ await vm.runInNewContext(read('match-media-router.js'),{window:root,location:{search:'?id=fixture&mediaRecovery=sfu'},URLSearchParams,document:{getElementById:()=>null,createElement:()=>({}),head:{appendChild:s=>scripts.push(s)}},clearInterval(){},setInterval(){throw Error('peer timer must not start')},console});
+ a.equal(root.DARTARENA_ACTIVE_MEDIA_MODE,'sfu');a.equal(scripts.length,1);
+ a.match(scripts[0].src,/^match-sfu-media\.js\?/);
+});

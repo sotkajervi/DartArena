@@ -8,6 +8,21 @@
   let outageSince=0;
   let connectedOnce=false;
   let currentMode='peer';
+  let handoffStarted=false;
+  let pendingFallback=null;
+
+  // Freeze recovery without stopping the old transport or touching its tracks.
+  // The match handoff alone owns the video elements until the readiness barrier.
+  function beginHandoff(){
+    if(handoffStarted)return;
+    handoffStarted=true;
+    clearInterval(timer);
+    timer=null;
+    pendingFallback?.remove();
+    pendingFallback=null;
+    window.DartArenaMediaTrace?.mark('CHALLENGE_ROOM_ROUTER_FROZEN');
+  }
+  window.DartArenaRoomMediaRouter=Object.freeze({beginHandoff,isHandoffStarted:()=>handoffStarted});
 
   const safePeer=()=>{try{return typeof pc!=='undefined'?pc:null}catch{return null}};
   const bothReady=()=>{try{return !!localReady&&!!remoteReady}catch{return false}};
@@ -26,16 +41,20 @@
   }
 
   function loadFallback(mode='sfu-fallback',secure=false){
-    if(fallbackLoaded)return;
+    if(fallbackLoaded||handoffStarted)return;
     fallbackLoaded=true;
     clearInterval(timer);
     timer=null;
     setMode(mode);
     try{setStatus('Direkte video kunne ikke kobles til – bytter til Cloudflare…')}catch{}
     const script=document.createElement('script');
-    script.src=secure?'room-sfu-media-secure.js?v=20261109-handoff-freeze1':'room-sfu-media.js?v=20261127-secureonly1';
+    script.src=secure?'room-sfu-media-secure.js?v=20261210-handoff1':'room-sfu-media.js?v=20261210-handoff1';
     script.async=false;
+    pendingFallback=script;
+    script.onload=()=>{pendingFallback=null};
     script.onerror=()=>{
+      pendingFallback=null;
+      if(handoffStarted)return;
       console.error('[ROOM MEDIA ROUTER] Could not load SFU fallback');
       try{setStatus('Kunne ikke starte video-fallback. Last siden på nytt.')}catch{}
     };
@@ -43,6 +62,7 @@
   }
 
   const selected=await window.DartArenaMediaMode?.getMode?.()||'legacy';
+  if(handoffStarted)return;
   if(selected==='sfu'){
     loadFallback('sfu',true);
     return;
@@ -51,6 +71,7 @@
   window.DARTARENA_ACTIVE_MEDIA_MODE='peer';
 
   timer=setInterval(()=>{
+    if(handoffStarted)return;
     const peer=safePeer();
     if(peer)window.DARTARENA_ACTIVE_MEDIA_PC=peer;
     const state=peer?.connectionState||'none';
