@@ -1103,7 +1103,17 @@ function makePanel(Core,args){
  function resolved(c){if(!c)return null;const all=shown().map(h=>h||null),r=resolveResult(c,all,all.map(Boolean),false);return r&&!r.assumed?.length&&r.hits.every((h,i)=>all[i]===h)&&!all.slice(r.hits.length).some(h=>h&&h!=='MISS')?r:null}
  function scheduleAuto(){if(!online||busy||picker||phase!=='review'||!valid()||!autoReview||!boardReady||collecting||!resolved(context())){cancelAuto();return}if(autoTimer!==null)return;const expected=turn,n=ticket;autoTimer=setTimeout(()=>{autoTimer=null;if(ticket===n&&turn===expected&&valid()&&autoReview&&boardReady&&!collecting&&!picker)void submit('auto_reset')},0)}
  function stop(reason='stopped'){clearReconnect();autoAttempted=true;fault=Core.connectionFault(reason,tr)||(['manual_disconnect','match_reset','page_left'].includes(reason)?'':tr('SEER stoppet: ','SEER stopped: ')+reason);ticket++;const old=socket;socket=null;connecting=false;online=false;clearTurn();if(old)Core.closeSocket(old);layout(false);renderPreview?.(null);record(reason);sync()}
- function review(t,manual=false){if(!valid())return;closePicker();pending=t.darts.map(label);phase='review';autoReview=!manual;selects.forEach((s,i)=>s.value=pending[i]||'');record('visit_review',{proposal:pending,manual});sync()}
+ function review(t,manual=false){if(!valid())return;closePicker();pending=t.darts.map(label);
+   // A verified reset ends the visit. Unobserved slots are presumed misses
+   // (e.g. bounce-outs), but a detected dart with an unknown hit is not a miss.
+   // Never infer misses on manual end or across a calibration boundary.
+   if(!manual&&!calBoundary&&t.dartsDetected>0&&t.darts.every((d,i)=>!d.detected||pending[i]||overrides[i])){
+     const assumed=[];
+     pending=pending.map((h,i)=>{if(h||overrides[i]||t.darts[i].detected)return h;assumed.push(i+1);return 'MISS'});
+     if(assumed.length)record('unobserved_darts_as_miss',{slots:assumed,reason:'verified_reset'});
+   }
+   phase='review';autoReview=!manual;selects.forEach((s,i)=>s.value=pending[i]||'');record('visit_review',{proposal:pending,manual});sync()
+ }
  async function submit(reason){
   if(!online||busy||picker||calBoundary||phase!=='review'||!valid()||reason==='auto_reset'&&(!autoReview||!boardReady||collecting))return;
   const c=context(),id=turn,token=ticket,r=resolved(c);
