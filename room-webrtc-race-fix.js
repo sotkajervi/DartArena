@@ -9,7 +9,7 @@
   startHandshake=function(){
     clearInterval(helloTimer);
     helloTimer=setInterval(async()=>{
-      if(!localReady||leaving)return;
+      if(window.DartArenaRoomMediaRouter?.isHandoffStarted?.()||!localReady||leaving)return;
       await send('ready');
       // Only OFFER creates/recreates the RTCPeerConnection. ANSWER waits for the offer.
       if(isOfferer()&&remoteReady&&(!pc||['failed','closed'].includes(pc.connectionState)))await restartPeer();
@@ -17,17 +17,18 @@
   };
 
   scheduleReconnect=function(ms,expectedPeer=pc){
-    if(leaving||reconnectTimer)return;
+    if(window.DartArenaRoomMediaRouter?.isHandoffStarted?.()||leaving||reconnectTimer)return;
     reconnectTimer=setTimeout(async()=>{
       reconnectTimer=null;
       // A timer created by an older peer must never tear down a newer connecting peer.
-      if(expectedPeer!==pc)return;
+      if(window.DartArenaRoomMediaRouter?.isHandoffStarted?.()||expectedPeer!==pc)return;
       if(pc&&pc.connectionState==='connected')return;
       await restartPeer();
     },ms);
   };
 
   showRemote=async function(){
+    if(window.DartArenaRoomMediaRouter?.isHandoffStarted?.())return;
     const v=$('remoteVideo');
     const expectedPeer=pc;
     const expectedStream=remoteStream;
@@ -37,7 +38,7 @@
     v.playsInline=true;
     try{await v.play()}catch{}
     // destroyPeer() may have run while play() was awaiting.
-    if(expectedPeer!==pc||expectedStream!==remoteStream)return;
+    if(window.DartArenaRoomMediaRouter?.isHandoffStarted?.()||expectedPeer!==pc||expectedStream!==remoteStream)return;
     const live=expectedStream.getVideoTracks().some(track=>track.readyState==='live');
     if(live){
       $('remotePlaceholder')?.classList.add('hidden');
@@ -48,7 +49,7 @@
   const baseRestartPeer=restartPeer;
   let restartBusy=false;
   restartPeer=async function(start=true){
-    if(restartBusy)return;
+    if(window.DartArenaRoomMediaRouter?.isHandoffStarted?.()||restartBusy)return;
     restartBusy=true;
     try{return await baseRestartPeer(start)}
     finally{restartBusy=false}
