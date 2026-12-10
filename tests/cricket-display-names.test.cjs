@@ -32,7 +32,8 @@ test('waiting room resolves both players in either orientation and respects nick
  const src=fs.readFileSync('room.js','utf8'),start=src.indexOf("const{data:p}=await db.from('profiles').select('id,username').in('id',[profile.id,other])"),end=src.indexOf('setupChannel()',start);
  assert.ok(start>=0&&end>start);
  const h=fs.readFileSync('room.html','utf8');
- assert.ok(h.indexOf('profile-name-link.js')>=0&&h.indexOf('profile-name-link.js')<h.indexOf('room.js?v=20261208-displaynames1'));
+ const roomScript=h.search(/<script\b[^>]*\bsrc=["'](?:\.\/)?room\.js\?v=[\w-]+["']/i);
+ assert.ok(roomScript>=0&&h.indexOf('profile-name-link.js')>=0&&h.indexOf('profile-name-link.js')<roomScript);
  assert.equal((h.match(/profile-name-link\.js/g)||[]).length,1);
  for(const [self,mode] of [[0,'full'],[1,'nick'],[1,'both']]){
   const nodes=new Map(),$=id=>{if(!nodes.has(id))nodes.set(id,{dataset:{},textContent:'',attrs:{},setAttribute(k,v){this.attrs[k]=v}});return nodes.get(id)};
