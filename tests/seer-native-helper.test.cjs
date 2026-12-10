@@ -136,14 +136,14 @@ test('Native calibration ID change keeps connection, freezes occupied visit, the
  const reset=payload(5,0);reset[1].calibration_id='new-cal';h.score(reset);
  a.equal(h.get('saSaveEdit').disabled,false);
  h.get('saSaveEdit').onclick();await h.flush();a.deepEqual(h.commits,[['S19','T19','T7']]);
- const stale=payload(6,1);h.score(stale);a.equal(h.events.at(-1).decision,'outdated');
+ const stale=payload(6,1);h.score(stale);a.equal(h.events.filter(e=>e.event!=='score_perf').at(-1).decision,'outdated');
  const actualFault=payload(7,1);actualFault[1].calibration_id='new-cal';actualFault[1].has_calibration_error=true;h.score(actualFault);
  a.ok(h.events.some(e=>e.event==='calibration_fault'&&e.calibrationError===true));
 });
 
 test('Native missing reset recovers first new dart only after an accepted manual visit',async()=>{
  const h=await nativeHarness();await h.manualVisit();
- h.score(h.newDart(6));a.equal(h.events.at(-1).decision,'awaiting_late_reset');
+ h.score(h.newDart(6));a.equal(h.events.filter(e=>e.event!=='score_perf').at(-1).decision,'awaiting_late_reset');
  h.runTimer(350);a.ok(h.events.some(e=>e.event==='missing_reset_recovered'));
  a.equal(h.preview().hits[0],'S19');a.equal(h.commits.length,1);
 });
@@ -226,4 +226,21 @@ test('Native held reset cannot submit against a changed game token',async()=>{
  h.score(payload(0,0));h.score(payload(1,1));h.score(payload(2,2));h.score(payload(3,0));
  h.changeContext();h.runTimer(800);h.runTimer(0);await h.flush();
  a.equal(h.commits.length,0);
+});
+
+test('Native browser timings correlate by throw ID and preserve score decisions',async()=>{
+ const h=await nativeHarness({actualRules:true});
+ h.firstVisit();h.score(payload(4,0));h.runTimer(0);await h.flush();
+ a.deepEqual(h.commits,[['S19','T19','T7']]);
+ const samples=h.events.filter(e=>e.event==='score_perf');
+ a.equal(samples.length,5);
+ for(const sample of samples){
+   a.ok(h.events.some(e=>e.event==='score'&&e.throwId===sample.throwId&&e.decision===sample.decision));
+   for(const key of ['parseMs','helperMs','logMs','archiveMs','syncMs','previewMs','handlerMs','receiveToDomMs'])
+     a.ok(Number.isFinite(sample[key])&&sample[key]>=0,key);
+   a.ok(sample.receiveToDomMs<=sample.handlerMs);
+ }
+ const commit=h.events.find(e=>e.event==='visit_confirmed');
+ a.ok(Number.isFinite(commit.commitMs)&&commit.commitMs>=0);
+ a.ok(commit.submitMs>=commit.commitMs);
 });
