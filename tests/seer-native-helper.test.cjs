@@ -90,3 +90,80 @@ test('Debug trace retains first and last decisions and bounds log size',()=>{
  const result=trace.finish();a.equal(result.lines.length,32);a.equal(result.omitted,68);a.equal(result.truncated,100);
  a.match(result.lines[0],/^decision 0 /);a.match(result.lines.at(-1),/^decision 99 /);a.ok(result.lines.every(l=>l.length<=240));
 });
+
+
+// Real native adapter and pinned vendor engine with fake socket, authoritative
+// game tokens and deterministic timers. All payloads are synthetic.
+async function nativeHarness(){
+ const base=require('../seer-core.js'),events=[],commits=[],timers=new Map(),nodes=new Map();
+ let seq=0,token={},rest=501,preview=null,available=true;
+ const element=()=>({hidden:false,disabled:false,open:false,textContent:'',dataset:{},classList:{toggle(){}},
+   setAttribute(){},addEventListener(){},querySelector(){return element()},querySelectorAll(){return []},
+   append(){},before(){},after(){},close(){this.open=false},showModal(){this.open=true}});
+ const get=id=>{if(!nodes.has(id))nodes.set(id,element());return nodes.get(id)};
+ const handlers=new Map();
+ const socket={active:true,on:(n,fn)=>handlers.set(n,fn),connect(){handlers.get('connect')?.()},fire(n,p){handlers.get(n)?.(p)}};
+ const core={...base,mountVisitPanel(){throw Error('legacy should not be selected')},
+   buildCompactPanel:()=>get,createLogArchive:()=>({newSession:()=> 'synthetic',append:(_id,_seq,e)=>{events.push(e);return true}}),
+   confirmDialog:async()=>true,createSocket:()=>socket,closeSocket(){},join(){},loadDependencies:async()=>{},renderConnectionStatus(){}};
+ const document={currentScript:{src:'https://dartarena.test/seer-core.js'},createElement:element};
+ const location={href:'https://dartarena.test/local-head-to-head.html',pathname:'/local-head-to-head.html',search:''};
+ const win={document,DartArenaSeerCore:core,DartArenaSeerPayloadHelper:w.DartArenaSeerPayloadHelper,
+   DartArenaSeerAccount:{load:async()=>({board:'synthetic',userId:'owner'})},localStorage:{getItem:()=> 'helper'},
+   crypto:{getRandomValues:x=>x.fill(1)},addEventListener(){}};
+ const adapter=fs.readFileSync('seer-core.js','utf8').split('// Owner-only native Payload Helper pilot. Legacy CommonJS API remains unchanged.')[1];
+ vm.runInNewContext(adapter,{window:win,document,location,URL,URLSearchParams,structuredClone,queueMicrotask,
+   setTimeout:(fn,delay)=>{timers.set(++seq,{fn,delay});return seq},clearTimeout:id=>timers.delete(id),setInterval:()=>0,clearInterval(){}});
+ const panel=win.DartArenaSeerCore.mountVisitPanel({element:element(),account:{board:'synthetic',userId:'owner'},logPrefix:'dartarena-seer-local-x01',
+   db:{auth:{onAuthStateChange(){}}},context:()=>available?{state:token,rest,stage:'local-x01-501'}:null,layout(){},
+   resolveResult:(_c,h)=>h.every(Boolean)?{hits:h,assumed:[]}:null,
+   renderPreview:p=>{preview=p},commit:async(expected,h)=>{a.equal(expected,token);commits.push(Array.from(h));rest-=h.reduce((n,v)=>n+base.points(v),0);token={};return true}});
+ await panel.connect();
+ const flush=()=>new Promise(resolve=>setImmediate(resolve));
+ const runTimer=delay=>{for(const [id,t] of [...timers])if(t.delay===delay){timers.delete(id);t.fn()}};
+ const score=p=>socket.fire('score',p);
+ const firstVisit=()=>{score(payload(0,0));for(let i=1;i<=3;i++)score(payload(i,i))};
+ const manualVisit=async()=>{firstVisit();get('saEnd').onclick();await flush();get('saSaveEdit').onclick();await flush();a.equal(commits.length,1)};
+ const newDart=i=>{const p=payload(i,1);for(const d of p.slice(2))if(d.dx){d.dx+=350;d.dy+=250;d.bbx+=350;d.bby+=250}return p};
+ return {events,commits,get,score,socket,runTimer,flush,firstVisit,manualVisit,newDart,preview:()=>preview,changeContext(){token={}},setAvailable(v){available=v}};
+}
+
+test('Native calibration ID change keeps connection, freezes occupied visit, then allows reviewed submission after reset',async()=>{
+ const h=await nativeHarness();h.firstVisit();
+ const changed=payload(4,3);changed[1].calibration_id='new-cal';h.score(changed);
+ a.ok(h.events.some(e=>e.event==='calibration_changed'));a.ok(!h.events.some(e=>e.event==='calibration_fault'));
+ a.equal(h.get('saSaveEdit').disabled,true);
+ const reset=payload(5,0);reset[1].calibration_id='new-cal';h.score(reset);
+ a.equal(h.get('saSaveEdit').disabled,false);
+ h.get('saSaveEdit').onclick();await h.flush();a.deepEqual(h.commits,[['S19','T19','T7']]);
+ const stale=payload(6,1);h.score(stale);a.equal(h.events.at(-1).decision,'outdated');
+ const actualFault=payload(7,1);actualFault[1].calibration_id='new-cal';actualFault[1].has_calibration_error=true;h.score(actualFault);
+ a.ok(h.events.some(e=>e.event==='calibration_fault'&&e.calibrationError===true));
+});
+
+test('Native missing reset recovers first new dart only after an accepted manual visit',async()=>{
+ const h=await nativeHarness();await h.manualVisit();
+ h.score(h.newDart(6));a.equal(h.events.at(-1).decision,'awaiting_late_reset');
+ h.runTimer(350);a.ok(h.events.some(e=>e.event==='missing_reset_recovered'));
+ a.equal(h.preview().hits[0],'S19');a.equal(h.commits.length,1);
+});
+
+test('Native late reset retains next visit dart when captured after reset',async()=>{
+ const h=await nativeHarness();await h.manualVisit();
+ h.score(h.newDart(6));h.score(payload(5,0));h.runTimer(350);
+ a.equal(h.preview().hits[0],'S19');a.equal(h.commits.length,1);
+ a.ok(!h.events.some(e=>e.event==='missing_reset_recovered'));
+});
+
+test('Native pending recovery cannot cross an authoritative game token change',async()=>{
+ const h=await nativeHarness();await h.manualVisit();
+ h.score(h.newDart(6));h.changeContext();h.runTimer(350);
+ a.equal(h.preview(),null);a.equal(h.commits.length,1);
+ a.ok(!h.events.some(e=>e.event==='missing_reset_recovered'));
+});
+
+test('Native idle disconnect can rejoin but occupied disconnect falls back to manual',async()=>{
+ const h=await nativeHarness();h.socket.fire('disconnect');
+ a.ok(h.events.some(e=>e.event==='reconnecting'));h.socket.fire('connect');h.firstVisit();
+ h.socket.fire('disconnect');a.equal(h.events.at(-1).event,'disconnect');
+});
