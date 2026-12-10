@@ -16,6 +16,8 @@
   let subscribing=false;
   let publishedTrackSignature='';
   let lastError='';
+  let handoffStarted=false;
+  const frozen=()=>handoffStarted||window.DartArenaRoomMediaRouter?.isHandoffStarted?.();
   const debugLog=[];
 
   const log=(message,data)=>{
@@ -44,12 +46,12 @@
   }
 
   async function broadcastPublication(){
-    if(!sfuChannel||!profile?.id)return;
+    if(frozen()||!sfuChannel||!profile?.id)return;
     await sfuChannel.send({type:'broadcast',event:'media-state',payload:{from:profile.id,publication}});
   }
 
   async function ensurePublished(force=false){
-    if(publishing||leaving||!localReady||!stream?.getTracks?.().length)return;
+    if(frozen()||publishing||leaving||!localReady||!stream?.getTracks?.().length)return;
     const signature=currentTrackSignature();
     if(!force&&publication&&signature&&signature===publishedTrackSignature)return;
     const client=ensureSfu();
@@ -60,6 +62,7 @@
     setStatus('Publiserer kamera via Cloudflare…');
     try{
       publication=await client.publish(stream);
+      if(frozen())return;
       publishedTrackSignature=signature;
       log('PUBLISH ok',{sessionId:publication?.sessionId,tracks:publication?.tracks});
       await broadcastPublication();
@@ -69,6 +72,7 @@
     }catch(error){
       publication=null;
       publishedTrackSignature='';
+      if(frozen())return;
       lastError=error?.message||String(error);
       log('PUBLISH error',lastError);
       setStatus(`Kunne ikke publisere kamera: ${lastError}`);
@@ -78,7 +82,7 @@
   }
 
   async function subscribeRemote(pub){
-    if(!pub?.sessionId||!Array.isArray(pub.tracks)||subscribing)return;
+    if(frozen()||!pub?.sessionId||!Array.isArray(pub.tracks)||subscribing)return;
     if(subscribedPublicationId===pub.sessionId&&remoteHasLiveVideo())return;
     const client=ensureSfu();
     if(!client)return;
@@ -92,7 +96,7 @@
 
     try{
       await client.subscribe(pub,async event=>{
-        if(!video)return;
+        if(frozen()||!video)return;
         let remote=video.srcObject;
         if(!(remote instanceof MediaStream)){remote=new MediaStream();video.srcObject=remote}
         const tracks=event.streams?.[0]?.getTracks?.()||[event.track];
@@ -100,6 +104,7 @@
         video.muted=true;
         video.playsInline=true;
         await video.play().catch(()=>{});
+        if(frozen())return;
         if(remote.getVideoTracks().some(t=>t.readyState==='live')){
           $('remotePlaceholder')?.classList.add('hidden');
           /* remote audio fallback is controlled by remote-audio-autounlock.js */
@@ -107,10 +112,12 @@
         }
         renderDebug();
       });
+      if(frozen())return;
       log('SUBSCRIBE ok',{sessionId:pub.sessionId,tracks:pub.tracks});
     }catch(error){
       subscribedPublicationId=null;
       lastError=error?.message||String(error);
+      if(frozen())return;
       log('SUBSCRIBE error',lastError);
       setStatus('Kunne ikke koble til motstanderens video via Cloudflare. Prøver igjen…');
     }finally{
@@ -119,22 +126,23 @@
   }
 
   function setupSfuChannel(){
-    if(sfuChannel||typeof db==='undefined'||typeof challengeId==='undefined'||!challengeId||!profile?.id||!other)return false;
+    if(frozen()||sfuChannel||typeof db==='undefined'||typeof challengeId==='undefined'||!challengeId||!profile?.id||!other)return false;
     sfuChannel=db.channel(`room-sfu-${challengeId}`)
       .on('broadcast',{event:'media-state'},async({payload})=>{
-        if(!payload||payload.from!==other)return;
+        if(frozen()||!payload||payload.from!==other)return;
         remotePublication=payload.publication||null;
         log('REMOTE publication',remotePublication?.sessionId||'none');
         if(remotePublication)await subscribeRemote(remotePublication);
       })
       .subscribe(async status=>{
         log('CHANNEL',status);
-        if(status!=='SUBSCRIBED')return;
+        if(frozen()||status!=='SUBSCRIBED')return;
         await ensurePublished();
         await broadcastPublication();
+        if(frozen())return;
         clearInterval(heartbeat);
         heartbeat=setInterval(async()=>{
-          if(leaving)return;
+          if(frozen()||leaving)return;
           await ensurePublished();
           await broadcastPublication().catch(()=>{});
           if(remotePublication&&(!subscribedPublicationId||!remoteHasLiveVideo()))await subscribeRemote(remotePublication);
@@ -150,12 +158,14 @@
   // Disable direct browser-to-browser negotiation. Challenge signaling remains in room.js,
   // but audio/video is intentionally routed through Cloudflare instead.
   connectIfReady=async function(){
+    if(frozen())return;
     setupSfuChannel();
     await ensurePublished();
     if(remotePublication)await subscribeRemote(remotePublication);
   };
   handleSignal=async function(){};
   restartPeer=async function(){
+    if(frozen())return;
     try{sfu?.close()}catch{}
     sfu=null;
     publication=null;
@@ -169,9 +179,10 @@
     if(remotePublication)await subscribeRemote(remotePublication);
   };
   startHandshake=function(){
+    if(frozen())return;
     clearInterval(helloTimer);
     helloTimer=setInterval(async()=>{
-      if(!localReady||leaving)return;
+      if(frozen()||!localReady||leaving)return;
       await send('ready').catch(()=>{});
       setupSfuChannel();
       await ensurePublished();
@@ -227,20 +238,28 @@
   }
 
   const bootTimer=setInterval(()=>{
-    if(!profile?.id||!other)return;
+    if(frozen()||!profile?.id||!other)return;
     setupSfuChannel();
     if(localReady&&stream?.getTracks?.().length)ensurePublished();
   },150);
   setTimeout(()=>clearInterval(bootTimer),15000);
 
   trackWatch=setInterval(()=>{
-    if(!localReady||!stream?.getTracks?.().length||publishing)return;
+    if(frozen()||!localReady||!stream?.getTracks?.().length||publishing)return;
     const signature=currentTrackSignature();
     if(publication&&publishedTrackSignature&&signature!==publishedTrackSignature){log('LOCAL tracks changed – republish');ensurePublished(true)}
     renderDebug();
   },700);
 
+  function beginHandoff(){
+    if(handoffStarted)return;
+    handoffStarted=true;
+    clearInterval(heartbeat);clearInterval(trackWatch);clearInterval(bootTimer);
+    try{clearInterval(helloTimer);helloTimer=null}catch{}
+    window.DartArenaMediaTrace?.mark('CHALLENGE_ROOM_SFU_FROZEN');
+  }
   function stopTransport(){
+    beginHandoff();
     clearInterval(heartbeat);
     clearInterval(trackWatch);
     clearInterval(bootTimer);
@@ -248,7 +267,7 @@
     if(sfuChannel){try{db.removeChannel(sfuChannel)}catch{}}
     sfuChannel=null;
   }
-  window.DartArenaRoomMedia={mode:'sfu',republish:()=>ensurePublished(true),reconnect:()=>restartPeer(),debugText,stop:stopTransport};
+  window.DartArenaRoomMedia={mode:'sfu',beginHandoff,republish:()=>ensurePublished(true),reconnect:()=>restartPeer(),debugText,stop:stopTransport};
 
   buildDebug();
   window.addEventListener('pagehide',stopTransport,{once:true});
