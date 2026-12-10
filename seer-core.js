@@ -1084,7 +1084,7 @@ function makePanel(Core,args){
  const log=[];let vendor=null,stopped=false,socket=null,connecting=false,online=false,board=null,turn=null,phase='idle',collecting=false,pending=null,cal=null,seen=new Set(),lastPing=0,ticket=0,busy=false,picker=null,overrides=['','',''],fault='',boardReady=false,lastSubmitted=null,autoTimer=null,autoReview=false;
  // The game owns visit identity; the vendor owns physical board history.
  let retiredCal=new Set(),calBoundary=false,recoverReady=false,candidate=null,candidateTimer=null,lastCapture=null,recoverAfter=null,reconnectTimer=null;
- let handCutoff=null,handUncertain=false,resetHold=null,resetTimer=null,calPrior=null;
+ let handCutoff=null,handUncertain=false,resetHold=null,resetTimer=null,calPrior=null,checkoutLock=null,bustLock=null,terminalEdited=false;
  let feedbackEvidence=null,feedbackExplicit=[false,false,false];
  const feedbackVisits=new Map(); // Actual provenance remains private to this mounted Owner session.
  const sameHits=(a,b)=>Array.isArray(a)&&Array.isArray(b)&&a.length===b.length&&a.every((h,i)=>h===b[i]);
@@ -1188,19 +1188,33 @@ function makePanel(Core,args){
  const shown=()=> (phase==='review'?(pending||['','','']):current()).map((h,i)=>overrides[i]||h||'');
  function closePicker(){picker=null;if(dialog.open)dialog.close()}
  for(let i=0;i<3;i++)$('saTile'+i).onclick=()=>{if(!valid()||busy||!['capture','review'].includes(phase)||collecting&&phase==='capture')return;cancelAuto();picker={i,turn};$('saPickerTitle').textContent=tr('Korriger pil ','Correct dart ')+(i+1);for(const b of dialog.querySelectorAll('[data-hit]'))b.setAttribute('aria-pressed',String(b.dataset.hit===shown()[i]));dialog.showModal()};
- $('saPickerClose').onclick=closePicker;dialog.addEventListener('cancel',e=>{e.preventDefault();closePicker()});dialog.addEventListener('close',()=>{picker=null;sync()});dialog.addEventListener('click',e=>{const b=e.target.closest('[data-hit]');if(!b||!picker)return;if(valid()&&picker.turn===turn&&!busy&&['capture','review'].includes(phase)){overrides[picker.i]=b.dataset.hit;feedbackExplicit[picker.i]=true;record('correction_selected',{dart:picker.i+1,hit:b.dataset.hit});}closePicker();sync()});
+ $('saPickerClose').onclick=closePicker;dialog.addEventListener('cancel',e=>{e.preventDefault();closePicker()});dialog.addEventListener('close',()=>{picker=null;sync()});dialog.addEventListener('click',e=>{const b=e.target.closest('[data-hit]');if(!b||!picker)return;if(valid()&&picker.turn===turn&&!busy&&['capture','review'].includes(phase)){if((checkoutLock===turn||bustLock===turn)&&b.dataset.hit!==shown()[picker.i]){terminalEdited=true;handUncertain=true;autoReview=false;record('terminal_lock_edited',{dart:picker.i+1,hit:b.dataset.hit})}overrides[picker.i]=b.dataset.hit;feedbackExplicit[picker.i]=true;record('correction_selected',{dart:picker.i+1,hit:b.dataset.hit});}closePicker();sync()});
  function downloadLog(){if(stopped||!log.length)return;const a=document.createElement('a');const url=URL.createObjectURL(new Blob([JSON.stringify({format:'dartarena-seer-helper-'+mode+'-native-v1',vendorVersion:'0.1.3',vendorCommit:'4256da00aa0bafa38241a83f5cb6935450c7e533',events:log},null,2)],{type:'application/json'}));a.href=url;a.download='seer-helper-'+mode+'-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
  download.onclick=downloadLog;
  element.addEventListener('keydown',e=>e.stopPropagation());element.hidden=false;
  function valid(){return !!turn&&context()?.state===turn}
  function current(){return board?.getTurn()?.darts.map(label)||['','','']}
  function cancelAuto(){if(autoTimer!==null){clearTimeout(autoTimer);autoTimer=null}}
- function armTurn(c,reason){if(!boardReady||collecting||!c||c.state===lastSubmitted||busy||phase!=='waiting')return;handCutoff=null;handUncertain=false;turn=c.state;phase='capture';pending=null;overrides=['','',''];feedbackEvidence=null;feedbackExplicit=[false,false,false];autoReview=false;record('armed',{rest:c.rest,stage:c.stage,reason})}
- function clearTurn({preserveReset=false,preserveBoard=false}={}){feedbackEvidence=null;feedbackExplicit=[false,false,false];calPrior=null;clearResetHold();handCutoff=null;handUncertain=false;cancelAuto();cancelCandidate(!preserveReset);closePicker();overrides=['','',''];turn=null;pending=null;autoReview=false;calBoundary=false;phase=online?'waiting':'idle';if(!preserveReset){boardReady=false;collecting=false;if(!preserveBoard){recoverReady=false;recoverAfter=null;if(board)board.clear({keepLastReset:true})}}selects.forEach(s=>s.value='')}
+ function armTurn(c,reason){if(!boardReady||collecting||!c||c.state===lastSubmitted||busy||phase!=='waiting')return;handCutoff=null;handUncertain=false;checkoutLock=null;bustLock=null;terminalEdited=false;turn=c.state;phase='capture';pending=null;overrides=['','',''];feedbackEvidence=null;feedbackExplicit=[false,false,false];autoReview=false;record('armed',{rest:c.rest,stage:c.stage,reason})}
+ function clearTurn({preserveReset=false,preserveBoard=false}={}){feedbackEvidence=null;feedbackExplicit=[false,false,false];calPrior=null;clearResetHold();handCutoff=null;handUncertain=false;checkoutLock=null;bustLock=null;terminalEdited=false;cancelAuto();cancelCandidate(!preserveReset);closePicker();overrides=['','',''];turn=null;pending=null;autoReview=false;calBoundary=false;phase=online?'waiting':'idle';if(!preserveReset){boardReady=false;collecting=false;if(!preserveBoard){recoverReady=false;recoverAfter=null;if(board)board.clear({keepLastReset:true})}}selects.forEach(s=>s.value='')}
  function resolved(c){if(!c)return null;const all=shown().map(h=>h||null),r=resolveResult(c,all,all.map(Boolean),false);return r&&!r.assumed?.length&&r.hits.every((h,i)=>all[i]===h)&&!all.slice(r.hits.length).some(h=>h&&h!=='MISS')?r:null}
+ function lockCheckoutOnRemoval(){
+   if(checkoutLock||phase!=='capture'||!valid()||busy||calBoundary||handUncertain)return;
+   const c=context(),r=resolved(c),physical=board.getTurn();
+   if(r?.p?.kind!=='checkout'||r.hits.length>=3||physical.darts.slice(r.hits.length).some(d=>d.detected&&label(d)!=='MISS'))return;
+   checkoutLock=turn;
+   record('checkout_locked',{rest:c.rest,hits:r.hits.slice(),reason:'hand_detected'});
+ }
+ function lockBust(){
+   if(bustLock||checkoutLock||terminalEdited||phase!=='capture'||!valid()||busy||calBoundary||handUncertain)return;
+   const c=context(),r=resolved(c),physical=board.getTurn();
+   if(!Number.isInteger(c.rest)||r?.p?.kind!=='bust'||r.hits.length>=3||physical.darts.slice(r.hits.length).some(d=>d.detected&&label(d)!=='MISS'))return;
+   bustLock=turn;
+   record('bust_locked',{rest:c.rest,hits:r.hits.slice(),reason:'terminal_bust'});
+ }
  function scheduleAuto(){if(!online||busy||picker||phase!=='review'||!valid()||!autoReview||!boardReady||collecting||!resolved(context())){cancelAuto();return}if(autoTimer!==null)return;const expected=turn,n=ticket;autoTimer=setTimeout(()=>{autoTimer=null;if(ticket===n&&turn===expected&&valid()&&autoReview&&boardReady&&!collecting&&!picker)void submit('auto_reset')},0)}
  function stop(reason='stopped'){clearReconnect();autoAttempted=true;fault=Core.connectionFault(reason,tr)||(['manual_disconnect','match_reset','page_left'].includes(reason)?'':tr('SEER stoppet: ','SEER stopped: ')+reason);ticket++;const old=socket;socket=null;connecting=false;online=false;clearTurn();if(old)Core.closeSocket(old);layout(false);renderPreview?.(null);record(reason);sync()}
- function review(t,manual=false){if(!valid())return;closePicker();pending=t.darts.map(label);
+ function review(t,manual=false){if(!valid())return;manual=manual||terminalEdited;closePicker();pending=t.darts.map(label);
    feedbackEvidence=t.darts.map(d=>({hit:label(d),captureId:d?.payload?.[0]?.id||null}));
    // A verified reset ends the visit. Unobserved slots are presumed misses
    // (e.g. bounce-outs), but a detected dart with an unknown hit is not a miss.
@@ -1284,6 +1298,7 @@ function makePanel(Core,args){
      else if(handCutoff!==null&&stamp!==null&&stamp<handCutoff)handCutoff=stamp;
      cancelCandidate(true);collecting=true;boardReady=false;cancelAuto();
      if(phase==='capture'&&valid())closePicker();
+     lockCheckoutOnRemoval();
      record('hand_detected',{collecting,captureTime:stamp===null?null:String(stamp),cutoff:handCutoff===null?null:String(handCutoff)});sync()
    });
    s.on('score',input=>{if(s!==socket||!online)return;const sample={start:clock(),receivedAt:new Date().toISOString(),debug:debugEnabled,decision:'error'};perf=sample;lastPing=Date.now();let trace=null;try{
@@ -1383,13 +1398,21 @@ function makePanel(Core,args){
          candidate.extra.push(p);candidate.stamp=stamp;measured('helperMs',()=>board.ignorePayload(p,{carryOver:true}));decision='awaiting_late_reset';
        }else{measured('helperMs',()=>board.ignorePayload(p,{carryOver:false}));decision='waiting_reset'}
      }
+     else if(bustLock===turn&&bustLock&&phase==='capture'&&valid()&&!busy){
+       // A legally terminated bust cannot gain another scoring dart. Keep
+       // the current proposal until a verified reset; correction stays manual.
+       measured('helperMs',()=>board.ignorePayload(p,{carryOver:false}));decision='bust_locked_ignored';
+     }
      else if(collecting){
        // Arrival order is not capture order. Only accept a proven pre-hand
        // frame for this same active visit, never a post-reset frame.
        const preReset=!resetHold||stamp!==null&&stamp<resetHold.stamp;
-       if(phase==='capture'&&valid()&&!busy&&preReset&&beforeHand(p,stamp)&&!measured('helperMs',()=>board.isTooOld(p))){
+       if(checkoutLock&&checkoutLock===turn&&phase==='capture'&&valid()&&!busy){
+         measured('helperMs',()=>board.ignorePayload(p,{carryOver:false}));decision='checkout_locked_ignored';
+       }else if(phase==='capture'&&valid()&&!busy&&preReset&&beforeHand(p,stamp)&&!measured('helperMs',()=>board.isTooOld(p))){
          decision=measured('helperMs',()=>board.addPayload(p)).type;
          record('late_pre_hand_score',{throwId,captureTime:String(stamp),handCutoff:String(handCutoff),decision});
+         lockCheckoutOnRemoval();
        }else{
          if(phase==='capture'&&valid()&&!busy&&!measured('helperMs',()=>board.isTooOld(p))&&possibleUnseenDart(p)){
            handUncertain=true;record('unobserved_dart_uncertain',{throwId,reason:preReset?'hand_timing_or_removal':'after_reset'});
@@ -1420,6 +1443,7 @@ function makePanel(Core,args){
          record('calibration_hit_conflict',{throwId,before,observed});
        }
      }
+     if(decision==='update')lockBust();
      sample.decision=decision;const proposal=pending??current();
      if(trace)vendor.setLogger(null);
      record('score',{throwId,payload:raw,decision,proposal,...(trace?{debug:trace.finish()}:{})});sync();
@@ -1429,7 +1453,7 @@ function makePanel(Core,args){
  const tick=setInterval(()=>{if(stopped){clearInterval(tick);return}sync()},500);
  db.auth.onAuthStateChange((e,session)=>{if(e==='SIGNED_OUT'||e==='USER_UPDATED'||e==='SIGNED_IN'&&session?.user?.id!==account.userId){archiveEnabled=false;stop('access_revoked');stopped=true;element.hidden=true;clearInterval(tick)}});
  root.addEventListener('pagehide',()=>{stop('page_left');stopped=true;clearInterval(tick)},{once:true});
- sync();if(!localMode&&account.defaultEnabled)queueMicrotask(()=>{if(!stopped&&context())void connect()});return {sync,stop,connect,hasLog:()=>!stopped&&log.length>0,downloadLog,reset(){stop('match_reset');if(localMode){autoAttempted=false;sync()}},canEditPrevious:()=>!busy&&!connecting&&!collecting&&!picker&&!zeroPending&&(!socket||phase==='waiting'&&boardReady||phase==='capture'&&boardReady&&!current().some(Boolean)&&!overrides.some(Boolean)),previewPreviousFeedback:previousFeedback,recordPreviousCorrection};
+ sync();if(!localMode&&account.defaultEnabled)queueMicrotask(()=>{if(!stopped&&!autoAttempted&&!busy&&!socket&&!connecting)void connect()});return {sync,stop,connect,hasLog:()=>!stopped&&log.length>0,downloadLog,reset(){stop('match_reset');if(localMode){autoAttempted=false;sync()}},canEditPrevious:()=>!busy&&!connecting&&!collecting&&!picker&&!zeroPending&&(!socket||phase==='waiting'&&boardReady||phase==='capture'&&boardReady&&!current().some(Boolean)&&!overrides.some(Boolean)),previewPreviousFeedback:previousFeedback,recordPreviousCorrection};
 }
 // Only existing Owner-gated hosts opt in. Do not run two scoring clients.
 // Switching engines requires a disconnected panel and reload; no stale callbacks survive.
