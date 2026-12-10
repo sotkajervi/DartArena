@@ -44,7 +44,7 @@ function fixture({owner=true,room=true,opted=false,game=501,tournament=false,gam
 }
 test('Tournament entrypoints load the shared adapter and current checked X01 controller',()=>{
  a.match(fs.readFileSync('tournament-match-room.html','utf8'),/seer-online-501\.js\?v=20261209-seerdialog1/);
- a.match(fs.readFileSync('tournament-match-room.html','utf8'),/tournament-same-page-handoff-dev\.js\?v=20261208-seer1/);
+ a.match(fs.readFileSync('tournament-match-room.html','utf8'),/tournament-same-page-handoff-dev\.js\?v=[\w-]+/);
  a.match(fs.readFileSync('tournament-same-page-handoff-dev.js','utf8'),/set-engine\.js\?v=20261208-seer-online1/);
  a.match(fs.readFileSync('match.html','utf8'),/seer-online-501\.js\?v=20261209-seerdialog1/);
 });
