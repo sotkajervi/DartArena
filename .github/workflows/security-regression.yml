@@ -26,6 +26,7 @@ jobs:
       - run: npm install --prefix "$RUNNER_TEMP/da-security" --no-save --ignore-scripts --no-audit --no-fund typescript@6.0.2
       - name: Auth, access and media regression
         run: |
+          node --test tests/seer-score-feedback.test.cjs
           node --check sfu-client-secure.js
           node --check auth-captcha.js
           node --test tests/auth-captcha.test.cjs tests/auth-password-policy.test.cjs tests/auth-nickname-guidance.test.cjs tests/least-privilege-rpc.test.cjs tests/secure-media-fallback.test.cjs tests/secure-media-retire-legacy.test.cjs tests/sfu-client-rollback.test.cjs tests/tournament-realtime-auth-gate.test.cjs
