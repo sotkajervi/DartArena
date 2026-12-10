@@ -49,13 +49,16 @@ function boot(state){
  }
 
  function log(reason,error){
-   const detail=String(error?.message||error||'').slice(0,180);
+   const logger=window.DartArenaClientErrorLog;
+   const rawDetail=String(error?.message||error||'');
+   const detail=logger?.clean?logger.clean(rawDetail,180):rawDetail.replace(/https?:\/\/[^\s"'<>]+/gi,u=>u.split(/[?#]/)[0]).slice(0,180);
    const now=Date.now(),key=reason+'|'+detail;
    if(now-(logSeen.get(key)||0)<15000)return;
    if(logSeen.size>50)logSeen.clear();
    logSeen.set(key,now);
    console.warn('[X01 score]',reason,detail);
    try{
+     if(logger){logger.enqueue({match_id:matchId,page:location.pathname.split('/').pop()||'match.html',message:'X01 score: '+reason+(detail?' | '+detail:''),source:'set-engine.js'},me);return}
      Promise.resolve(db.from('client_error_logs').insert({
        user_id:me,match_id:matchId,page:location.pathname.split('/').pop()||'match.html',
        message:('X01 score: '+reason+(detail?' | '+detail:'')).slice(0,1000),source:'set-engine.js'
