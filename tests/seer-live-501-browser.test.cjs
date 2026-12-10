@@ -470,10 +470,9 @@ test('Native local 501 against bot: one engine, automatic removal, bot turn isol
   await p.waitForFunction(()=>document.querySelector('#saDetails summary strong')?.textContent==='SEER · Helper');
   await p.waitForFunction(()=>typeof window.mockScore==='function');
   await p.locator('#saRearm').click();
-  await p.locator('.da-dialog-card').waitFor();
-  a.equal(await p.locator('.da-dialog-kicker').textContent(),'SEER');
-  await p.locator('.da-dialog-cancel').click();
-  a.equal(await p.locator('#saTile0').isDisabled(),true);
+  await p.waitForFunction(()=>!document.querySelector('#saTile0').disabled);
+  a.equal(await p.locator('.da-dialog-card').isVisible(),false);
+  a.equal(await p.locator('#saRearm').isVisible(),false);
   await p.evaluate(()=>{
    let i=0;window.frame=n=>{
     const k=++i,t=10000000000+k*2000000000;
