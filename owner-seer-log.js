@@ -20,8 +20,10 @@ async function authorize(){
 }
 function save(id,data){const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='seer-helper-'+id+'.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 // Owner explicitly reviews the committed correction, outside the game flow.
-function showFeedback(data,access){
- const candidates=(data?.events||[]).filter(e=>e.event==='feedback_candidate'&&e.report?.payload);
+function showFeedback(data,access,sessionId){
+ const candidates=window.DartArenaSeerCore.feedbackCandidates(data?.events);
+ const currentReport=report=>window.DartArenaSeerCore.feedbackCandidates(access.archive.read(sessionId)?.events).find(e=>e.report.report_id===report.report_id)?.report;
+ const unchanged=report=>JSON.stringify(currentReport(report))===JSON.stringify(report);
  const section=document.createElement('section');section.className='card';
  const heading=document.createElement('h2');heading.textContent=tr('SEER-feilrapporter','SEER wrong-score feedback');section.append(heading);
  const note=document.createElement('p');note.textContent=tr('Send kun bekreftede feil i SEERs deteksjon. Rapporten endrer ikke kampresultatet.','Send only verified SEER detection errors. Feedback does not change the match result.');section.append(note);
@@ -42,12 +44,16 @@ function showFeedback(data,access){
    update();
    send.onclick=async()=>{
      if(send.disabled||inFlight.has(key)||access.n!==serial)return;
+     if(!unchanged(report)){message.textContent=tr('Rapporten er endret. Oppdater historikken.','Report changed. Refresh history.');return}
      inFlight.add(key);update();
      try{
        const ok=await window.DartArenaSeerCore.confirmDialog(tr('Bekrefter du at dette er en faktisk SEER-feildeteksjon? '+pairs.join(' · '),'Confirm this is a genuine SEER detection error? '+pairs.join(' · ')),{title:tr('Rapporter feil til SEER','Report error to SEER'),confirmText:tr('Send rapport','Send report'),cancelText:tr('Avbryt','Cancel')});
        if(!ok||access.n!==serial)return;
+       if(!unchanged(report)){message.textContent=tr('Rapporten er endret. Oppdater historikken.','Report changed. Refresh history.');return}
        const fresh=await window.DartArenaSeerAccount.load();
        if(access.n!==serial||!fresh||fresh.userId!==access.a.userId||fresh.board!==report.board_id){message.textContent=tr('Tilgangen er endret.','Access changed.');return}
+       if(!unchanged(report)){message.textContent=tr('Rapporten er endret. Oppdater historikken.','Report changed. Refresh history.');return}
+       const latest=statusMemory.get(key)||localStorage.getItem(key);if(terminal.has(latest)){state=latest;return}
        const result=await fresh.db.functions.invoke('seer-score-feedback',{body:report});
        if(result.error)throw Error('feedback unavailable');
        state=result.data?.status;
@@ -80,7 +86,7 @@ async function show(action=null){
      const feedback=document.createElement('button');feedback.type='button';feedback.className='outline';feedback.textContent=tr('Feilrapporter','Wrong-score reports');feedback.onclick=()=>void show({type:'feedback',id:s.id});
      row.append(label,download,feedback,remove);rows.append(row);
    }
-   if(action?.type==='feedback')showFeedback(archive.read(action.id),access);
+   if(action?.type==='feedback')showFeedback(archive.read(action.id),access,action.id);
    content.hidden=false;
  }catch{hide();status.textContent=tr('Kunne ikke lese lagret historikk.','Could not read saved history.')}
 }
