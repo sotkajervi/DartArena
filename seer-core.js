@@ -1008,6 +1008,15 @@
    }
    return changed?{board_id:boardId,report_id:reportId,payload}:null;
  }
+ // Reduce superseded local feedback candidates without changing report IDs.
+ function feedbackCandidates(events){
+   const candidates=new Map();
+   for(const e of Array.isArray(events)?events:[]){
+     if(e?.event==='feedback_candidate'&&Number.isSafeInteger(e.report?.report_id)&&e.report?.payload)candidates.set(e.report.report_id,e);
+     else if(e?.event==='feedback_candidate_revoked')candidates.delete(e.report_id);
+   }
+   return [...candidates.values()];
+ }
  function nativeHelperMode(prefix,tournament=false){
    const special=Object.freeze({'dartarena-seer-online-cricket':'online-cricket','dartarena-seer-online-half-it-standard':'online-half-it-standard','dartarena-seer-online-half-it-dartcounter':'online-half-it-dartcounter','dartarena-seer-online-pentathlon':'online-pentathlon'});
    if(typeof prefix!=='string')return null;
@@ -1034,7 +1043,7 @@
    return null;
  }
 
- return Object.freeze({buildScoreFeedback,createDebugTrace,nativeHelperMode,createLogArchive,recoverUnresolvedDuringRemoval,createCaptureGuard,createCaptureOrder,handTiming,emptyCameraCount,createPerformance,readPerformance,summarizePerformance,mountVisitPanel,timing,points,missEvidence,createTracker,select,earlyResolvedVisit,resolveVisit,cleanScore,aliaser,hasBoardDart,completeEmptySnapshot,hasEmptyEvidence,hasRemovalEvidence,createSingleDartRecovery,createRemovalDiagnostic,createHitEvidenceDiagnostic,mergeVerifiedRecovery,tryStartupRearm,createStartupWatch,createRemovalWatch,loadDependencies,confirmDialog,createSocket,closeSocket,join,hasScoreData,confirmAdditionalEmpty,invalidateEmpty,readBoardStatus,connectionFault,renderConnectionStatus,buildCompactPanel});
+ return Object.freeze({buildScoreFeedback,feedbackCandidates,createDebugTrace,nativeHelperMode,createLogArchive,recoverUnresolvedDuringRemoval,createCaptureGuard,createCaptureOrder,handTiming,emptyCameraCount,createPerformance,readPerformance,summarizePerformance,mountVisitPanel,timing,points,missEvidence,createTracker,select,earlyResolvedVisit,resolveVisit,cleanScore,aliaser,hasBoardDart,completeEmptySnapshot,hasEmptyEvidence,hasRemovalEvidence,createSingleDartRecovery,createRemovalDiagnostic,createHitEvidenceDiagnostic,mergeVerifiedRecovery,tryStartupRearm,createStartupWatch,createRemovalWatch,loadDependencies,confirmDialog,createSocket,closeSocket,join,hasScoreData,confirmAdditionalEmpty,invalidateEmpty,readBoardStatus,connectionFault,renderConnectionStatus,buildCompactPanel});
 });
 
 
@@ -1081,7 +1090,7 @@ function makePanel(Core,args){
  const sameHits=(a,b)=>Array.isArray(a)&&Array.isArray(b)&&a.length===b.length&&a.every((h,i)=>h===b[i]);
  const reportState=id=>{try{return root.localStorage.getItem('dartarena-seer-feedback:'+account.userId+':'+id)}catch{return null}};
  function previousFeedback(ref,before,after){
-   const v=feedbackVisits.get(ref);if(stopped||!archiveEnabled||!v||!sameHits(v.hits,before)||sameHits(before,after)||!Array.isArray(after)||after.length!==before.length||['accepted','ignored'].includes(reportState(ref)))return null;
+   const v=feedbackVisits.get(ref);if(stopped||!archiveEnabled||!archive||!v||!sameHits(v.hits,before)||sameHits(before,after)||!Array.isArray(after)||after.length!==before.length||['accepted','ignored'].includes(reportState(ref)))return null;
    const explicit=v.explicit.map((was,i)=>was||before[i]!==after[i]);
    return Core.buildScoreFeedback(account.board,ref,v.evidence,after,explicit);
  }
@@ -1092,7 +1101,7 @@ function makePanel(Core,args){
    v.explicit=v.explicit.map((was,i)=>was||details.before[i]!==details.hits[i]);v.hits=details.hits.slice();
    if(!archiveEnabled||stopped)return false;
    // A later saved correction supersedes any unsent candidate for this visit.
-   if(report){record('feedback_candidate',{report});return true}
+   if(report)return record('feedback_candidate',{report})===true;
    record('feedback_candidate_revoked',{report_id:ref});return false;
  }
  const nsStamp=v=>{try{if(v==null)return null;const n=BigInt(v);return n>0n?n:null}catch{return null}};
@@ -1134,7 +1143,7 @@ function makePanel(Core,args){
  const roundMs=n=>Math.round(Math.max(0,n)*100)/100;
  let perf=null;
  function measured(key,fn){const sample=perf;if(!sample)return fn();const start=clock();try{return fn()}finally{sample[key]=(sample[key]||0)+clock()-start}}
- const record=(event,extra={})=>measured('logMs',()=>{const entry={at:new Date().toISOString(),event,...extra};log.push(entry);if(archiveEnabled&&archive&&!measured('archiveMs',()=>archive.append(archiveId,log.length,entry)))archiveFailure()});
+ const record=(event,extra={})=>measured('logMs',()=>{const entry={at:new Date().toISOString(),event,...extra};log.push(entry);const stored=!!(archiveEnabled&&archive&&measured('archiveMs',()=>archive.append(archiveId,log.length,entry)));if(archiveEnabled&&!stored)archiveFailure();return stored});
  function finishPerf(sample){
    const handlerMs=roundMs(clock()-sample.start);
    const metrics={throwId:sample.throwId,decision:sample.decision,receivedAt:sample.receivedAt,
