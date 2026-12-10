@@ -2,7 +2,7 @@
 // Game proposals/challenge state still use room.js + Supabase Realtime; only audio/video
 // is routed through the same Cloudflare SFU already used by tournament waiting rooms.
 (()=>{
-  if(window.__dartArenaRoomSfuMedia)return;
+  if(window.__dartArenaRoomSfuMedia||window.DartArenaRoomMediaRouter?.isHandoffStarted?.())return;
   window.__dartArenaRoomSfuMedia=true;
 
   let sfu=null;
