@@ -1050,7 +1050,7 @@ function makePanel(Core,args){
  const log=[];let vendor=null,stopped=false,socket=null,connecting=false,online=false,board=null,turn=null,phase='idle',collecting=false,pending=null,cal=null,seen=new Set(),lastPing=0,ticket=0,busy=false,picker=null,overrides=['','',''],fault='',boardReady=false,lastSubmitted=null,autoTimer=null,autoReview=false;
  // The game owns visit identity; the vendor owns physical board history.
  let retiredCal=new Set(),calBoundary=false,recoverReady=false,candidate=null,candidateTimer=null,lastCapture=null,recoverAfter=null,reconnectTimer=null;
- let handCutoff=null,handUncertain=false,resetHold=null,resetTimer=null;
+ let handCutoff=null,handUncertain=false,resetHold=null,resetTimer=null,calPrior=null;
  const nsStamp=v=>{try{if(v==null)return null;const n=BigInt(v);return n>0n?n:null}catch{return null}};
  const captureStamp=p=>nsStamp(p[1]?.time?.rpi_capture_finished_time);
  function handCapture(input){
@@ -1138,7 +1138,7 @@ function makePanel(Core,args){
  function current(){return board?.getTurn()?.darts.map(label)||['','','']}
  function cancelAuto(){if(autoTimer!==null){clearTimeout(autoTimer);autoTimer=null}}
  function armTurn(c,reason){if(!boardReady||collecting||!c||c.state===lastSubmitted||busy||phase!=='waiting')return;handCutoff=null;handUncertain=false;turn=c.state;phase='capture';pending=null;overrides=['','',''];autoReview=false;record('armed',{rest:c.rest,stage:c.stage,reason})}
- function clearTurn({preserveReset=false,preserveBoard=false}={}){clearResetHold();handCutoff=null;handUncertain=false;cancelAuto();cancelCandidate(!preserveReset);closePicker();overrides=['','',''];turn=null;pending=null;autoReview=false;calBoundary=false;phase=online?'waiting':'idle';if(!preserveReset){boardReady=false;collecting=false;if(!preserveBoard){recoverReady=false;recoverAfter=null;if(board)board.clear({keepLastReset:true})}}selects.forEach(s=>s.value='')}
+ function clearTurn({preserveReset=false,preserveBoard=false}={}){calPrior=null;clearResetHold();handCutoff=null;handUncertain=false;cancelAuto();cancelCandidate(!preserveReset);closePicker();overrides=['','',''];turn=null;pending=null;autoReview=false;calBoundary=false;phase=online?'waiting':'idle';if(!preserveReset){boardReady=false;collecting=false;if(!preserveBoard){recoverReady=false;recoverAfter=null;if(board)board.clear({keepLastReset:true})}}selects.forEach(s=>s.value='')}
  function resolved(c){if(!c)return null;const all=shown().map(h=>h||null),r=resolveResult(c,all,all.map(Boolean),false);return r&&!r.assumed?.length&&r.hits.every((h,i)=>all[i]===h)&&!all.slice(r.hits.length).some(h=>h&&h!=='MISS')?r:null}
  function scheduleAuto(){if(!online||busy||picker||phase!=='review'||!valid()||!autoReview||!boardReady||collecting||!resolved(context())){cancelAuto();return}if(autoTimer!==null)return;const expected=turn,n=ticket;autoTimer=setTimeout(()=>{autoTimer=null;if(ticket===n&&turn===expected&&valid()&&autoReview&&boardReady&&!collecting&&!picker)void submit('auto_reset')},0)}
  function stop(reason='stopped'){clearReconnect();autoAttempted=true;fault=Core.connectionFault(reason,tr)||(['manual_disconnect','match_reset','page_left'].includes(reason)?'':tr('SEER stoppet: ','SEER stopped: ')+reason);ticket++;const old=socket;socket=null;connecting=false;online=false;clearTurn();if(old)Core.closeSocket(old);layout(false);renderPreview?.(null);record(reason);sync()}
@@ -1203,6 +1203,15 @@ function makePanel(Core,args){
      if(!s.active)s.connect();
    });
    s.on('connect_error',()=>{if(s===socket&&reconnectTimer===null)stop('connect_error')});
+   s.on('calibration-successfully',input=>{
+     if(s!==socket||!online)return;
+     let data;try{data=typeof input==='string'?vendor.parsePayload(input):input}catch{}
+     const time=typeof data?.time==='number'&&Number.isFinite(data.time)?data.time:null;
+     const lastCalibrationTime=typeof data?.last_calibration_time==='number'&&Number.isFinite(data.last_calibration_time)?data.last_calibration_time:null;
+     record('calibration-successfully',{calibrationId:typeof data?.calibration_id==='string'?data.calibration_id:null,time,lastCalibrationTime});
+     // The success notification is diagnostic: only a score payload can switch
+     // the scoring generation. The server may replay this event on join.
+   });
    for(const e of ['join_refused','calibration-failed','board-calibration-error'])s.on(e,()=>{if(s===socket)stop(e)});
    s.on('hand_detected',input=>{
      if(s!==socket||!online)return;
@@ -1229,13 +1238,35 @@ function makePanel(Core,args){
        }
        record('calibration_changed',{throwId,previousCalibrationId:cal,nextCalibrationId:nextCal,reloaded:meta.is_calibration_reloaded});
        retiredCal.add(cal);clearResetHold();cancelCandidate(true);recoverReady=false;recoverAfter=null;
-       // Never merge camera coordinates across calibration generations.
-       // Freeze an occupied visit for review after the next verified reset.
        const active=!busy&&valid()&&['capture','review'].includes(phase);
-       if(active&&(phase==='review'||board.getTurn().dartsDetected>0||overrides.some(Boolean))){
+       const physical=board.getTurn(),known=shown();
+       const normalReload=meta.is_calibration_reloaded===1||meta.is_calibration_reloaded===true;
+       if(active&&phase==='review'){
+         // A completed review is already bound to this game token. Don't
+         // replace its proposal or turn an automatic review into a manual one.
+         record('calibration_review_preserved',{throwId,autoReview});
+       }else if(active&&(physical.dartsDetected>0||overrides.some(Boolean))&&resolved(context())){
+         // The already resolved visit is immutable across calibration maps.
+         // Wait for a real reset, then submit it automatically, even if this
+         // notification is the first packet using the new calibration.
+         cancelAuto();calPrior=null;calBoundary=true;boardReady=false;collecting=true;
+         review(physical,false);
+         record('calibration_complete_visit_preserved',{throwId,proposal:known});
+       }else if(active&&normalReload){
+         // The documented silent reload keeps scoring live. Leave physical
+         // matching to the unmodified vendor engine. Preserve known hit labels
+         // as a guard; if the engine contradicts them, require a real review.
+         calPrior=known.map((h,i)=>calPrior?.[i]||h||'');
+         record('calibration_continued',{throwId,proposal:known});
+       }else if(active&&(physical.dartsDetected>0||overrides.some(Boolean))){
+         // Unexpected generation changes with unresolved darts are not safe
+         // to guess. Preserve existing darts and wait for verified reset.
          cancelAuto();autoReview=false;calBoundary=true;boardReady=false;collecting=true;
-         if(phase==='capture')review(board.getTurn(),true);
-       }else{board.clear({keepLastReset:true});if(!active)boardReady=false}
+         review(physical,true);
+       }else{
+         const wasReady=boardReady;
+         board.clear({keepLastReset:true});if(!active)boardReady=wasReady&&!collecting;
+       }
      }
      if(nextCal!=null)cal=nextCal;
      if(newer(stamp,lastCapture))lastCapture=stamp;
@@ -1248,7 +1279,7 @@ function makePanel(Core,args){
        const applyReset=frame=>{
          const u=measured('helperMs',()=>board.addPayload(frame));
          if(u.type==='reset'){
-           cancelCandidate();recoverReady=false;recoverAfter=null;calBoundary=false;
+           cancelCandidate();recoverReady=false;recoverAfter=null;calBoundary=false;calPrior=null;
            collecting=false;boardReady=true;handCutoff=null;
            if(phase==='capture'&&valid()&&!busy){if(u.endedTurn.dartsDetected>0||overrides.some(Boolean))review(u.endedTurn);else pending=null}
          }
@@ -1312,6 +1343,18 @@ function makePanel(Core,args){
        measured('helperMs',()=>board.ignorePayload(p,{carryOver:false}));
        if(!measured('helperMs',()=>board.isTooOld(p))){boardReady=false;cancelAuto();
          if(phase==='review'&&!busy){autoReview=false;record('auto_review_cancelled',{throwId})}
+       }
+     }
+     // A normal reload is not an error. But a changed previously resolved
+     // dart is genuinely ambiguous, and must never be silently overwritten.
+     if(calPrior&&phase==='capture'&&valid()&&!busy&&decision==='update'){
+       const observed=current();
+       if(calPrior.some((h,i)=>h&&!overrides[i]&&h!==observed[i])){
+         const before=calPrior;calPrior=null;
+         overrides=overrides.map((h,i)=>h||before[i]||'');
+         cancelAuto();calBoundary=true;boardReady=false;collecting=true;
+         review(board.getTurn(),true);
+         record('calibration_hit_conflict',{throwId,before,observed});
        }
      }
      sample.decision=decision;const proposal=pending??current();
