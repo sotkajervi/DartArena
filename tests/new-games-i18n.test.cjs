@@ -232,7 +232,7 @@ test('online SEER X01 routes all formats, honors Chicago double-in and rejects s
  assert.match(js,/stageKey\(row\)!==initialStage/);
  assert.match(js,/score\.submit\(expected\.revision,proposal\)/);
  assert.match(js,/X01\.removedVisit\(c\.rest,hits,tracked,missOnly,c\.opening\)/);
- for(const file of ['match.html','room.html','tournament-match-room.html'])assert.match(read(file),/seer-online-501\.js\?v=20261209-seerdialog1/);
+ for(const file of ['match.html','room.html','tournament-match-room.html'])assert.match(read(file),/seer-online-501\.js\?v=20261211-autostart1/);
 });
 
 test('Half-It SEER preserves physical darts and exact target with the shared removal rules',()=>{
