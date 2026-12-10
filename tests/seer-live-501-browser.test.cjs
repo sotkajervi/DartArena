@@ -506,7 +506,27 @@ test('Native local 501 against bot: one engine, automatic removal, bot turn isol
   a.equal(await p.evaluate(()=>window.socketCount),1);
   const saved=await p.evaluate(()=>{const a=window.DartArenaSeerCore.createLogArchive(localStorage,'owner');return a.list().some(s=>s.mode==='local-x01'&&a.read(s.id)?.events.some(e=>e.event==='visit_confirmed'&&e.accepted))});
   a.equal(saved,true);
-  await p.locator('#saDetails summary').click();
+  // Previous-visit correction must use the same S/D/T picker, not a select.
+  await p.locator('#saDetails').evaluate(el=>{el.open=true});
+  await p.locator('#saPreviousEdit').click();
+  await p.locator('#saPreviousDart2').click();
+  a.equal(await p.locator('#saPreviousPicker').isVisible(),true);
+  a.equal(await p.locator('#saPreviousPicker [data-hit="T20"]').getAttribute('aria-pressed'),'true');
+  await p.locator('#saPreviousPicker [data-hit="S20"]').click();
+  a.match(await p.locator('#saPreviousDart2').textContent(),/S20/);
+  await p.locator('#saPreviousCancel').click();
+  a.equal(await p.locator('#localScore0').textContent(),'321');
+  await p.locator('#saPreviousEdit').click();
+  await p.locator('#saPreviousDart2').click();
+  await p.locator('#saPreviousPicker [data-hit="S20"]').click();
+  await p.locator('#saPreviousSave').click();
+  await p.waitForFunction(()=>document.querySelector('#localScore0').textContent==='361');
+  await p.locator('#saPreviousEdit').click();
+  await p.locator('#saPreviousDart2').click();
+  await p.locator('#saPreviousPicker [data-hit="T20"]').click();
+  await p.locator('#saPreviousSave').click();
+  await p.waitForFunction(()=>document.querySelector('#localScore0').textContent==='321');
+  await p.locator('#saDetails').evaluate(el=>{el.open=true});
   await p.locator('#saManual').click();
   await p.locator('#localScoreInput').waitFor({state:'visible'});
   await p.locator('#localScoreInput').fill('180');await p.locator('#localSubmit').click();
