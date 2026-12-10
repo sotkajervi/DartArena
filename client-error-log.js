@@ -2,6 +2,7 @@
   if(window.__dartArenaClientErrorLog||!window.supabase)return;
   window.__dartArenaClientErrorLog=true;
   const db=(window.DartArenaSupabaseClient||(window.DartArenaSupabaseClient=window.supabase.createClient('https://jqpxlbhwvskhjbqrbidk.supabase.co','sb_publishable_aqx1Q36C3cznImJ5KMDk3w_I1uUTHQK')));
+  if(typeof db.auth?.getSession!=='function')return;
   const key='dartarena-client-error-queue-v1',MAX=30,TTL=86400000,delays=[30000,120000,300000];
   const uuid=v=>/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(v||'')?v:null;
   const seen=new Map();let userId=undefined,epoch=0,queue=[],timer=null,sending=false,warned=false;
@@ -53,9 +54,9 @@
       const session=await db.auth.getSession();if(generation!==epoch)return;
       if(session?.data?.session?.user?.id!==item.row.user_id){switchUser(session?.data?.session?.user?.id||null);return}
       const controller=new AbortController();timeout=setTimeout(()=>controller.abort(),8000);
-      const request=db.from('client_error_logs').insert(item.row);
+      const request=db.from('client_error_logs').insert({...item.row,created_at:new Date(item.at).toISOString()});
       const result=await request.abortSignal(controller.signal);
-      ok=!result?.error;
+      ok=!!result&&!result.error;
       const status=Number(result?.status||0);
       retry=!ok&&(status===0||status===408||status===429||status>=500);
     }catch{retry=true}finally{
