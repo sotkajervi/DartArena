@@ -98,7 +98,7 @@ async function nativeHarness({initialRest=501,actualRules=false}={}){
  const base=require('../seer-core.js'),events=[],commits=[],confirmations=[],timers=new Map(),nodes=new Map();
  let seq=0,token={},rest=initialRest,preview=null,available=true;
  const element=()=>({hidden:false,disabled:false,open:false,textContent:'',dataset:{},classList:{toggle(){}},
-   setAttribute(){},addEventListener(){},querySelector(){return element()},querySelectorAll(){return []},
+   setAttribute(){},addEventListener(n,fn){this['on'+n]=fn},querySelector(){return element()},querySelectorAll(){return []},
    append(){},before(){},after(){},close(){this.open=false},showModal(){this.open=true}});
  const get=id=>{if(!nodes.has(id))nodes.set(id,element());return nodes.get(id)};
  const handlers=new Map();
@@ -339,4 +339,30 @@ test('Native non-checkout late third dart is still accepted',async()=>{
  h.score(checkoutPayload(3,3));h.score(checkoutPayload(5,0));h.runTimer(800);h.runTimer(0);await h.flush();
  a.ok(!h.events.some(e=>e.event==='checkout_locked'));
  a.deepEqual(h.commits,[['S20','D20','D20']]);
+});
+
+
+test('Native early bust ignores frustration dart before hand, commits once after reset',async()=>{
+ const h=await nativeHarness({actualRules:true,initialRest:40});
+ h.score(checkoutPayload(0,0));h.score(checkoutPayload(1,1));h.score(checkoutPayload(2,2));
+ a.ok(h.events.some(e=>e.event==='bust_locked'&&e.hits.join(',')==='S20,D20'));
+ h.score(checkoutPayload(3,3));
+ a.ok(h.events.some(e=>e.event==='score'&&e.decision==='bust_locked_ignored'));
+ a.equal(h.commits.length,0);
+ timedHand(h,4);h.score(checkoutPayload(5,0));h.runTimer(800);h.runTimer(0);await h.flush();
+ a.deepEqual(h.commits,[['S20','D20']]);
+ h.score(checkoutPayload(5,0));h.runTimer(0);await h.flush();a.equal(h.commits.length,1);
+});
+test('Native correction of a locked bust requires review and cannot assume a discarded dart was a miss',async()=>{
+ const h=await nativeHarness({actualRules:true,initialRest:40});
+ h.score(checkoutPayload(0,0));h.score(checkoutPayload(1,1));h.score(checkoutPayload(2,2));h.score(checkoutPayload(3,3));
+ h.get('saTile1').onclick();
+ h.get('saPicker').onclick({target:{closest:()=>({dataset:{hit:'S1'}})}});
+ a.ok(h.events.some(e=>e.event==='terminal_lock_edited'));
+ timedHand(h,4);h.score(checkoutPayload(5,0));h.runTimer(800);h.runTimer(0);await h.flush();
+ a.equal(h.commits.length,0);a.equal(h.get('saSaveEdit').disabled,true);
+ a.ok(!h.events.some(e=>e.event==='unobserved_darts_as_miss'));
+ h.get('saTile2').onclick();h.get('saPicker').onclick({target:{closest:()=>({dataset:{hit:'MISS'}})}});
+ h.get('saSaveEdit').onclick();await h.flush();
+ a.deepEqual(h.commits,[['S20','S1','MISS']]);
 });
