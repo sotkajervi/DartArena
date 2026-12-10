@@ -6,6 +6,7 @@ $('logTitle').textContent=tr('SEER-historikk','SEER history');
 $('logRefresh').textContent=tr('Oppdater','Refresh');
 $('logInfo').textContent=tr('Logger fra den nye SEER-motoren. Lagres kun i denne nettleseren i opptil 7 dager. Eldre hendelser kan fjernes tidligere ved full lagring. Inneholder private diagnosedata.','Logs from the new SEER engine. Stored only in this browser for up to 7 days. Older events may be removed sooner if storage fills. Contains private diagnostic data.');
 let serial=0,account=null,watching=false;
+const inFlight=new Set(),terminal=new Set(['accepted','ignored']),statusMemory=new Map();
 function hide(){account=null;content.hidden=true;rows.replaceChildren()}
 async function authorize(){
  const n=++serial;hide();status.textContent=tr('Kontrollerer Owner-tilgang …','Checking Owner access …');
@@ -18,6 +19,51 @@ async function authorize(){
  }catch{if(n===serial){hide();status.textContent=tr('Krever Owner-tilgang og tilgjengelig lokal lagring.','Owner access and available local storage required.')}return null}
 }
 function save(id,data){const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='seer-helper-'+id+'.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+// Owner explicitly reviews the committed correction, outside the game flow.
+function showFeedback(data,access){
+ const candidates=(data?.events||[]).filter(e=>e.event==='feedback_candidate'&&e.report?.payload);
+ const section=document.createElement('section');section.className='card';
+ const heading=document.createElement('h2');heading.textContent=tr('SEER-feilrapporter','SEER wrong-score feedback');section.append(heading);
+ const note=document.createElement('p');note.textContent=tr('Send kun bekreftede feil i SEERs deteksjon. Rapporten endrer ikke kampresultatet.','Send only verified SEER detection errors. Feedback does not change the match result.');section.append(note);
+ if(!candidates.length){const msg=document.createElement('p');msg.textContent=tr('Ingen rapporterbare korrigeringer i denne loggen.','No reportable corrections in this log.');section.append(msg)}
+ for(const entry of candidates){
+   const report=entry.report,p=report.payload,key='dartarena-seer-feedback:'+access.a.userId+':'+report.report_id;
+   const row=document.createElement('div');row.className='log-row';
+   const label=document.createElement('span');
+   const pairs=['1','2','3'].filter(i=>p.scores?.[i]!==p.manualScores?.[i]).map(i=>tr('Pil ','Dart ')+i+': '+p.scores?.[i]+' → '+p.manualScores?.[i]);
+   label.textContent=new Date(entry.at).toLocaleString(en?'en-GB':'nb-NO')+' · '+pairs.join(' · ');row.append(label);
+   const send=document.createElement('button');send.type='button';send.className='outline';
+   let state=statusMemory.get(key)||'';try{state=state||localStorage.getItem(key)||''}catch{}
+   const message=document.createElement('small');message.setAttribute('role','status');
+   const update=()=>{
+     send.textContent=state==='accepted'?tr('Rapportert','Reported'):state==='ignored'?tr('Ikke knyttet til kast','Not attached'):tr('Rapporter til SEER','Report to SEER');
+     send.disabled=terminal.has(state)||inFlight.has(key)||report.board_id!==access.a.board;
+   };
+   update();
+   send.onclick=async()=>{
+     if(send.disabled||inFlight.has(key)||access.n!==serial)return;
+     inFlight.add(key);update();
+     try{
+       const ok=await window.DartArenaSeerCore.confirmDialog(tr('Bekrefter du at dette er en faktisk SEER-feildeteksjon? '+pairs.join(' · '),'Confirm this is a genuine SEER detection error? '+pairs.join(' · ')),{title:tr('Rapporter feil til SEER','Report error to SEER'),confirmText:tr('Send rapport','Send report'),cancelText:tr('Avbryt','Cancel')});
+       if(!ok||access.n!==serial)return;
+       const fresh=await window.DartArenaSeerAccount.load();
+       if(access.n!==serial||!fresh||fresh.userId!==access.a.userId||fresh.board!==report.board_id){message.textContent=tr('Tilgangen er endret.','Access changed.');return}
+       const result=await fresh.db.functions.invoke('seer-score-feedback',{body:report});
+       if(result.error)throw Error('feedback unavailable');
+       state=result.data?.status;
+       if(terminal.has(state)){
+         statusMemory.set(key,state);try{localStorage.setItem(key,state)}catch{}
+         message.textContent=state==='accepted'?tr('Godtatt av SEER.','Accepted by SEER.'):tr('SEER fant ingen tilknyttet korrigering. Ikke send samme rapport igjen.','SEER found no attached correction. Do not resend the same report.');
+       }else if(state==='provider_auth_failed')message.textContent=tr('SEER-nøkkelen ble avvist.','SEER rejected the API key.');
+       else if(state==='provider_invalid_report')message.textContent=tr('SEER avviste rapportformatet.','SEER rejected the report format.');
+       else message.textContent=tr('Ikke bekreftet. Prøv igjen senere med samme rapport-ID.','Not confirmed. Try again later with the same report ID.');
+     }catch{message.textContent=tr('Rapportering ikke tilgjengelig. Ingen bekreftet innsending.','Reporting unavailable. No confirmed submission.')}
+     finally{inFlight.delete(key);update()}
+   };
+   row.append(send,message);section.append(row);
+ }
+ rows.append(section);
+}
 async function show(action=null){
  const access=await authorize();if(!access||access.n!==serial)return;
  const {archive}=access;
@@ -31,8 +77,10 @@ async function show(action=null){
      const label=document.createElement('span');label.textContent=new Date(s.started).toLocaleString(en?'en-GB':'nb-NO')+' · '+s.mode+' · '+s.count+' '+tr('hendelser','events')+(s.partial?' · '+tr('delvis logg','partial log'):'');
      const download=document.createElement('button');download.type='button';download.className='outline';download.textContent=tr('Last ned','Download');download.onclick=()=>void show({type:'download',id:s.id});
      const remove=document.createElement('button');remove.type='button';remove.className='outline';remove.textContent=tr('Slett','Delete');remove.onclick=async()=>{const expected=serial,user=account?.userId;remove.disabled=true;try{if(await window.DartArenaSeerCore.confirmDialog(tr('Slette denne lagrede loggen?','Delete this saved log?'),{title:tr('Slett kastelogg','Delete throw log'),tone:'danger',confirmText:tr('Slett','Delete'),cancelText:tr('Avbryt','Cancel')})&&expected===serial&&account?.userId===user)void show({type:'delete',id:s.id})}finally{remove.disabled=false}};
-     row.append(label,download,remove);rows.append(row);
+     const feedback=document.createElement('button');feedback.type='button';feedback.className='outline';feedback.textContent=tr('Feilrapporter','Wrong-score reports');feedback.onclick=()=>void show({type:'feedback',id:s.id});
+     row.append(label,download,feedback,remove);rows.append(row);
    }
+   if(action?.type==='feedback')showFeedback(archive.read(action.id),access);
    content.hidden=false;
  }catch{hide();status.textContent=tr('Kunne ikke lese lagret historikk.','Could not read saved history.')}
 }
