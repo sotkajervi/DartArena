@@ -1084,7 +1084,7 @@ function makePanel(Core,args){
  const log=[];let vendor=null,stopped=false,socket=null,connecting=false,online=false,board=null,turn=null,phase='idle',collecting=false,pending=null,cal=null,seen=new Set(),lastPing=0,ticket=0,busy=false,picker=null,overrides=['','',''],fault='',boardReady=false,lastSubmitted=null,autoTimer=null,autoReview=false;
  // The game owns visit identity; the vendor owns physical board history.
  let retiredCal=new Set(),calBoundary=false,recoverReady=false,candidate=null,candidateTimer=null,lastCapture=null,recoverAfter=null,reconnectTimer=null;
- let handCutoff=null,handUncertain=false,resetHold=null,resetTimer=null,calPrior=null;
+ let handCutoff=null,handUncertain=false,resetHold=null,resetTimer=null,calPrior=null,checkoutLock=null;
  let feedbackEvidence=null,feedbackExplicit=[false,false,false];
  const feedbackVisits=new Map(); // Actual provenance remains private to this mounted Owner session.
  const sameHits=(a,b)=>Array.isArray(a)&&Array.isArray(b)&&a.length===b.length&&a.every((h,i)=>h===b[i]);
@@ -1195,9 +1195,16 @@ function makePanel(Core,args){
  function valid(){return !!turn&&context()?.state===turn}
  function current(){return board?.getTurn()?.darts.map(label)||['','','']}
  function cancelAuto(){if(autoTimer!==null){clearTimeout(autoTimer);autoTimer=null}}
- function armTurn(c,reason){if(!boardReady||collecting||!c||c.state===lastSubmitted||busy||phase!=='waiting')return;handCutoff=null;handUncertain=false;turn=c.state;phase='capture';pending=null;overrides=['','',''];feedbackEvidence=null;feedbackExplicit=[false,false,false];autoReview=false;record('armed',{rest:c.rest,stage:c.stage,reason})}
- function clearTurn({preserveReset=false,preserveBoard=false}={}){feedbackEvidence=null;feedbackExplicit=[false,false,false];calPrior=null;clearResetHold();handCutoff=null;handUncertain=false;cancelAuto();cancelCandidate(!preserveReset);closePicker();overrides=['','',''];turn=null;pending=null;autoReview=false;calBoundary=false;phase=online?'waiting':'idle';if(!preserveReset){boardReady=false;collecting=false;if(!preserveBoard){recoverReady=false;recoverAfter=null;if(board)board.clear({keepLastReset:true})}}selects.forEach(s=>s.value='')}
+ function armTurn(c,reason){if(!boardReady||collecting||!c||c.state===lastSubmitted||busy||phase!=='waiting')return;handCutoff=null;handUncertain=false;checkoutLock=null;turn=c.state;phase='capture';pending=null;overrides=['','',''];feedbackEvidence=null;feedbackExplicit=[false,false,false];autoReview=false;record('armed',{rest:c.rest,stage:c.stage,reason})}
+ function clearTurn({preserveReset=false,preserveBoard=false}={}){feedbackEvidence=null;feedbackExplicit=[false,false,false];calPrior=null;clearResetHold();handCutoff=null;handUncertain=false;checkoutLock=null;cancelAuto();cancelCandidate(!preserveReset);closePicker();overrides=['','',''];turn=null;pending=null;autoReview=false;calBoundary=false;phase=online?'waiting':'idle';if(!preserveReset){boardReady=false;collecting=false;if(!preserveBoard){recoverReady=false;recoverAfter=null;if(board)board.clear({keepLastReset:true})}}selects.forEach(s=>s.value='')}
  function resolved(c){if(!c)return null;const all=shown().map(h=>h||null),r=resolveResult(c,all,all.map(Boolean),false);return r&&!r.assumed?.length&&r.hits.every((h,i)=>all[i]===h)&&!all.slice(r.hits.length).some(h=>h&&h!=='MISS')?r:null}
+ function lockCheckoutOnRemoval(){
+   if(checkoutLock||phase!=='capture'||!valid()||busy||calBoundary||handUncertain)return;
+   const c=context(),r=resolved(c),physical=board.getTurn();
+   if(r?.p?.kind!=='checkout'||r.hits.length>=3||physical.darts.slice(r.hits.length).some(d=>d.detected&&label(d)!=='MISS'))return;
+   checkoutLock=turn;
+   record('checkout_locked',{rest:c.rest,hits:r.hits.slice(),reason:'hand_detected'});
+ }
  function scheduleAuto(){if(!online||busy||picker||phase!=='review'||!valid()||!autoReview||!boardReady||collecting||!resolved(context())){cancelAuto();return}if(autoTimer!==null)return;const expected=turn,n=ticket;autoTimer=setTimeout(()=>{autoTimer=null;if(ticket===n&&turn===expected&&valid()&&autoReview&&boardReady&&!collecting&&!picker)void submit('auto_reset')},0)}
  function stop(reason='stopped'){clearReconnect();autoAttempted=true;fault=Core.connectionFault(reason,tr)||(['manual_disconnect','match_reset','page_left'].includes(reason)?'':tr('SEER stoppet: ','SEER stopped: ')+reason);ticket++;const old=socket;socket=null;connecting=false;online=false;clearTurn();if(old)Core.closeSocket(old);layout(false);renderPreview?.(null);record(reason);sync()}
  function review(t,manual=false){if(!valid())return;closePicker();pending=t.darts.map(label);
@@ -1284,6 +1291,7 @@ function makePanel(Core,args){
      else if(handCutoff!==null&&stamp!==null&&stamp<handCutoff)handCutoff=stamp;
      cancelCandidate(true);collecting=true;boardReady=false;cancelAuto();
      if(phase==='capture'&&valid())closePicker();
+     lockCheckoutOnRemoval();
      record('hand_detected',{collecting,captureTime:stamp===null?null:String(stamp),cutoff:handCutoff===null?null:String(handCutoff)});sync()
    });
    s.on('score',input=>{if(s!==socket||!online)return;const sample={start:clock(),receivedAt:new Date().toISOString(),debug:debugEnabled,decision:'error'};perf=sample;lastPing=Date.now();let trace=null;try{
@@ -1387,9 +1395,12 @@ function makePanel(Core,args){
        // Arrival order is not capture order. Only accept a proven pre-hand
        // frame for this same active visit, never a post-reset frame.
        const preReset=!resetHold||stamp!==null&&stamp<resetHold.stamp;
-       if(phase==='capture'&&valid()&&!busy&&preReset&&beforeHand(p,stamp)&&!measured('helperMs',()=>board.isTooOld(p))){
+       if(checkoutLock&&checkoutLock===turn&&phase==='capture'&&valid()&&!busy){
+         measured('helperMs',()=>board.ignorePayload(p,{carryOver:false}));decision='checkout_locked_ignored';
+       }else if(phase==='capture'&&valid()&&!busy&&preReset&&beforeHand(p,stamp)&&!measured('helperMs',()=>board.isTooOld(p))){
          decision=measured('helperMs',()=>board.addPayload(p)).type;
          record('late_pre_hand_score',{throwId,captureTime:String(stamp),handCutoff:String(handCutoff),decision});
+         lockCheckoutOnRemoval();
        }else{
          if(phase==='capture'&&valid()&&!busy&&!measured('helperMs',()=>board.isTooOld(p))&&possibleUnseenDart(p)){
            handUncertain=true;record('unobserved_dart_uncertain',{throwId,reason:preReset?'hand_timing_or_removal':'after_reset'});
