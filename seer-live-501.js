@@ -590,7 +590,11 @@
      previousPicker.setAttribute('aria-labelledby','saPreviousPickerTitle');panel.append(previousPicker);
      const title=previousPicker.querySelector('#saPreviousPickerTitle'),choices=previousPicker.querySelector('#saPreviousPickerChoices');
      const display=h=>h==='MISS'?tr('BOM','MISS'):h==='D25'?'BULL':h==='S25'?'25':h||'–';
-     function renderDraft(){for(let i=0;i<3;i++){buttons[i].hidden=i>=draft.length;values[i].textContent=display(draft[i]);buttons[i].dataset.corrected=String(draft[i]!==edit.v.seerHits[i])}}
+     function renderDraft(){for(let i=0;i<3;i++){buttons[i].hidden=i>=draft.length;values[i].textContent=display(draft[i]);buttons[i].dataset.corrected=String(draft[i]!==edit.v.seerHits[i])}
+       const eligible=!!host?.previewPreviousFeedback?.(edit.v.seerFeedbackRef,edit.v.seerHits,draft);
+       reportCheck.disabled=!eligible;if(!eligible)reportCheck.checked=false;
+       reportHint.textContent=eligible?tr('Legges i SEER-historikken for godkjenning.','Added to SEER history for approval.'):tr('Krever endret poengverdi og original Capture-ID.','Requires changed points and original Capture-ID.');
+     }
      for(let i=0;i<3;i++){
        const tile=document.createElement('button');tile.type='button';tile.id='saPreviousDart'+i;tile.className='seer-live-tile';
        const label=document.createElement('span'),value=document.createElement('strong');label.textContent=tr('Pil ','Dart ')+(i+1);tile.append(label,value);row.append(tile);buttons.push(tile);values.push(value);
@@ -600,10 +604,13 @@
      previousPicker.addEventListener('cancel',e=>{e.preventDefault();closePreviousPicker()});
      previousPicker.addEventListener('close',()=>{if(!previousPicker.open)previousIndex=null});
      choices.addEventListener('click',e=>{const hit=e.target.closest('[data-hit]');if(!hit||previousIndex===null)return;if(!validPrevious()){cancelEdit();return}if(points(hit.dataset.hit)===null)return;draft[previousIndex]=hit.dataset.hit;closePreviousPicker();renderDraft()});
-     const save=document.createElement('button'),cancel=document.createElement('button'),msg=document.createElement('p'),actions=document.createElement('div');actions.className='seer-compact-actions';save.type=cancel.type='button';save.id='saPreviousSave';cancel.id='saPreviousCancel';save.className='primary';cancel.className='outline';save.textContent=tr('Lagre korrigering','Save correction');cancel.textContent=tr('Avbryt','Cancel');msg.setAttribute('role','status');actions.append(save,cancel);box.append(tiles,actions,msg);content.append(b,box);
-     b.onclick=()=>{const target=lastEditable();if(!target||!host?.canEditPrevious?.())return;edit=target;draft=target.v.seerHits.slice();msg.textContent='';renderDraft();box.hidden=false};
+     const reportLabel=document.createElement('label'),reportCheck=document.createElement('input'),reportHint=document.createElement('small'),reportStatus=document.createElement('p');
+     reportCheck.type='checkbox';reportCheck.id='saPreviousReport';reportCheck.disabled=true;
+     reportLabel.append(reportCheck,document.createTextNode(' '+tr('Rapporter feilregistrering til SEER','Report wrong score to SEER')));reportHint.className='muted';reportStatus.setAttribute('role','status');reportStatus.className='muted';
+     const save=document.createElement('button'),cancel=document.createElement('button'),msg=document.createElement('p'),actions=document.createElement('div');actions.className='seer-compact-actions';save.type=cancel.type='button';save.id='saPreviousSave';cancel.id='saPreviousCancel';save.className='primary';cancel.className='outline';save.textContent=tr('Lagre korrigering','Save correction');cancel.textContent=tr('Avbryt','Cancel');msg.setAttribute('role','status');actions.append(save,cancel);box.append(tiles,reportLabel,reportHint,actions,msg);content.append(b,box,reportStatus);
+     b.onclick=()=>{const target=lastEditable();if(!target||!host?.canEditPrevious?.())return;edit=target;draft=target.v.seerHits.slice();msg.textContent='';reportStatus.textContent='';reportCheck.checked=false;renderDraft();box.hidden=false};
      cancel.onclick=cancelEdit;
-     save.onclick=()=>{if(!validPrevious()||previousPicker.open){cancelEdit();return}const target=edit,h=draft.slice();if(h.some(x=>points(x)===null))return;const p=proposal(target.v.remaining+target.v.score,[...h,...Array(3-h.length).fill(null)],needsOpeningBefore(target.s,target.index));if(!p)return;try{if(correct(target.s,target.index,p,h)){host.recordPreviousCorrection?.({index:target.index,hits:h,score:p.score});cancelEdit();sync()}}catch(e){msg.textContent=e.message}};
+     save.onclick=()=>{if(!validPrevious()||previousPicker.open){cancelEdit();return}const target=edit,h=draft.slice();if(h.some(x=>points(x)===null))return;const p=proposal(target.v.remaining+target.v.score,[...h,...Array(3-h.length).fill(null)],needsOpeningBefore(target.s,target.index));if(!p)return;const before=target.v.seerHits.slice(),feedbackRef=target.v.seerFeedbackRef,requestFeedback=reportCheck.checked&&!reportCheck.disabled;try{if(correct(target.s,target.index,p,h)){const queued=host.recordPreviousCorrection?.({index:target.index,hits:h,score:p.score,before,feedbackRef,requestFeedback});if(requestFeedback)reportStatus.textContent=queued?tr('Rapport klar til godkjenning i SEER-historikk.','Report ready for approval in SEER history.'):tr('Korrigert, men rapporten kunne ikke lagres.','Corrected, but report could not be saved.');cancelEdit();sync()}}catch(e){msg.textContent=e.message}};
    }
    function updatePrevious(){
      if(edit&&!validPrevious())cancelEdit();
@@ -615,8 +622,8 @@
      try{
        host=Core.mountVisitPanel({element:panel,db:account.db,account:{...account,defaultEnabled:false},context:wrappedContext,layout(connected,pending){
          const next=!!(connected||pending);if(next!==enabled){enabled=next;if(current()?.status!=='finished')remember(next?'seer':'manual')}manual(!enabled);updatePrevious();updateMatchLog();
-       },resolveResult:(c,hits,tracked,missOnly)=>removedVisit(c.rest,hits,tracked,missOnly,c.opening),commit(expected,hits){
-         if(context()!==expected)return false;const p=proposal(expected.scores[expected.turn],[...hits,...Array(3-hits.length).fill(null)],needsDoubleIn(expected));return !!p&&submit(expected,p,hits)
+       },resolveResult:(c,hits,tracked,missOnly)=>removedVisit(c.rest,hits,tracked,missOnly,c.opening),commit(expected,hits,feedbackRef){
+         if(context()!==expected)return false;const p=proposal(expected.scores[expected.turn],[...hits,...Array(3-hits.length).fill(null)],needsDoubleIn(expected));return !!p&&submit(expected,p,hits,feedbackRef)
        },renderPreview:preview,logPrefix:prefix,logFormat:prefix+'-v1'});
        addPreviousControls();
      }finally{initializing=false}
