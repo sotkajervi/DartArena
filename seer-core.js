@@ -1429,7 +1429,7 @@ function makePanel(Core,args){
  const tick=setInterval(()=>{if(stopped){clearInterval(tick);return}sync()},500);
  db.auth.onAuthStateChange((e,session)=>{if(e==='SIGNED_OUT'||e==='USER_UPDATED'||e==='SIGNED_IN'&&session?.user?.id!==account.userId){archiveEnabled=false;stop('access_revoked');stopped=true;element.hidden=true;clearInterval(tick)}});
  root.addEventListener('pagehide',()=>{stop('page_left');stopped=true;clearInterval(tick)},{once:true});
- sync();if(!localMode&&account.defaultEnabled)queueMicrotask(()=>{if(!stopped&&context())void connect()});return {sync,stop,connect,hasLog:()=>!stopped&&log.length>0,downloadLog,reset(){stop('match_reset');if(localMode){autoAttempted=false;sync()}},canEditPrevious:()=>!busy&&!connecting&&!collecting&&!picker&&!zeroPending&&(!socket||phase==='waiting'&&boardReady||phase==='capture'&&boardReady&&!current().some(Boolean)&&!overrides.some(Boolean)),previewPreviousFeedback:previousFeedback,recordPreviousCorrection};
+ sync();if(!localMode&&account.defaultEnabled)queueMicrotask(()=>{if(!stopped&&!autoAttempted&&!busy&&!socket&&!connecting)void connect()});return {sync,stop,connect,hasLog:()=>!stopped&&log.length>0,downloadLog,reset(){stop('match_reset');if(localMode){autoAttempted=false;sync()}},canEditPrevious:()=>!busy&&!connecting&&!collecting&&!picker&&!zeroPending&&(!socket||phase==='waiting'&&boardReady||phase==='capture'&&boardReady&&!current().some(Boolean)&&!overrides.some(Boolean)),previewPreviousFeedback:previousFeedback,recordPreviousCorrection};
 }
 // Only existing Owner-gated hosts opt in. Do not run two scoring clients.
 // Switching engines requires a disconnected panel and reload; no stale callbacks survive.
