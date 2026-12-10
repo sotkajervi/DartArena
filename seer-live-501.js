@@ -574,19 +574,39 @@
    }
    function wrappedContext(){const s=context();return !revoked&&s&&supportsMatch(s)?{state:s,rest:s.scores[s.turn],player:s.turn,opening:needsDoubleIn(s),stage:prefix.slice(15)+'-'+s.format}:null}
    function lastEditable(){const s=current();if(!s||s.status!=='playing')return null;for(let i=s.visits.length-1;i>=0;i--){const v=s.visits[i];if((!rival||v.player===0)&&Array.isArray(v.seerHits)&&v.seerHits.length&&engine.editableIndices(s,v.player).includes(i))return {s,index:i,v}}return null}
-   function cancelEdit(){edit=null;if(editingBox)editingBox.hidden=true}
+   let previousPicker=null,previousIndex=null,draft=null;
+   function validPrevious(){const target=lastEditable();return !revoked&&!!edit&&target?.s===edit.s&&target.index===edit.index&&target.v===edit.v&&current()===edit.s&&!!host?.canEditPrevious?.()}
+   function closePreviousPicker(){previousIndex=null;if(previousPicker?.open)previousPicker.close()}
+   function cancelEdit(){edit=null;draft=null;closePreviousPicker();if(editingBox)editingBox.hidden=true}
    function addPreviousControls(){
-     const content=panel.querySelector('.seer-compact-content');if(!content)return;
+     const content=panel.querySelector('.seer-compact-content'),source=panel.querySelector('#saPicker');if(!content||!source)return;
      const b=document.createElement('button');b.type='button';b.className='outline';b.id='saPreviousEdit';b.textContent=tr('Korriger forrige SEER-runde','Correct previous SEER visit');
-     const box=document.createElement('div');box.hidden=true;editingBox=box;const selects=[];
-     for(let i=0;i<3;i++){const label=document.createElement('label');label.className='field';label.textContent=tr('Pil ','Dart ')+(i+1);const sel=panel.querySelector('#saDart'+i).cloneNode(true);sel.id='saPreviousDart'+i;sel.disabled=false;label.append(sel);box.append(label);selects.push(sel)}
-     const save=document.createElement('button'),cancel=document.createElement('button'),msg=document.createElement('p');save.type=cancel.type='button';save.className='primary';cancel.className='outline';save.textContent=tr('Lagre korrigering','Save correction');cancel.textContent=tr('Avbryt','Cancel');box.append(save,cancel,msg);content.append(b,box);
-     b.onclick=()=>{const target=lastEditable();if(!target||!host?.canEditPrevious?.())return;edit=target;msg.textContent='';selects.forEach((s,i)=>{s.parentElement.hidden=i>=target.v.seerHits.length;s.value=target.v.seerHits[i]||''});box.hidden=false};
+     const box=document.createElement('div');box.hidden=true;editingBox=box;
+     const tiles=document.createElement('div');tiles.className='seer-live-darts';
+     const row=document.createElement('div');row.className='seer-live-tiles';tiles.append(row);
+     const buttons=[],values=[];
+     previousPicker=source.cloneNode(true);previousPicker.id='saPreviousPicker';previousPicker.removeAttribute('open');
+     for(const node of previousPicker.querySelectorAll('[id]'))node.id=node.id.replace(/^saPicker/,'saPreviousPicker');
+     previousPicker.setAttribute('aria-labelledby','saPreviousPickerTitle');panel.append(previousPicker);
+     const title=previousPicker.querySelector('#saPreviousPickerTitle'),choices=previousPicker.querySelector('#saPreviousPickerChoices');
+     const display=h=>h==='MISS'?tr('BOM','MISS'):h==='D25'?'BULL':h==='S25'?'25':h||'–';
+     function renderDraft(){for(let i=0;i<3;i++){buttons[i].hidden=i>=draft.length;values[i].textContent=display(draft[i]);buttons[i].dataset.corrected=String(draft[i]!==edit.v.seerHits[i])}}
+     for(let i=0;i<3;i++){
+       const tile=document.createElement('button');tile.type='button';tile.id='saPreviousDart'+i;tile.className='seer-live-tile';
+       const label=document.createElement('span'),value=document.createElement('strong');label.textContent=tr('Pil ','Dart ')+(i+1);tile.append(label,value);row.append(tile);buttons.push(tile);values.push(value);
+       tile.onclick=()=>{if(!validPrevious()||i>=draft.length){cancelEdit();return}previousIndex=i;title.textContent=tr('Korriger pil ','Correct dart ')+(i+1);for(const hit of choices.querySelectorAll('[data-hit]'))hit.setAttribute('aria-pressed',String(hit.dataset.hit===draft[i]));if(!previousPicker.open)previousPicker.showModal()};
+     }
+     previousPicker.querySelector('#saPreviousPickerClose').onclick=closePreviousPicker;
+     previousPicker.addEventListener('cancel',e=>{e.preventDefault();closePreviousPicker()});
+     previousPicker.addEventListener('close',()=>{if(!previousPicker.open)previousIndex=null});
+     choices.addEventListener('click',e=>{const hit=e.target.closest('[data-hit]');if(!hit||previousIndex===null)return;if(!validPrevious()){cancelEdit();return}if(points(hit.dataset.hit)===null)return;draft[previousIndex]=hit.dataset.hit;closePreviousPicker();renderDraft()});
+     const save=document.createElement('button'),cancel=document.createElement('button'),msg=document.createElement('p'),actions=document.createElement('div');actions.className='seer-compact-actions';save.type=cancel.type='button';save.id='saPreviousSave';cancel.id='saPreviousCancel';save.className='primary';cancel.className='outline';save.textContent=tr('Lagre korrigering','Save correction');cancel.textContent=tr('Avbryt','Cancel');msg.setAttribute('role','status');actions.append(save,cancel);box.append(tiles,actions,msg);content.append(b,box);
+     b.onclick=()=>{const target=lastEditable();if(!target||!host?.canEditPrevious?.())return;edit=target;draft=target.v.seerHits.slice();msg.textContent='';renderDraft();box.hidden=false};
      cancel.onclick=cancelEdit;
-     save.onclick=()=>{if(!edit||current()!==edit.s||!host?.canEditPrevious?.()){cancelEdit();return}const target=edit,h=selects.slice(0,target.v.seerHits.length).map(s=>s.value);if(h.some(x=>points(x)===null))return;const p=proposal(target.v.remaining+target.v.score,[...h,...Array(3-h.length).fill(null)],needsOpeningBefore(target.s,target.index));if(!p)return;try{if(correct(target.s,target.index,p,h)){host.recordPreviousCorrection?.({index:target.index,hits:h,score:p.score});cancelEdit();sync()}}catch(e){msg.textContent=e.message}};
+     save.onclick=()=>{if(!validPrevious()||previousPicker.open){cancelEdit();return}const target=edit,h=draft.slice();if(h.some(x=>points(x)===null))return;const p=proposal(target.v.remaining+target.v.score,[...h,...Array(3-h.length).fill(null)],needsOpeningBefore(target.s,target.index));if(!p)return;try{if(correct(target.s,target.index,p,h)){host.recordPreviousCorrection?.({index:target.index,hits:h,score:p.score});cancelEdit();sync()}}catch(e){msg.textContent=e.message}};
    }
    function updatePrevious(){
-     if(edit&&(current()!==edit.s||!host?.canEditPrevious?.()))cancelEdit();
+     if(edit&&!validPrevious())cancelEdit();
      const b=panel.querySelector('#saPreviousEdit');if(b)b.disabled=!lastEditable()||!host?.canEditPrevious?.();
    }
    function ensureHost(){
