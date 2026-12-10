@@ -59,7 +59,7 @@
        // match.js is now safe to load: tournament engine is IIFE scoped.
        // The match page owns the new authenticated SFU session.
        await script('match-preferred-media.js?v=20261031-owner1');
-       await script('match.js?v=20261125-score-roll1');
+       await script('match.js?v=20261210-handoff1');
        if(typeof window.DartArenaBootLiveMatch!=='function')throw Error('Kampmotor mangler');
        await window.DartArenaBootLiveMatch(liveMatchId);
        window.DartArenaMediaTrace?.mark('MATCH_ENGINE_BOOTED');
@@ -72,7 +72,7 @@
          'autozoom/heatmap-math.js?v=20261023-final2',
          'online-heatmap-chart.js?v=20261023-shareheat1',
          'online-heatmap-result.js?v=20261102-live-id-fix3',
-         'match-media-router.js?v=20261127-secureonly1',
+         'match-media-router.js?v=20261210-handoff1',
          'match-controls.js?v=20261201-mic-sidebar1',
          'match-microphone.js?v=20261201-mic-sidebar1',
          'opponent-focus.js?v=20261026-owncam-pip1',
@@ -88,8 +88,6 @@
          'result-screenshot.js?v=20261023-shareheat1',
          'live-avg.js?v=20261102-live-id-fix3',
          'stats-engine.js?v=20261109-tournament-return1',
-         'spectator-presence.js?v=20261102-live-id-fix3',
-         'match-spectator-broadcast.js?v=20261127-secureonly1',
          'tournament-match-sync.js?v=20261103-cancel-tab-fix1',
          'match-media-telemetry.js?v=20261121-telemetry10s1',
          'ui-feedback.js?v=20260930-cam2',
@@ -125,6 +123,18 @@
        releaseWaitingRoom?.();
        released=true;
        window.DartArenaMediaTrace?.mark('HANDOFF_SUCCESS');
+       // Supplementary spectator services must not block or restart a
+       // playable tournament match. Both players' media is already ready.
+       void (async()=>{
+         for(const src of ['spectator-presence.js?v=20261102-live-id-fix3','match-spectator-broadcast.js?v=20261127-secureonly1']){
+           const path=src.split('?')[0];
+           if([...document.scripts].some(el=>el.src&&new URL(el.src).pathname.endsWith('/'+path)))continue;
+           try{await script(src)}catch(error){
+             window.DartArenaMediaTrace?.mark('HANDOFF_OPTIONAL_MODULE_FAILED',{src,message:error?.message||String(error)});
+             console.warn('[tournament spectator module]',error);
+           }
+         }
+       })();
        return true;
      }catch(err){
        window.DartArenaMediaTrace?.mark('HANDOFF_FAILED',err?.message||String(err));
@@ -137,6 +147,7 @@
        const url=new URL('match.html',location.href);
        url.searchParams.set('id',liveMatchId);
        url.searchParams.set('tournamentMatch',tournamentMatchId);
+       url.searchParams.set('mediaRecovery','sfu');
        window.DartArenaMediaTrace?.mark('HANDOFF_FALLBACK_NAVIGATION');
        location.replace(url.href);
        return true;
