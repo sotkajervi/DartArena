@@ -7,7 +7,7 @@
   // loop could create a new offer every time another "ready" broadcast arrived after
   // an answer had returned signalingState to stable, causing an offer/reconnect storm.
   connectIfReady=async function(){
-    if(!localReady||!remoteReady||!stream||!isOfferer()||offerBusy||leaving)return;
+    if(window.DartArenaRoomMediaRouter?.isHandoffStarted?.()||!localReady||!remoteReady||!stream||!isOfferer()||offerBusy||leaving)return;
 
     if(pc){
       if(pc.connectionState==='connected')return;
@@ -26,7 +26,7 @@
       if(p!==pc)return;
       await p.setLocalDescription(offer);
       await waitForIce(p);
-      if(p!==pc||!p.localDescription)return;
+      if(window.DartArenaRoomMediaRouter?.isHandoffStarted?.()||p!==pc||!p.localDescription)return;
       await send('signal',{description:p.localDescription});
     }catch(error){
       console.warn('WebRTC offer failed',error);
@@ -39,6 +39,7 @@
   // showRemote previously read the mutable global remoteStream again after awaiting
   // video.play(). A simultaneous reconnect could set remoteStream=null in that gap.
   showRemote=async function(){
+    if(window.DartArenaRoomMediaRouter?.isHandoffStarted?.())return;
     const activeStream=remoteStream;
     const activePeer=pc;
     const video=$('remoteVideo');
@@ -49,7 +50,7 @@
     video.playsInline=true;
     try{await video.play()}catch{}
 
-    if(activeStream!==remoteStream||activePeer!==pc)return;
+    if(window.DartArenaRoomMediaRouter?.isHandoffStarted?.()||activeStream!==remoteStream||activePeer!==pc)return;
     const live=activeStream.getVideoTracks().some(track=>track.readyState==='live'&&!track.muted);
     if(live){
       $('remotePlaceholder').classList.add('hidden');
