@@ -981,6 +981,107 @@
  }
 
 
+ // New sessions use IndexedDB; the previous localStorage archive stays readable.
+ // No score packet waits for disk I/O, and no fixed 1 MB rolling eviction.
+ function createPersistentLogArchive(storage,userId,indexedDB,{now=Date.now,onFailure=()=>{}}={}){
+   const legacy=createLogArchive(storage,userId,now);
+   if(!indexedDB)return legacy;
+   const pattern=/^(\d{13})-([a-z0-9-]{1,64})-([a-z0-9]{8,64})$/,ttl=7*86400000;
+   const failureKey=id=>'da-seer-log-incomplete:'+encodeURIComponent(userId)+':'+id;
+   const incomplete=id=>{try{return storage.getItem(failureKey(id))==='1'}catch{return true}};
+   let failed=false,db=null;
+   const pending=new Set();
+   function fail(id){
+     failed=true;
+     if(id)try{storage.setItem(failureKey(id),'1')}catch{}
+     try{onFailure()}catch{}
+   }
+   function open(){
+     return new Promise((resolve,reject)=>{
+       const req=indexedDB.open('dartarena-seer-archive',1);
+       req.onupgradeneeded=()=>{
+         const d=req.result;
+         if(!d.objectStoreNames.contains('sessions'))d.createObjectStore('sessions',{keyPath:['owner','id']}).createIndex('owner','owner');
+         if(!d.objectStoreNames.contains('events'))d.createObjectStore('events',{keyPath:['owner','id','seq']}).createIndex('session',['owner','id']);
+       };
+       req.onerror=()=>reject(req.error);req.onblocked=()=>reject(Error('SEER history blocked'));
+       req.onsuccess=()=>{db=req.result;db.onversionchange=()=>{db.close();fail()};resolve(db)};
+     });
+   }
+   const result=req=>new Promise((resolve,reject)=>{req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error)});
+   const done=tx=>new Promise((resolve,reject)=>{tx.oncomplete=()=>resolve();tx.onabort=()=>reject(tx.error||Error('SEER archive aborted'));tx.onerror=()=>{}});
+   async function storedSessions(){
+     const tx=db.transaction('sessions','readonly');
+     return result(tx.objectStore('sessions').index('owner').getAll(userId));
+   }
+   async function erase(id){
+     const tx=db.transaction(['sessions','events'],'readwrite'),finished=done(tx);
+     tx.objectStore('sessions').delete([userId,id]);
+     const req=tx.objectStore('events').index('session').openCursor([userId,id]);
+     req.onsuccess=()=>{const c=req.result;if(c){c.delete();c.continue()}};
+     await finished;
+     try{storage.removeItem(failureKey(id))}catch{}
+   }
+   async function prune(){
+     const cut=now()-ttl;
+     for(const s of await storedSessions())if(s.started<cut)await erase(s.id);
+   }
+   const ready=open().then(prune);
+   ready.catch(()=>fail());
+   function newSession(mode,nonce){
+     const id=String(now())+'-'+mode+'-'+nonce;
+     if(!pattern.test(id))throw Error('Invalid log session');
+     return id;
+   }
+   function append(id,seq,event){
+     const m=pattern.exec(id);
+     if(failed||!m||!Number.isSafeInteger(seq)||seq<1)return false;
+     // Snapshot at enqueue time. In particular, don't mutate capture data or
+     // defer serialization until after a manual correction.
+     let value;try{value=JSON.stringify(event);if(typeof value!=='string')throw Error('Invalid event')}catch{fail(id);return false}
+     const write=ready.then(()=>{
+       if(failed)throw Error('SEER archive unavailable');
+       const tx=db.transaction(['sessions','events'],'readwrite'),finished=done(tx),sessions=tx.objectStore('sessions');
+       const req=sessions.get([userId,id]);
+       req.onsuccess=()=>{
+         const s=req.result||{owner:userId,id,mode:m[2],started:Number(m[1]),count:0,last:0,partial:false};
+         if(seq!==s.last+1)s.partial=true;
+         if(seq>s.last){s.last=seq;s.count++}
+         sessions.put(s);
+         tx.objectStore('events').put({owner:userId,id,seq,value});
+       };
+       return finished;
+     }).catch(()=>fail(id));
+     pending.add(write);write.finally(()=>pending.delete(write));
+     return true; // queued; failure is surfaced asynchronously
+   }
+   async function settle(){await ready;await Promise.all([...pending])}
+   async function list(){
+     await settle();await prune();
+     const old=legacy.list(),current=(await storedSessions()).map(s=>({id:s.id,mode:s.mode,started:s.started,count:s.count,last:s.last,partial:s.partial||incomplete(s.id)}));
+     return [...old,...current].sort((a,b)=>b.started-a.started||b.id.localeCompare(a.id));
+   }
+   async function read(id){
+     if(!pattern.test(id))return null;
+     await settle();await prune();
+     const tx=db.transaction(['sessions','events'],'readonly');
+     const [s,rows]=await Promise.all([result(tx.objectStore('sessions').get([userId,id])),result(tx.objectStore('events').index('session').getAll([userId,id]))]);
+     if(!s)return legacy.read(id);
+     const events=[];let last=0,partial=s.partial||incomplete(id);
+     for(const e of rows.sort((a,b)=>a.seq-b.seq)){
+       if(e.seq!==last+1)partial=true;last=e.seq;
+       try{events.push(JSON.parse(e.value))}catch{partial=true}
+     }
+     if(last!==s.last||events.length!==s.count)partial=true;
+     return {format:'dartarena-seer-helper-'+s.mode+'-native-v1',vendorVersion:'0.1.3',vendorCommit:'4256da00aa0bafa38241a83f5cb6935450c7e533',...(partial?{partial:true}:{}),events};
+   }
+   async function remove(id){
+     if(!pattern.test(id))return;
+     await settle();await erase(id);legacy.remove(id);
+   }
+   return Object.freeze({newSession,append,list,read,remove,prune:settle});
+ }
+
  // The game hosts retain their existing validation and checked commits. Only
  // explicit known prefixes may opt in to the vendor engine.
  // The optional report is constructed from the vendor's actual dart-level
@@ -1043,7 +1144,7 @@
    return null;
  }
 
- return Object.freeze({buildScoreFeedback,feedbackCandidates,createDebugTrace,nativeHelperMode,createLogArchive,recoverUnresolvedDuringRemoval,createCaptureGuard,createCaptureOrder,handTiming,emptyCameraCount,createPerformance,readPerformance,summarizePerformance,mountVisitPanel,timing,points,missEvidence,createTracker,select,earlyResolvedVisit,resolveVisit,cleanScore,aliaser,hasBoardDart,completeEmptySnapshot,hasEmptyEvidence,hasRemovalEvidence,createSingleDartRecovery,createRemovalDiagnostic,createHitEvidenceDiagnostic,mergeVerifiedRecovery,tryStartupRearm,createStartupWatch,createRemovalWatch,loadDependencies,confirmDialog,createSocket,closeSocket,join,hasScoreData,confirmAdditionalEmpty,invalidateEmpty,readBoardStatus,connectionFault,renderConnectionStatus,buildCompactPanel});
+ return Object.freeze({buildScoreFeedback,feedbackCandidates,createDebugTrace,nativeHelperMode,createLogArchive,createPersistentLogArchive,recoverUnresolvedDuringRemoval,createCaptureGuard,createCaptureOrder,handTiming,emptyCameraCount,createPerformance,readPerformance,summarizePerformance,mountVisitPanel,timing,points,missEvidence,createTracker,select,earlyResolvedVisit,resolveVisit,cleanScore,aliaser,hasBoardDart,completeEmptySnapshot,hasEmptyEvidence,hasRemovalEvidence,createSingleDartRecovery,createRemovalDiagnostic,createHitEvidenceDiagnostic,mergeVerifiedRecovery,tryStartupRearm,createStartupWatch,createRemovalWatch,loadDependencies,confirmDialog,createSocket,closeSocket,join,hasScoreData,confirmAdditionalEmpty,invalidateEmpty,readBoardStatus,connectionFault,renderConnectionStatus,buildCompactPanel});
 });
 
 
@@ -1137,7 +1238,7 @@ function makePanel(Core,args){
  const archiveNotice=document.createElement('p');archiveNotice.setAttribute('role','status');archiveNotice.hidden=true;details.querySelector('.seer-compact-content').append(archiveNotice);
  let archive=null,archiveId=null,archiveEnabled=true,autoAttempted=false;
  function archiveFailure(){archiveNotice.hidden=false;archiveNotice.textContent=tr('Automatisk logglagring er ikke tilgjengelig. Bruk Lagre logg før du forlater kampen.','Automatic log saving unavailable. Use Save log before leaving the match.')}
- try{archive=Core.createLogArchive(root.localStorage,account.userId);archiveId=archive.newSession(mode,Array.from(root.crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,'0')).join(''))}catch{archiveFailure()}
+ try{archive=root.indexedDB?Core.createPersistentLogArchive(root.localStorage,account.userId,root.indexedDB,{onFailure:archiveFailure}):Core.createLogArchive(root.localStorage,account.userId);archiveId=archive.newSession(mode,Array.from(root.crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,'0')).join(''))}catch{archiveFailure()}
  // Browser-local timings use a monotonic clock, independent of the SEER/API clock.
  const clock=()=>root.performance?.now?.()??Date.now();
  const roundMs=n=>Math.round(Math.max(0,n)*100)/100;
