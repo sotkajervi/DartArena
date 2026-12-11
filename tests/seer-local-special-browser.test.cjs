@@ -252,8 +252,7 @@ test('Same SEER panel across six local games, Owner-only, automatic scoring and 
     await p.evaluate(()=>{for(let n=1;n<=3;n++)window.nativeFrame(n);window.mockScore('hand_detected',{});window.nativeFrame(0)});
     await p.waitForFunction(()=>document.querySelector('#specialScore0').textContent==='120');
     a.equal(await p.locator('#specialDarts0').textContent(),'3');
-    const saved=await p.evaluate(()=>{const archive=window.DartArenaSeerCore.createLogArchive(localStorage,'owner');return archive.list().some(s=>s.mode==='local-special'&&archive.read(s.id)?.events.some(e=>e.event==='visit_confirmed'&&e.accepted))});
-    a.equal(saved,true);
+    await p.waitForFunction(async()=>{const archive=window.DartArenaSeerCore.createPersistentLogArchive(localStorage,'owner',indexedDB);for(const s of await archive.list()){if(s.mode==='local-special'&&(await archive.read(s.id))?.events.some(e=>e.event==='visit_confirmed'&&e.accepted))return true}return false},null,{timeout:7000});
     a.deepEqual(errors,[]);await p.close();
   }
  }finally{await browser.close()}

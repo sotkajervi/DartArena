@@ -504,7 +504,7 @@ test('Native local 501 against bot: one engine, automatic removal, bot turn isol
   a.deepEqual(await p.evaluate(()=>window.ignoredFrames),[{carryOver:false},{carryOver:false}]);
   a.equal(visits[1].player,1);a.equal(visits[1].seerHits,undefined);
   a.equal(await p.evaluate(()=>window.socketCount),1);
-  const saved=await p.evaluate(()=>{const a=window.DartArenaSeerCore.createLogArchive(localStorage,'owner');return a.list().some(s=>s.mode==='local-x01'&&a.read(s.id)?.events.some(e=>e.event==='visit_confirmed'&&e.accepted))});
+  const saved=await p.evaluate(async()=>{const a=window.DartArenaSeerCore.createPersistentLogArchive(localStorage,'owner',indexedDB);for(const s of await a.list())if(s.mode==='local-x01'&&(await a.read(s.id))?.events.some(e=>e.event==='visit_confirmed'&&e.accepted))return true;return false});
   a.equal(saved,true);
   // Previous-visit correction must use the same S/D/T picker, not a select.
   await p.locator('#saDetails').evaluate(el=>{el.open=true});
@@ -518,7 +518,7 @@ test('Native local 501 against bot: one engine, automatic removal, bot turn isol
   a.equal(await p.locator('#saPreviousReport').isChecked(),false);
   await p.locator('#saPreviousReport').check();
   await p.locator('#saPreviousCancel').click();
-  a.equal(await p.evaluate(()=>{const a=window.DartArenaSeerCore.createLogArchive(localStorage,'owner');return a.list().flatMap(s=>window.DartArenaSeerCore.feedbackCandidates(a.read(s.id)?.events)).length}),0);
+  a.equal(await p.evaluate(async()=>{const a=window.DartArenaSeerCore.createPersistentLogArchive(localStorage,'owner',indexedDB);const logs=await Promise.all((await a.list()).map(s=>a.read(s.id)));return logs.flatMap(s=>window.DartArenaSeerCore.feedbackCandidates(s?.events)).length}),0);
   a.equal(await p.locator('#localScore0').textContent(),'321');
   await p.locator('#saPreviousEdit').click();
   await p.locator('#saPreviousDart2').click();
@@ -527,7 +527,7 @@ test('Native local 501 against bot: one engine, automatic removal, bot turn isol
   await p.locator('#saPreviousReport').check();
   await p.locator('#saPreviousSave').click();
   await p.waitForFunction(()=>document.querySelector('#localScore0').textContent==='361');
-  const reports=await p.evaluate(()=>{const a=window.DartArenaSeerCore.createLogArchive(localStorage,'owner');return a.list().flatMap(s=>window.DartArenaSeerCore.feedbackCandidates(a.read(s.id)?.events)).map(e=>e.report)});
+  const reports=await p.evaluate(async()=>{const a=window.DartArenaSeerCore.createPersistentLogArchive(localStorage,'owner',indexedDB);const logs=await Promise.all((await a.list()).map(s=>a.read(s.id)));return logs.flatMap(s=>window.DartArenaSeerCore.feedbackCandidates(s?.events)).map(e=>e.report)});
   a.equal(reports.length,1);a.equal(reports[0].report_id,visits[0].seerFeedbackRef);a.equal(reports[0].payload.scores[3],60);a.equal(reports[0].payload.manualScores[3],20);a.match(reports[0].payload.dart3,/^test-board_/);
   // Correction changes the authoritative game token; verify the empty board again before another edit.
   await p.locator('#saRearm').click();
@@ -536,7 +536,7 @@ test('Native local 501 against bot: one engine, automatic removal, bot turn isol
   await p.locator('#saPreviousPicker [data-hit="T20"]').click();
   await p.locator('#saPreviousSave').click();
   await p.waitForFunction(()=>document.querySelector('#localScore0').textContent==='321');
-  a.equal(await p.evaluate(()=>{const a=window.DartArenaSeerCore.createLogArchive(localStorage,'owner');return a.list().flatMap(s=>window.DartArenaSeerCore.feedbackCandidates(a.read(s.id)?.events)).length}),0);
+  a.equal(await p.evaluate(async()=>{const a=window.DartArenaSeerCore.createPersistentLogArchive(localStorage,'owner',indexedDB);const logs=await Promise.all((await a.list()).map(s=>a.read(s.id)));return logs.flatMap(s=>window.DartArenaSeerCore.feedbackCandidates(s?.events)).length}),0);
   await p.locator('#saDetails').evaluate(el=>{el.open=true});
   await p.locator('#saManual').click();
   await p.locator('#localScoreInput').waitFor({state:'visible'});

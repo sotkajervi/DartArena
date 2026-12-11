@@ -384,16 +384,51 @@ test('Online 501: explicit Owner choice, checked score revision, pending lock, o
    await p.reload();
    await p.waitForFunction(()=>document.querySelector('#saDetails summary strong')?.textContent==='SEER · Helper');
    await p.waitForFunction(()=>window.socketCount===1);
-   const old=await p.evaluate(()=>{
-     const archive=window.DartArenaSeerCore.createLogArchive(localStorage,'me');
-     return archive.list().find(s=>archive.read(s.id)?.events.some(e=>e.event==='connected'))?.id;
+   const old=await p.evaluate(async()=>{
+     const archive=window.DartArenaSeerCore.createPersistentLogArchive(localStorage,'me',indexedDB);
+     for(const s of await archive.list())if((await archive.read(s.id))?.events.some(e=>e.event==='connected'))return s.id;
    });
    a.ok(old,'Connected event persisted before page unload');
    await p.reload();
    await p.waitForFunction(()=>document.querySelector('#saDetails summary strong')?.textContent==='SEER · Helper');
-   const history=await p.evaluate(id=>window.DartArenaSeerCore.createLogArchive(localStorage,'me').read(id),old);
+   const history=await p.evaluate(id=>window.DartArenaSeerCore.createPersistentLogArchive(localStorage,'me',indexedDB).read(id),old);
    a.ok(history.events.some(e=>e.event==='connected'));
    a.deepEqual(errors,[]);await p.close();
   }
+ }finally{await browser.close()}
+});
+
+
+test('IndexedDB archive retains full multi-megabyte sessions, legacy history, expiry and owner isolation',async()=>{
+ const browser=await chromium.launch({headless:true});try{
+ const p=await browser.newPage();
+ await p.route('https://archive.test/**',r=>r.fulfill({contentType:'text/html',body:'<!doctype html><html></html>'}));
+ await p.goto('https://archive.test/');
+ const core=fs.readFileSync('seer-core.js','utf8');
+ await p.addScriptTag({content:core});
+ const sample=await p.evaluate(async()=>{
+  const C=window.DartArenaSeerCore,now=Date.now();
+  const old=C.createLogArchive(localStorage,'owner',()=>now-1000),oldId=old.newSession('local-x01','oldsession1');
+  old.append(oldId,1,{event:'connected'});
+  const a=C.createPersistentLogArchive(localStorage,'owner',indexedDB,{now:()=>now});
+  const id=a.newSession('tournament','session1234'),second=a.newSession('online','session5678');
+  for(let i=1;i<=300;i++)if(!a.append(id,i,{event:'score',seq:i,payload:'x'.repeat(12000)}))throw Error('enqueue failed');
+  a.append(second,1,{event:'connected'});a.append(second,3,{event:'visit_confirmed'});
+  const sessions=await a.list(),log=await a.read(id),partial=await a.read(second);
+  const other=C.createPersistentLogArchive(localStorage,'other',indexedDB,{now:()=>now});
+  const result={id,second,oldId,count:log.events.length,first:log.events[0].seq,last:log.events.at(-1).seq,partial:!!log.partial,gap:partial.partial,sessions:sessions.length,legacy:(await a.read(oldId)).events.length,other:(await other.list()).length,otherRead:await other.read(id)};
+  await other.remove(id);
+  return result;
+ });
+ a.equal(sample.count,300);a.equal(sample.first,1);a.equal(sample.last,300);a.equal(sample.partial,false);a.equal(sample.gap,true);a.equal(sample.sessions,3);a.equal(sample.legacy,1);a.equal(sample.other,0);a.equal(sample.otherRead,null);
+ await p.reload();await p.addScriptTag({content:core});
+ const persisted=await p.evaluate(async({id,second})=>{
+   const C=window.DartArenaSeerCore,a=C.createPersistentLogArchive(localStorage,'owner',indexedDB);
+   const count=(await a.read(id)).events.length;
+   await a.remove(second);const removed=await a.read(second);
+   const future=C.createPersistentLogArchive(localStorage,'owner',indexedDB,{now:()=>Date.now()+8*86400000});
+   return {count,removed,expired:(await future.list()).length};
+ },sample);
+ a.deepEqual(persisted,{count:300,removed:null,expired:0});
  }finally{await browser.close()}
 });
