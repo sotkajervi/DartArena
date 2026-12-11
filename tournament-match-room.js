@@ -288,7 +288,10 @@ async function boot(){
 
   other=me===tm.player1_id?tm.player2_id:tm.player1_id;
   const {data:profiles}=await db.from('profiles').select('id,username').in('id',[tm.player1_id,tm.player2_id]);
-  names=Object.fromEntries((profiles||[]).map(p=>[p.id,p.username]));
+  names=window.DartArenaProfileLink?.resolve?await window.DartArenaProfileLink.resolve(db,profiles||[],{fresh:true}):Object.fromEntries((profiles||[]).map(p=>[p.id,p.username]));
+  for(const id of ['roomTitle','localVideoName','remoteVideoName','localReadyName','remoteReadyName'])$(id).setAttribute('data-no-i18n','');
+  for(const id of ['localVideoName','localReadyName'])$(id).dataset.userId=me;
+  for(const id of ['remoteVideoName','remoteReadyName'])$(id).dataset.userId=other;
 
   $('roomTitle').textContent=`${names[tm.player1_id]||'Spiller 1'} vs ${names[tm.player2_id]||'Spiller 2'}`;
   $('roomMeta').textContent=`501 • Best av ${tm.best_of} legs`;
