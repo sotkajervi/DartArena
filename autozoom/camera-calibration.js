@@ -346,5 +346,105 @@ document.getElementById('cameraTestBackdrop')?.addEventListener('click',stopFram
 document.getElementById('restartCameraTest')?.addEventListener('click',stopPreview);
 window.addEventListener('pagehide',()=>{stopPreview();stopFramingLoop()});
 document.getElementById('cameraTestBtn')?.addEventListener('click',()=>{loadFraming();startFramingLoop();setTimeout(updateHelp,400)});
+
+/* Optional guided trial: use the actual match ZoomCam detector, with draft
+   offsets. Only Save commits offsets; cancelling leaves configuration intact. */
+const wizard=document.createElement('section');
+wizard.className='cam-zoom-framing';
+wizard.innerHTML='<div class="cam-zoom-framing-header"><strong>ZOOMCAM • TESTVEIVISER</strong><span>Beta</span></div><button type="button" class="primary wide" id="camWizardStart">Start steg-for-steg test</button><div id="camWizardBody" hidden><p id="camWizardStatus" role="status" aria-live="polite"></p><canvas id="camWizardImage" width="640" height="360" style="display:block;width:100%;height:auto;cursor:crosshair;touch-action:manipulation;border:1px solid #28747b;border-radius:10px" aria-label="Klikk på pilens faktiske innslagspunkt i skiva"></canvas><p id="camWizardStats" class="muted compact"></p><div class="cam-zoom-row"><button type="button" class="outline" id="camWizardArm">Skiva er tom – klar</button><button type="button" class="primary" id="camWizardAccept" disabled>Godkjenn treff</button><button type="button" class="outline" id="camWizardRetry">Prøv på nytt</button><button type="button" class="primary" id="camWizardSave" disabled>Lagre justering</button><button type="button" class="outline" id="camWizardCancel">Avbryt</button></div></div>';
+tools.insertBefore(wizard,framingPanel);
+const wq=id=>wizard.querySelector('#'+id);
+const wBody=wq('camWizardBody'),wStatus=wq('camWizardStatus'),wStats=wq('camWizardStats'),wCanvas=wq('camWizardImage'),wCtx=wCanvas.getContext('2d');
+const wArm=wq('camWizardArm'),wAccept=wq('camWizardAccept'),wSave=wq('camWizardSave');
+let trial=null;
+const median=values=>{const a=values.slice().sort((x,y)=>x-y),m=Math.floor(a.length/2);return a.length%2?a[m]:(a[m-1]+a[m])/2};
+function wizardStop(){
+  if(trial){trial.session?.stop();clearTimeout(trial.timer);cancelAnimationFrame(trial.raf);trial=null;}
+  wBody.hidden=true;wq('camWizardStart').disabled=false;
+}
+function wizardRender(){
+  const t=trial;if(!t)return;
+  if(modal.classList.contains('hidden')||track()!==t.physical||!Z.compatible(t.config,t.physical,video.videoWidth,video.videoHeight)){wizardStop();return;}
+  const w=wCanvas.width,h=wCanvas.height;
+  wCtx.fillStyle='#071012';wCtx.fillRect(0,0,w,h);
+  if(video.readyState>=2){
+    try{wCtx.drawImage(video,0,0,w,h);}catch{}
+  }
+  if(t.raw){
+    const mark=(p,color)=>{const x=p.x*w/t.raw.width,y=p.y*h/t.raw.height;wCtx.strokeStyle=color;wCtx.lineWidth=2;wCtx.beginPath();wCtx.arc(x,y,7,0,Math.PI*2);wCtx.stroke();wCtx.beginPath();wCtx.moveTo(x-10,y);wCtx.lineTo(x+10,y);wCtx.moveTo(x,y-10);wCtx.lineTo(x,y+10);wCtx.stroke()};
+    mark(t.corrected||Z.offsetHit(t.raw,t.config.radius*t.raw.width,t.draft),'#00eaf4');
+    mark(t.raw,'#ffb547');
+  }
+  t.raf=requestAnimationFrame(wizardRender);
+}
+function wizardPrompt(){
+  const t=trial;if(!t)return;
+  wStats.textContent='Godkjent '+t.samples.length+'/3 justeringskast · '+t.verify+'/3 kontrollkast · X '+Math.round(t.draft.hitOffsetX*100)+' % / Y '+Math.round(t.draft.hitOffsetY*100)+' %';
+  wArm.disabled=t.phase!=='empty';
+  wAccept.disabled=t.phase!=='review';
+  wSave.disabled=t.phase!=='done';
+  if(t.phase==='empty')wStatus.textContent=(t.samples.length<3?'Justeringskast '+(t.samples.length+1)+'/3 – '+['øvre del','nedre del','siden av skiva'][t.samples.length]:'Kontrollkast '+(t.verify+1)+'/3 – valgfritt felt')+'. Ta ut alle piler og trykk «Skiva er tom – klar».';
+  if(t.phase==='arming')wStatus.textContent='Tar referanse av tom skive. Ikke kast ennå.';
+  if(t.phase==='throw')wStatus.textContent='Kast én pil nå. Vent på markeringen.';
+  if(t.phase==='review')wStatus.textContent='Oransje = rått estimat. Turkis = justert. Klikk på faktisk innslagspunkt dersom det turkise krysset bommer, og godkjenn.';
+  if(t.phase==='done')wStatus.textContent='Test fullført. Kontrollkast: '+t.errors.map(e=>Math.round(e*100)+' %').join(', ')+' av skiveradiusen i avvik. Lagre bare hvis resultatet er godt nok.';
+}
+wq('camWizardStart').addEventListener('click',()=>{
+  const config=Z.loadConfig(localStorage),physical=track();
+  if(!config||!physical||!Z.compatible(config,physical,video.videoWidth,video.videoHeight)){
+    help.textContent='Start kamera og kalibrer Bull + D20 først. Deretter start testveiviseren.';return;
+  }
+  stopPreview();wizardStop();
+  trial={config:{...config},physical,draft:Z.hitOffsetOf(config),samples:[],verify:0,errors:[],phase:'empty',raw:null,corrected:null,session:null,timer:null,raf:0};
+  wCanvas.height=Math.round(wCanvas.width*video.videoHeight/video.videoWidth);
+  wBody.hidden=false;wq('camWizardStart').disabled=true;wizardPrompt();wizardRender();
+});
+wArm.addEventListener('click',()=>{
+  const t=trial;if(!t||t.phase!=='empty')return;
+  t.raw=null;t.corrected=null;t.phase='arming';wizardPrompt();
+  try{
+    t.session=Z.create(new MediaStream([t.physical]),{...t.config,...t.draft},{picture:false,onStableHit:raw=>{
+      if(trial!==t||t.phase!=='throw')return;
+      t.raw={...raw};t.corrected=null;t.phase='review';t.session?.pauseTracking();wizardPrompt();
+    }});
+    t.session.resetToT20();
+    t.timer=setTimeout(()=>{if(trial===t&&t.phase==='arming'){t.phase='throw';wizardPrompt();}},2200);
+  }catch(error){t.session?.stop();t.session=null;t.phase='empty';wizardPrompt();wStatus.textContent='Kunne ikke starte ZoomCam: '+error.message;}
+});
+wCanvas.addEventListener('click',event=>{
+  const t=trial;if(!t||t.phase!=='review'||!t.raw)return;
+  const rect=wCanvas.getBoundingClientRect(),x=(event.clientX-rect.left)/rect.width*t.raw.width,y=(event.clientY-rect.top)/rect.height*t.raw.height;
+  if(!Number.isFinite(x)||!Number.isFinite(y)||Math.hypot(x-t.config.cx*t.raw.width,y-t.config.cy*t.raw.height)>t.config.radius*t.raw.width*1.2)return;
+  t.corrected={x,y};
+});
+wAccept.addEventListener('click',()=>{
+  const t=trial;if(!t||t.phase!=='review'||!t.raw)return;
+  const radius=t.config.radius*t.raw.width,pred=Z.offsetHit(t.raw,radius,t.draft),actual=t.corrected||pred;
+  if(t.samples.length<3){
+    const dx=(actual.x-t.raw.x)/radius,dy=(actual.y-t.raw.y)/radius;
+    if(Math.abs(dx)>1||Math.abs(dy)>1){wStatus.textContent='Justeringen er for stor. Prøv kastet på nytt.';return;}
+    t.samples.push({dx,dy});
+    const round=v=>Math.round(v*40)/40;
+    t.draft={hitOffsetX:round(median(t.samples.map(s=>s.dx))),hitOffsetY:round(median(t.samples.map(s=>s.dy)))};
+  }else{t.errors.push(Math.hypot(actual.x-pred.x,actual.y-pred.y)/radius);t.verify++;}
+  t.session?.stop();t.session=null;t.raw=null;t.corrected=null;t.phase=t.verify===3?'done':'empty';wizardPrompt();
+});
+wq('camWizardRetry').addEventListener('click',()=>{
+  const t=trial;if(!t||t.phase==='done')return;
+  clearTimeout(t.timer);t.session?.stop();t.session=null;t.raw=null;t.corrected=null;t.phase='empty';wizardPrompt();
+});
+wSave.addEventListener('click',()=>{
+  const t=trial;if(!t||t.phase!=='done')return;
+  const current=Z.loadConfig(localStorage);
+  if(!current||!['deviceId','cx','cy','radius','rotation','aspect'].every(k=>current[k]===t.config[k])||track()!==t.physical){wStatus.textContent='Kamera eller kalibrering er endret. Start testen på nytt.';return;}
+  if(!Z.saveConfig(localStorage,{...current,...t.draft})){wStatus.textContent='Kunne ikke lagre justering.';return;}
+  wizardStop();loadHitOffset();help.textContent='ZoomCam-justeringen er lagret. Valg for bruk i kamp er uendret.';
+});
+wq('camWizardCancel').addEventListener('click',wizardStop);
+for(const el of [button,clear,previewButton,camera,sensitivitySelect,hitX,hitY,hitReset,hitCenter,document.getElementById('closeCameraTest'),document.getElementById('cameraTestBackdrop'),document.getElementById('restartCameraTest')]){
+  el?.addEventListener(el===camera||el===sensitivitySelect?'change':el===hitX||el===hitY?'input':'click',wizardStop);
+}
+window.addEventListener('pagehide',wizardStop);
+
 loadFraming();updateHelp();
 })();
