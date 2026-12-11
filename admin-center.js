@@ -4,9 +4,10 @@ const w=window,d=document,button=d.getElementById('daAdminCenterBtn'),panel=d.ge
 if((!button&&!panel)||!w.supabase)return;
 const db=w.DartArenaSupabaseClient||(w.DartArenaSupabaseClient=w.supabase.createClient('https://jqpxlbhwvskhjbqrbidk.supabase.co','sb_publishable_aqx1Q36C3cznImJ5KMDk3w_I1uUTHQK'));
 const seerLink=d.getElementById('daSeerTestLink'),performanceLink=d.getElementById('daSeerPerformanceLink'),historyLink=d.getElementById('daSeerHistoryLink');
+const fxLink=d.getElementById('daFxStudioLink');
 let serial=0,verifiedUser=null,pending=null;
 const tr=(no,en)=>w.DartArenaI18n?.getLanguage()==='en'?en:no;
-function hide(){verifiedUser=null;if(seerLink)seerLink.hidden=true;if(performanceLink)performanceLink.hidden=true;if(historyLink)historyLink.hidden=true;if(button)button.hidden=true;if(panel)panel.hidden=true;}
+function hide(){verifiedUser=null;if(fxLink)fxLink.hidden=true;if(seerLink)seerLink.hidden=true;if(performanceLink)performanceLink.hidden=true;if(historyLink)historyLink.hidden=true;if(button)button.hidden=true;if(panel)panel.hidden=true;}
 async function check(expectedUser){
  const token=++serial;
  try{
@@ -16,6 +17,7 @@ async function check(expectedUser){
   const [a,o]=await Promise.all([db.rpc('is_admin'),db.rpc('is_owner')]);if(token!==serial)return;
   if(a.error||o.error||(a.data!==true&&o.data!==true)){hide();if(status)status.textContent=tr('Tilgang krever Admin eller Owner.','Admin or Owner access is required.');return;}
   verifiedUser=userId;
+  if(fxLink)fxLink.hidden=o.data!==true;
   if(seerLink)seerLink.hidden=o.data!==true;
   if(performanceLink)performanceLink.hidden=o.data!==true;if(historyLink){historyLink.hidden=o.data!==true;historyLink.textContent=tr('SEER-historikk','SEER history');}
   if(button)button.hidden=false;
