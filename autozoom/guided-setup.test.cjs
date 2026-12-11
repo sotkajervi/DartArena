@@ -23,3 +23,15 @@ test('wizard commits only on save, cancellation preserves settings and physical 
  assert.match(stop,/trial\.session\?\.stop\(\)/);
  assert.doesNotMatch(stop,/physical\.stop|removeItem|saveConfig/);
 });
+
+test('modal warns before first dart and maps second dart crop back to source coordinates',()=>{
+ assert.match(s,/<dialog id="camWizardBody"/);
+ assert.match(s,/Viktig: La pil 1 stå i skiva/);
+ assert.match(s,/wBody\.showModal\(\)/);
+ assert.match(s,/wBody\.close\(\)/);
+ assert.match(s,/t\.crop=window\.DartArenaAutoZoom\.zoomCrop/);
+ assert.match(s,/const crop=t\.samples\.length===1\?t\.crop:/);
+ assert.match(s,/crop\.x\+\(event\.clientX-rect\.left\)\/rect\.width\*crop\.width/);
+ assert.match(s,/crop\.y\+\(event\.clientY-rect\.top\)\/rect\.height\*crop\.height/);
+ assert.match(s,/wCtx\.drawImage\(video,crop\.x,crop\.y,crop\.width,crop\.height,0,0,w,h\)/);
+});

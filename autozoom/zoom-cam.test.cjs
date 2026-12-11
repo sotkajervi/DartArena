@@ -96,7 +96,7 @@ test('Zoom-cam has fallback when captureStream is unsupported',()=>{
 });
 test('main lobby Cam-test includes calibration code and the physical camera selector',()=>{
   const html=fs.readFileSync(path.join(root,'index.html'),'utf8');
-  assert.match(html,/autozoom\/camera-calibration\.js\?v=20261211-guided2/);
+  assert.match(html,/autozoom\/camera-calibration\.js\?v=20261211-guided3/);
   assert.match(html,/autozoom\/zoom-cam\.js\?v=20261127-background1/);
   assert.match(html,/id="cameraTestCameraSelect"/);
 });
@@ -271,7 +271,7 @@ test('Cam-test offers zoom, draggable positioning, reset and optional inset guid
 
 test('Cam-test picture controls load after calibration and stay separate from detection',()=>{
   const html=fs.readFileSync(path.join(root,'index.html'),'utf8');
-  const i=html.indexOf('autozoom/camera-calibration.js?v=20261211-guided2');
+  const i=html.indexOf('autozoom/camera-calibration.js?v=20261211-guided3');
   const pic=html.indexOf('camera-picture.js?v=20261023-picture2');
   assert.ok(i>0&&pic>i);
   assert.match(html,/autozoom\/camera-calibration\.css\?v=20261027-turncal1/);
