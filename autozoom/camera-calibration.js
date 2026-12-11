@@ -338,7 +338,7 @@ function startPracticeRound(p){
   clearTimeout(p.timer);
   practiceStatus.textContent='Gjør klar kameraet. Vent før du kaster.';
   p.session.resetToT20();
-  p.timer=setTimeout(()=>{if(practiceState!==p)return;practiceStatus.textContent='Kast og hent pilene så ofte du vil. ZoomCam følger bildeendringer kontinuerlig.';},2200);
+  p.timer=setTimeout(()=>{if(practiceState!==p)return;practiceStatus.textContent='';},2200);
 }
 testButton.addEventListener('click',()=>{
   const config=Z.loadConfig(localStorage),physical=track();
