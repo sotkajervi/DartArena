@@ -7,7 +7,7 @@ test('Profile records load only on click, display all three periods and individu
  await p.setContent(html);await p.addStyleTag({content:fs.readFileSync('style.css','utf8')});await p.addStyleTag({content:fs.readFileSync('player-details.css','utf8')});
  await p.evaluate(()=>{
    const userId='11111111-1111-4111-8111-111111111111',opponent_id='22222222-2222-4222-8222-222222222222',match_id='33333333-3333-4333-8333-333333333333';
-   window.requests=0;window.fixture={userId,db:{rpc:async()=>{window.requests++;const row={opponent_id,opponent_name:'Nick',match_id,darts:15,checkout:130,played_at:'2026-12-10',leg_no:1,set_no:1,tournament:false,can_open:true};return {data:{periods:{'10':{average:63.42,matches:10,points:6342,darts:300},'50':{average:61.12,matches:50},all:{average:58.19,matches:110}},fastest:[row,{...row,leg_no:2,darts:18}],highest:[row]}}}}};
+   window.requests=0;window.fixture={userId,db:{rpc:async()=>{window.requests++;const row={opponent_id,opponent_name:'Nick',match_id,darts:15,checkout:130,played_at:'2026-12-10',leg_no:1,set_no:1,tournament:false,can_open:true};return {data:{periods:{'10':{average:63.42,matches:10,points:6342,darts:300},'50':{average:61.12,matches:50},all:{average:58.19,matches:110}},recent_matches:Array.from({length:50},(_,i)=>({...row,rn:i+1,average:i===0?72.15:49.21,points:501,darts:21,can_open:i!==1})),fastest:[row,{...row,leg_no:2,darts:18}],highest:[row]}}}}};
    window.DartArenaProfileLink={resolve:async()=>({[opponent_id]:'Preferred Name'}),valid:()=>true};
    document.querySelector('#profileStats').classList.remove('hidden');
  });
@@ -16,8 +16,14 @@ test('Profile records load only on click, display all three periods and individu
  a.equal(await p.evaluate(()=>requests),0);
  await p.locator('[data-profile-records="average"]').click();await p.locator('.profile-record-average strong').waitFor();
  a.equal(await p.locator('.profile-record-average strong').textContent(),'58.19');
- await p.getByRole('button',{name:'Siste 10',exact:true}).click();a.equal(await p.locator('.profile-record-average strong').textContent(),'63.42');
+ a.equal(await p.locator('.profile-average-match-list li').count(),50);
+ a.match(await p.locator('#profileRecordsBody').textContent(),/Viser siste 50 av 110 kamper/);
+ await p.getByRole('button',{name:'Siste 10',exact:true}).click();a.equal(await p.locator('.profile-record-average strong').textContent(),'63.42');a.equal(await p.locator('.profile-average-match-list li').count(),10);
  await p.getByRole('button',{name:'Siste 50',exact:true}).click();a.equal(await p.locator('.profile-record-average strong').textContent(),'61.12');
+ a.equal(await p.locator('.profile-average-match-list li').count(),50);
+ a.match(await p.locator('.profile-average-match-list li').first().textContent(),/72.15.*Preferred Name.*501 poeng.*21 piler/);
+ a.equal(await p.locator('.profile-average-match-list li').nth(1).getByRole('button').count(),0);
+ a.equal(await p.locator('.profile-average-match-list li').first().getByRole('button',{name:'Se statistikk'}).count(),1);
  await p.getByRole('button',{name:'Raskeste legs',exact:true}).click();a.equal(await p.locator('.profile-record-row').count(),2);
  a.match(await p.locator('.profile-record-row').first().textContent(),/15 piler.*Preferred Name/);
  await p.getByRole('button',{name:'Høyeste checkouts',exact:true}).click();a.equal(await p.locator('.profile-record-row').count(),1);
