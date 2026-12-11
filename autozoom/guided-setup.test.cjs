@@ -72,15 +72,16 @@ test('unified wizard starts without saved geometry and commits only after both d
  assert.match(s,/Z\.saveConfig\(localStorage,\{\.\.\.t\.config,\.\.\.offset\}\)/);
 });
 
-test('practice popup uses match compositor and explicit turn boundaries without saving calibration',()=>{
+test('practice popup uses match compositor and continuous tracking without saving calibration',()=>{
  const source=s.slice(s.indexOf('/* Local practice'),s.indexOf('loadFraming();updateHelp();\n})();'));
  assert.match(source,/Z\.create\(new MediaStream\(\[physical\]\),config\)/);
  assert.match(source,/practiceVideo\.srcObject=p\.session\.stream/);
- assert.match(source,/p\.session\.pauseTracking\(\)/);
+ assert.doesNotMatch(source,/p\.session\.pauseTracking\(\)/);
  assert.match(source,/p\.session\.resetToT20\(\)/);
  assert.match(source,/p\.session\?\.stop\(\)/);
  assert.match(source,/practiceVideo\.srcObject=null/);
- assert.match(source,/Bekreft tom skive/);
- assert.match(source,/Neste runde – skiva er tom/);
+ assert.doesNotMatch(source,/Bekreft tom skive|Avslutt runde|Neste runde/);
+ assert.match(source,/Nullstill til T20/);
+ assert.match(source,/practiceVideo\.srcObject=p\.session\.stream;\s*startPracticeRound\(p\)/);
  assert.doesNotMatch(source,/Z\.saveConfig|Z\.setSelected|physical\.stop\(/);
 });
