@@ -75,9 +75,13 @@ function render(){
  $('rivalStatus').textContent=game.finished?(game.hlegs>game.blegs?'Du vant kampen!':'AI Rival vant kampen!'):'Din tur · '+game.human+' igjen';
  $('rivalLog').replaceChildren(...game.log.map(t=>{const d=document.createElement('div');d.textContent=t;return d}));
 }
+let modelRequest=0;
 async function loadModel(id){
- $('rivalStart').disabled=true;model=null;
+ const request=++modelRequest;
+ $('rivalStart').disabled=true;model=null;modelSummary=null;
+ $('rivalModel').textContent=inEnglish()?'Loading player statistics…':'Laster spillerstatistikk…';
  const {data,error}=await db.from('match_throws').select('id,match_id,set_no,leg_no,visit_no,score,darts_used,is_checkout,matches!inner(game,game_variant)').eq('player_id',id).eq('matches.game',501).eq('matches.game_variant','x01').order('id',{ascending:false}).limit(2500);
+ if(request!==modelRequest)return;
  if(error){$('rivalModel').textContent='Kunne ikke lese 501-historikk: '+error.message;return}
  modelPlayer=profiles.find(p=>p.id===id);
  try{
@@ -88,6 +92,40 @@ async function loadModel(id){
   renderModelSummary();
  }catch(e){model=null;$('rivalModel').textContent=e.message||'Kunne ikke bygge AI-modellen.';return}
  $('rivalStart').disabled=false;
+}
+function initPlayerPicker(){
+ const root=$('rivalPicker'),sel=$('rivalPlayer'),trigger=$('rivalPickerTrigger'),pop=$('rivalPickerPop'),search=$('rivalPickerSearch'),list=$('rivalPickerList'),empty=$('rivalPickerEmpty');
+ if(!root||!sel||!trigger||!pop||!search||!list||!empty||!profiles.length)return;
+ const ordered=[...profiles].sort((a,b)=>Number(b.id===me)-Number(a.id===me)||a.username.localeCompare(b.username,inEnglish()?'en':'nb'));
+ const name=p=>p.username+(p.id===me?(inEnglish()?' (yourself)':' (deg selv)'):'');
+ const sync=()=>{$('rivalPickerValue').textContent=name(profiles.find(p=>p.id===sel.value)||ordered[0]);};
+ function close(focus=false){pop.hidden=true;trigger.setAttribute('aria-expanded','false');if(focus)trigger.focus();}
+ function renderRows(){
+  const q=search.value.trim().toLocaleLowerCase();
+  const matches=ordered.filter(p=>name(p).toLocaleLowerCase().includes(q));
+  list.replaceChildren(...matches.map(p=>{
+   const row=document.createElement('button');row.type='button';row.className='rival-picker-row';row.setAttribute('aria-pressed',String(p.id===sel.value));
+   const initials=document.createElement('span');initials.className='rival-picker-initials';initials.setAttribute('aria-hidden','true');initials.textContent=p.username.trim().split(/\s+/).slice(0,2).map(s=>Array.from(s)[0]||'').join('').toUpperCase();
+   const label=document.createElement('span');label.textContent=name(p);row.append(initials,label);
+   row.addEventListener('click',()=>{const changed=sel.value!==p.id;sel.value=p.id;sync();close(true);if(changed)sel.dispatchEvent(new Event('change',{bubbles:true}));});return row;
+  }));empty.hidden=matches.length!==0;
+ }
+ function translate(){const s=inEnglish()?'Search players':'Søk etter spiller';search.placeholder=s+'…';search.setAttribute('aria-label',s);empty.textContent=inEnglish()?'No players found.':'Ingen spillere funnet.';sync();if(!pop.hidden)renderRows();}
+ function open(){search.value='';translate();renderRows();pop.hidden=false;trigger.setAttribute('aria-expanded','true');search.focus();}
+ trigger.addEventListener('click',()=>pop.hidden?open():close(true));
+ search.addEventListener('input',renderRows);
+ root.addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&!pop.hidden){e.preventDefault();close(true);return;}
+  if(pop.hidden&&e.target===trigger&&e.key==='ArrowDown'){e.preventDefault();open();return;}
+  if(pop.hidden)return;
+  const rows=[...list.querySelectorAll('button')],i=rows.indexOf(document.activeElement);
+  if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();const n=e.key==='ArrowDown'?i+1:i-1;if(n<0){search.focus();return;}rows[Math.min(n,rows.length-1)]?.focus();}
+  if(e.key==='Enter'&&e.target===search&&rows.length===1){e.preventDefault();rows[0].click();}
+ });
+ document.addEventListener('pointerdown',e=>{if(!root.contains(e.target))close();});
+ root.addEventListener('focusout',e=>{if(e.relatedTarget&&!root.contains(e.relatedTarget))close();});
+ sel.addEventListener('change',sync);document.addEventListener('dartarena:languagechange',translate);
+ translate();trigger.hidden=false;trigger.disabled=false;sel.hidden=true;
 }
 async function init(){
  const {data:{session}}=await db.auth.getSession();
@@ -103,6 +141,7 @@ async function init(){
  profiles=(data||[]).filter(p=>p.username&&!["d32a4234-68fa-4c94-a0b0-2aff4831344a","049fdb78-ee46-41cb-a25f-a48d90a028e5"].includes(p.id));
  const sel=$('rivalPlayer');sel.replaceChildren(...profiles.map(p=>{const o=document.createElement('option');o.value=p.id;o.textContent=p.username+(p.id===me?' (deg selv)':'');return o}));
  sel.value=profiles.some(p=>p.id===me)?me:profiles[0]?.id||'';
+ initPlayerPicker();
  if(sel.value)await loadModel(sel.value);
 }
 $('rivalPlayer').addEventListener('change',e=>loadModel(e.target.value));
