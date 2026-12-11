@@ -35,10 +35,11 @@
 .fx-studio-cup small{display:block;color:#74a8af;margin-bottom:7px}
 .fx-studio-note{font-size:12px;color:#9cb0b7}
 @media(max-width:630px){.fx-studio-toggles{grid-template-columns:1fr}.fx-studio-grid{gap:7px}.fx-studio-panel{padding:12px}.fx-studio-player{padding:12px 7px}.fx-studio-camera{height:90px}.fx-studio-cup{gap:8px}.fx-studio-player strong{font-size:12px}}
+[hidden]{display:none!important}
 </style></head><body>
 <header><div class="brand"><a href="./" aria-label="DartArena"><img class="brand-logo" src="./assets/dartarena-logo.jpg?v=20261009-global1" width="420" height="116" alt="DartArena"></a></div><div class="live"><i></i> FX STUDIO</div></header>
-<main class="fx-studio">
-  <div class="fx-studio-top"><div><small>DESIGNTEST • KUN DEMO</small><h1>DartArena FX Studio</h1><p>Prøv effektene med simulerte resultater. Dette lagrer ingen kamper og endrer ingen turneringer.</p></div><a class="outline" href="./scoringarena.html">Til ScoringArena</a></div>
+<p id="fxOwnerStatus" role="status" style="padding:20px">Kontrollerer Owner-tilgang…</p><main class="fx-studio" id="fxOwnerStudio" hidden>
+  <div class="fx-studio-top"><div><small>DESIGNTEST • KUN DEMO</small><h1>DartArena FX Studio</h1><p>Prøv effektene med simulerte resultater. Dette lagrer ingen kamper og endrer ingen turneringer.</p></div><a class="outline" href="./admin-center.html">Til Admin Center</a></div>
   <section class="fx-studio-panel" aria-labelledby="studioFxTitle"><h2 id="studioFxTitle">Velg effektene du vil teste</h2>
   <p class="fx-studio-note">Slå hver effekt av eller på uavhengig av de andre. Velg Cinematic under for å kunne se alle seks. Valgene gjelder bare dette testrommet.</p>
   <div class="fx-studio-toggles" id="studioFxChoices" role="group" aria-label="Individuelle FX-brytere">
@@ -70,10 +71,20 @@
     <p class="fx-studio-note">Cup-effekter vises fra Normal og utløses bare av bekreftet resultat i et faktisk cupoppsett. Her simuleres bekreftelsen lokalt.</p>
   </section>
 </main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.2/dist/umd/supabase.js" integrity="sha384-Rj26LVGvoeRVR6+mwQmFfcR3QOBEwT+ZmuCWpuiqeTzJpCs0ER4ITAWGb4Hiy3Ok" crossorigin="anonymous"></script>
 <script src="./fx-live.js?v=20261023-sweep2"></script>
 <script>
-(function(){
+(async function(){
 'use strict';
+const studio=document.getElementById('fxOwnerStudio'),status=document.getElementById('fxOwnerStatus');
+try{
+ const db=window.supabase.createClient('https://jqpxlbhwvskhjbqrbidk.supabase.co','sb_publishable_aqx1Q36C3cznImJ5KMDk3w_I1uUTHQK');
+ const {data,error}=await db.auth.getSession();if(error||!data?.session?.user)throw Error('Owner access required');
+ const owner=await db.rpc('is_owner');if(owner.error||owner.data!==true)throw Error('Owner access required');
+ db.auth.onAuthStateChange((event,session)=>{if(event==='SIGNED_OUT'||session?.user?.id!==data.session.user.id){studio.hidden=true;location.replace('./index.html');}});
+ studio.hidden=false;status.hidden=true;
+}catch{status.textContent='Kun Owner har tilgang til FX Studio.';return;}
+
 const FX=window.DartArenaFXLive,$=id=>document.getElementById(id);
 const score={'p1':501,'p2':501};let turn='p1',seq=0;
 const STUDIO_KEY='dartarena-fx-studio-settings-v1';
