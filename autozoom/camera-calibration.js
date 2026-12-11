@@ -204,11 +204,11 @@ document.getElementById('cameraTestBtn')?.addEventListener('click',()=>{loadFram
    offsets. Only Save commits offsets; cancelling leaves configuration intact. */
 const wizard=document.createElement('section');
 wizard.className='cam-zoom-framing';
-wizard.innerHTML='<div class="cam-zoom-framing-header"><strong>ZOOMCAM • TESTVEIVISER</strong><span>Beta</span></div><button type="button" class="primary wide" id="camWizardStart">Start steg-for-steg test</button><dialog id="camWizardBody" aria-labelledby="camWizardTitle" style="width:min(780px,94vw);max-height:90dvh;overflow:auto;box-sizing:border-box;background:#101b24;color:#eefaff;border:1px solid #28747b;border-radius:16px;padding:20px;box-shadow:0 0 0 100vmax rgba(0,0,0,.65)"><h2 id="camWizardTitle" style="margin:0 0 10px;color:#00eaf4">ZoomCam-kalibrering</h2><p style="font-weight:700;color:#ffcf80">Viktig: La pil 1 stå i skiva helt til pil 2 er godkjent og testen er lagret.</p><p style="font-size:1.1rem;font-weight:700;min-height:3em" id="camWizardStatus" role="status" aria-live="polite"></p><canvas id="camWizardImage" width="640" height="360" style="display:block;width:100%;height:auto;cursor:crosshair;touch-action:manipulation;border:1px solid #28747b;border-radius:10px" aria-label="Klikk på pilens faktiske innslagspunkt i skiva"></canvas><p id="camWizardStats" class="muted compact"></p><div class="cam-zoom-row"><button type="button" class="outline" id="camWizardArm">Klar for testpil 1</button><button type="button" class="primary" id="camWizardAccept" disabled>Godkjenn pil 1</button><button type="button" class="outline" id="camWizardRetry">Prøv på nytt</button><button type="button" class="primary" id="camWizardSave" disabled>Lagre og fullfør</button><button type="button" class="outline" id="camWizardCancel">Avbryt</button></div></dialog>';
+wizard.innerHTML='<div class="cam-zoom-framing-header"><strong>ZOOMCAM • TESTVEIVISER</strong><span>Beta</span></div><button type="button" class="primary wide" id="camWizardStart">Start steg-for-steg test</button><dialog id="camWizardBody" aria-labelledby="camWizardTitle" style="width:min(780px,94vw);max-height:90dvh;overflow:auto;box-sizing:border-box;background:#101b24;color:#eefaff;border:1px solid #28747b;border-radius:16px;padding:20px;box-shadow:0 0 0 100vmax rgba(0,0,0,.65)"><button type="button" class="outline" id="camWizardCancel" aria-label="Avbryt kalibrering" style="float:right;min-width:36px;padding:6px 12px">×</button><h2 id="camWizardTitle" style="margin:0 0 10px;color:#00eaf4">ZoomCam-kalibrering</h2><p style="font-weight:700;color:#ffcf80">Viktig: La pil 1 stå i skiva helt til pil 2 er godkjent og testen er lagret.</p><p style="font-size:1.1rem;font-weight:700;min-height:3em" id="camWizardStatus" role="status" aria-live="polite"></p><canvas id="camWizardImage" width="640" height="360" style="display:block;width:100%;height:auto;cursor:crosshair;touch-action:manipulation;border:1px solid #28747b;border-radius:10px" aria-label="Klikk på pilens faktiske innslagspunkt i skiva"></canvas><p id="camWizardStats" class="muted compact"></p><div class="cam-zoom-row"><button type="button" class="outline" id="camWizardArm">Bekreft tom skive</button><button type="button" class="primary" id="camWizardAccept" disabled>Godkjenn pil 1</button><button type="button" class="outline" id="camWizardRetry">Prøv på nytt</button><button type="button" class="primary" id="camWizardSave" disabled>Lagre og fullfør</button></div></dialog>';
 tools.insertBefore(wizard,framingPanel);
 const wq=id=>wizard.querySelector('#'+id);
 const wBody=wq('camWizardBody'),wStatus=wq('camWizardStatus'),wStats=wq('camWizardStats'),wCanvas=wq('camWizardImage'),wCtx=wCanvas.getContext('2d');
-const wArm=wq('camWizardArm'),wAccept=wq('camWizardAccept'),wSave=wq('camWizardSave');
+const wArm=wq('camWizardArm'),wAccept=wq('camWizardAccept'),wSave=wq('camWizardSave'),wRetry=wq('camWizardRetry');
 let trial=null;
 const average=values=>values.reduce((sum,value)=>sum+value,0)/values.length;
 function wizardStop(){
@@ -239,13 +239,20 @@ function wizardPrompt(){
   const t=trial;if(!t)return;
   const n=t.samples.length+1;
   wStats.textContent='Testpil '+n+' av 2';
-  wArm.hidden=t.phase!=='empty';wArm.disabled=t.phase!=='empty';
-  wAccept.hidden=n!==1;wAccept.disabled=t.phase!=='review'||!t.corrected;
-  wSave.hidden=n!==2;wSave.disabled=t.phase!=='review'||!t.corrected;
-  if(t.phase==='empty')wStatus.textContent='Steg 1 av 2: Tøm skiva. Trykk Klar for testpil 1, kast én pil og la den stå.';
+  const ready=t.phase==='empty'||t.phase==='retry';
+  const review=t.phase==='review';
+  const retry=t.phase==='throw'||review;
+  // Explicit display also overrides global button styling that can defeat hidden.
+  const visible=(button,show)=>{button.hidden=!show;button.style.display=show?'':'none'};
+  visible(wArm,ready);wArm.disabled=!ready;
+  wArm.textContent=n===1?'Bekreft tom skive':'Bekreft at kun pil 1 står igjen';
+  visible(wRetry,retry);wRetry.textContent='Prøv pil '+n+' på nytt';
+  visible(wAccept,n===1&&review&&!!t.corrected);wAccept.disabled=!review||!t.corrected;
+  visible(wSave,n===2&&review&&!!t.corrected);wSave.disabled=!review||!t.corrected;
+  if(ready)wStatus.textContent=n===1?'Tøm skiva og trykk Bekreft tom skive.':'Ta ut KUN pil 2. La pil 1 stå. Bekreft når du er klar.';
   if(t.phase==='arming')wStatus.textContent=n===1?'Gjør klar kameraet. Ikke kast ennå.':'La pil 1 stå! Gjør klar kameraet for pil 2. Ikke kast ennå.';
-  if(t.phase==='throw')wStatus.textContent=n===1?'Kast første pil nå. La den stå i skiva.':'Kast neste pil nå. La første pil stå i skiva.';
-  if(t.phase==='review')wStatus.textContent=n===1?'Trykk på pilspissen i det store bildet. Godkjenn pil 1, men la den stå i skiva.':'Finjustering: Trykk på spissen til pil 2 i zoomutsnittet. Trykk deretter Lagre og fullfør.';
+  if(t.phase==='throw')wStatus.textContent=n===1?'Kast første pil nå. La den stå i skiva.':'Kast pil 2 nå. La pil 1 stå i skiva.';
+  if(review)wStatus.textContent=n===1?'Trykk på spissen til pil 1 i det store bildet. Godkjenn og la pilen stå.':'Trykk på spissen til pil 2 i zoomutsnittet. Lagre, eller prøv kun pil 2 på nytt.';
 }
 wq('camWizardStart').addEventListener('click',()=>{
   const config=Z.loadConfig(localStorage),physical=track();
@@ -272,9 +279,9 @@ function armWizard(){
     // The new reference includes the first dart for test 2.
     t.session.resetToT20();
     t.timer=setTimeout(()=>{if(trial===t&&t.phase==='arming'){t.phase='throw';wizardPrompt();}},2200);
-  }catch(error){t.session?.stop();t.session=null;t.phase='retry';wizardPrompt();wStatus.textContent='Kunne ikke starte ZoomCam. Trykk Prøv på nytt: '+error.message;}
+  }catch(error){t.session?.stop();t.session=null;t.phase='retry';wizardPrompt();wStatus.textContent='Kunne ikke starte ZoomCam. Bekreft skiva for å prøve igjen: '+error.message;}
 }
-wArm.addEventListener('click',()=>{if(trial?.phase==='empty')armWizard()});
+wArm.addEventListener('click',()=>{if(trial&&['empty','retry'].includes(trial.phase))armWizard()});
 wCanvas.addEventListener('click',event=>{
   const t=trial;if(!t||t.phase!=='review'||!t.raw)return;
   const rect=wCanvas.getBoundingClientRect();
@@ -298,8 +305,10 @@ wAccept.addEventListener('click',()=>{
 });
 wq('camWizardRetry').addEventListener('click',()=>{
   const t=trial;if(!t)return;
-  // Restart both samples so removal cannot be interpreted as a new dart.
-  clearTimeout(t.timer);t.session?.stop();t.session=null;t.samples=[];t.draft=Z.hitOffsetOf(t.config);t.raw=null;t.corrected=null;t.phase='empty';wizardPrompt();
+  // Keep the approved first sample and draft correction when retrying dart 2.
+  // Wait for explicit confirmation after removal before capturing a new baseline.
+  clearTimeout(t.timer);t.session?.stop();t.session=null;
+  t.raw=null;t.corrected=null;t.crop=null;t.phase='retry';wizardPrompt();
 });
 wSave.addEventListener('click',()=>{
   const t=trial;if(!t||t.samples.length!==1)return;
