@@ -35,3 +35,28 @@ test('modal warns before first dart and maps second dart crop back to source coo
  assert.match(s,/crop\.y\+\(event\.clientY-rect\.top\)\/rect\.height\*crop\.height/);
  assert.match(s,/wCtx\.drawImage\(video,crop\.x,crop\.y,crop\.width,crop\.height,0,0,w,h\)/);
 });
+
+test('retry preserves approved first dart and waits for removal confirmation',()=>{
+ const handler=s.slice(s.indexOf("wq('camWizardRetry').addEventListener"),s.indexOf("wSave.addEventListener"));
+ assert.match(handler,/t\.session\?\.stop\(\)/);
+ assert.match(handler,/t\.raw=null;t\.corrected=null;t\.crop=null;t\.phase='retry'/);
+ assert.doesNotMatch(handler,/t\.samples\s*=|t\.draft\s*=|armWizard\(/);
+ assert.match(s,/Bekreft at kun pil 1 står igjen/);
+ assert.match(s,/\['empty','retry'\]\.includes\(trial\.phase\)/);
+ assert.match(s,/button\.style\.display=show\?'':'none'/);
+ assert.match(s,/visible\(wRetry,retry\)/);
+ assert.match(s,/visible\(wSave,n===2&&review&&!!t\.corrected\)/);
+ const code=handler.slice(handler.indexOf('()=>{')+5,handler.lastIndexOf('});'));
+ for(const samples of [[],[{dx:.1,dy:.2}]]){
+   const draft={hitOffsetX:.1,hitOffsetY:.2};
+   let stopped=0,prompted=0;
+   const trial={samples,draft,session:{stop(){stopped++}},raw:{},corrected:{},crop:{},phase:'review'};
+   vm.runInNewContext('(function()'+code+'})()', {trial,clearTimeout(){},wizardPrompt(){prompted++}});
+   assert.equal(trial.samples,samples);
+   assert.equal(trial.draft,draft);
+   assert.equal(trial.phase,'retry');
+   assert.equal(trial.raw,null);
+   assert.equal(stopped,1);
+   assert.equal(prompted,1);
+ }
+});
