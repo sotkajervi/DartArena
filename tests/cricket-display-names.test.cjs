@@ -79,3 +79,19 @@ test('X01 names are resolved for both players in scoreboard, title and cameras',
  }
  for(const path of ['challenge-same-page-handoff-dev.js','tournament-same-page-handoff-dev.js'])assert.match(fs.readFileSync(path,'utf8'),/match\.js\?v=20261211-displaynames1/);
 });
+
+ test('Tournament waiting room respects preferred names on both sides, cameras and ready labels',async()=>{
+ const src=fs.readFileSync('tournament-match-room.js','utf8'),start=src.indexOf("const {data:profiles}=await db.from('profiles').select('id,username')"),end=src.indexOf('setReadyUi();',start);
+ assert.ok(start>=0&&end>start);
+ for(const [self,mode] of [[0,'full'],[1,'nick'],[1,'both']]){
+ const nodes=new Map(),$=id=>{if(!nodes.has(id))nodes.set(id,{dataset:{},textContent:'',attrs:{},setAttribute(k,v){this.attrs[k]=v}});return nodes.get(id)};
+ const db={from(table){return{select(){return this},async in(){return table==='profiles'?{data:players}:{data:[{user_id:ids[0],full_name:'Full A',display_mode:'full'},{user_id:ids[1],full_name:'Full B',display_mode:mode}]}}}}};
+ const ctx={window:{DartArenaProfileLink:link},db,$,tm:{player1_id:ids[0],player2_id:ids[1],best_of:5},me:ids[self],other:ids[1-self],names:{}};
+ await vm.runInNewContext('(async()=>{'+src.slice(start,end)+'})()',ctx);
+ const expected=['Full A',mode==='nick'?'NickB':mode==='both'?'Full B «NickB»':'Full B'];
+ assert.equal($('roomTitle').textContent,expected.join(' vs '));
+ for(const id of ['localVideoName','localReadyName']){assert.equal($(id).textContent,expected[self]);assert.equal($(id).dataset.userId,ids[self]);}
+ for(const id of ['remoteVideoName','remoteReadyName']){assert.equal($(id).textContent,expected[1-self]);assert.equal($(id).dataset.userId,ids[1-self]);}
+ }
+ const html=fs.readFileSync('tournament-match-room.html','utf8');assert.ok(html.indexOf('profile-name-link.js')<html.indexOf('tournament-match-room.js?v=20261211-displaynames1'));
+ });
