@@ -384,14 +384,14 @@ test('Online 501: explicit Owner choice, checked score revision, pending lock, o
    await p.reload();
    await p.waitForFunction(()=>document.querySelector('#saDetails summary strong')?.textContent==='SEER · Helper');
    await p.waitForFunction(()=>window.socketCount===1);
-   const old=await p.evaluate(()=>{
-     const archive=window.DartArenaSeerCore.createLogArchive(localStorage,'me');
-     return archive.list().find(s=>archive.read(s.id)?.events.some(e=>e.event==='connected'))?.id;
+   const old=await p.evaluate(async()=>{
+     const archive=window.DartArenaSeerCore.createPersistentLogArchive(localStorage,'me',indexedDB);
+     for(const s of await archive.list())if((await archive.read(s.id))?.events.some(e=>e.event==='connected'))return s.id;
    });
    a.ok(old,'Connected event persisted before page unload');
    await p.reload();
    await p.waitForFunction(()=>document.querySelector('#saDetails summary strong')?.textContent==='SEER · Helper');
-   const history=await p.evaluate(id=>window.DartArenaSeerCore.createLogArchive(localStorage,'me').read(id),old);
+   const history=await p.evaluate(id=>window.DartArenaSeerCore.createPersistentLogArchive(localStorage,'me',indexedDB).read(id),old);
    a.ok(history.events.some(e=>e.event==='connected'));
    a.deepEqual(errors,[]);await p.close();
   }
