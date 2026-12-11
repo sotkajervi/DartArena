@@ -72,8 +72,11 @@ function fmtDate(value){
 function pct(v){return `${Number(v||0).toFixed(1)}%`}
 function metric(v,digits=2){return Number(v||0)>0?Number(v).toFixed(digits):'–'}
 function openPlayer(id){location.href=`player.html?id=${encodeURIComponent(id)}`}
+const directoryName=row=>row.displayName||row.username||'';
+const testNames=new Set(['datest1','datest2']);
+const isTestName=name=>testNames.has(String(name||'').toLowerCase().replace(/\s+/g,''));
 function sortValue(row,sort){
-  if(sort.field==='username')return String(row.username||'').toLocaleLowerCase('nb-NO');
+  if(sort.field==='username')return String(directoryName(row)).toLocaleLowerCase('nb-NO');
   const n=Number(row[sort.field]);
   if(sort.field==='fastest_leg'&&(!Number.isFinite(n)||n<=0))return Number.POSITIVE_INFINITY;
   return Number.isFinite(n)?n:0;
@@ -87,7 +90,7 @@ function sortedRows(){
     if(typeof av==='string')diff=av.localeCompare(bv,'nb-NO',{sensitivity:'base'});
     else diff=av-bv;
     if(sort.dir==='desc')diff*=-1;
-    return diff||String(a.username||'').localeCompare(String(b.username||''),'nb-NO',{sensitivity:'base'});
+    return diff||String(directoryName(a)).localeCompare(String(directoryName(b)),'nb-NO',{sensitivity:'base'});
   });
 }
 function selectedMetric(){
@@ -109,7 +112,7 @@ function render(){
     return;
   }
   $('playerDirectory').innerHTML=rows.map((p,index)=>`<article class="directory-row${selected?' directory-extra-metric':''}${staff&&statusReady&&activeSuspension(p.user_id)?' directory-row-suspended':''}" role="link" tabindex="0" data-player-id="${p.user_id}">
-    <div class="directory-player"><div class="directory-avatar" data-avatar-id="${esc(p.user_id)}">${esc((p.username||'?')[0].toUpperCase())}</div><div class="directory-identity"><div class="directory-name-row"><div class="directory-name player-name" data-da-display-id="${esc(p.user_id)}" data-user-id="${esc(p.user_id)}" data-no-i18n>${esc(p.username||'Spiller')}</div></div><div class="directory-sub"><span class="directory-rank">#${index+1}</span>Registrert ${fmtDate(p.registered_at)}</div>${moderationBadge(p.user_id)}</div></div>
+    <div class="directory-player"><div class="directory-avatar" data-avatar-id="${esc(p.user_id)}">${esc((directoryName(p)||'?')[0].toUpperCase())}</div><div class="directory-identity"><div class="directory-name-row"><div class="directory-name player-name" data-da-display-id="${esc(p.user_id)}" data-user-id="${esc(p.user_id)}" data-da-original-name="${esc(p.username||'Spiller')}" data-no-i18n>${esc(directoryName(p)||'Spiller')}</div></div><div class="directory-sub"><span class="directory-rank">#${index+1}</span>Registrert ${fmtDate(p.registered_at)}</div>${moderationBadge(p.user_id)}</div></div>
     <div class="directory-stat"><small>501-kamper</small><strong>${Number(p.matches||0)}</strong></div>
     <div class="directory-stat${secondary('win_pct')}"><small>Seier</small><strong>${pct(p.win_pct)}</strong></div>
     <div class="directory-stat avg${secondary('x01_avg')}"><small>501 AVG</small><strong>${metric(p.x01_avg)}</strong></div>
@@ -135,7 +138,10 @@ async function loadPlayers(query=''){
   const {data,error}=await db.rpc('get_player_directory_stats',{p_search:query,p_limit:500});
   if(request!==requestNo)return;
   if(error)throw error;
-  allRows=(data||[]).filter(p=>!["d32a4234-68fa-4c94-a0b0-2aff4831344a","049fdb78-ee46-41cb-a25f-a48d90a028e5"].includes(p.user_id));
+  const rows=(data||[]).filter(p=>!["d32a4234-68fa-4c94-a0b0-2aff4831344a","049fdb78-ee46-41cb-a25f-a48d90a028e5"].includes(p.user_id)&&!isTestName(p.username));
+  const names=await window.DartArenaProfileLink?.resolve(db,rows.map(p=>({id:p.user_id,username:p.username})))||{};
+  if(request!==requestNo)return;
+  allRows=rows.map(p=>({...p,displayName:names[p.user_id]||p.username})).filter(p=>!isTestName(p.displayName));
   render();
 }
 
