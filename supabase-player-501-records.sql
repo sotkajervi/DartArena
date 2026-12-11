@@ -47,6 +47,13 @@ as $$
      left join recent r on p.n is null or r.rn<=p.n
      group by p.period
    ) s
+ ), recent_matches as (
+   select a.rn,a.match_id,a.points,a.darts,round(a.points*3/nullif(a.darts,0),2) average,
+          e.played_at,e.opponent_id,coalesce(p.username,'Player') opponent_name,e.tournament,
+          (e.tournament or auth.uid() in (p_user_id,e.opponent_id)) can_open
+   from recent a join eligible e on e.id=a.match_id
+   left join public.profiles p on p.id=e.opponent_id
+   where a.rn<=50
  ), won_legs as (
    select match_id,set_no,leg_no,sum(darts)::integer darts,max(score) filter(where is_checkout)::integer checkout
    from visits group by match_id,set_no,leg_no
@@ -63,6 +70,7 @@ as $$
  )
  select case when auth.uid() is null then null else jsonb_build_object(
    'periods',(select data from periods),
+   'recent_matches',coalesce((select jsonb_agg(to_jsonb(m) order by rn) from recent_matches m),'[]'::jsonb),
    'fastest',coalesce((select jsonb_agg(to_jsonb(f) order by darts,played_at desc nulls last,match_id,set_no,leg_no) from fastest f),'[]'::jsonb),
    'highest',coalesce((select jsonb_agg(to_jsonb(h) order by checkout desc,played_at desc nulls last,match_id,set_no,leg_no) from highest h),'[]'::jsonb)
  ) end;
