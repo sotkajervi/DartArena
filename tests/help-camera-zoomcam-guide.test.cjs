@@ -19,18 +19,18 @@ test('Camera help chapters are linked, unique, and searchable',()=>{
   assert.match(help,/\.help-steps,\.help-two-col\{grid-template-columns:1fr\}/);
 });
 
-test('Calibrating zoom-cam is explained in the order Bull then D20 with automatic saving',()=>{
+test('Calibrating zoom-cam is explained in the order Bull then D20 with final saving',()=>{
   const bull=help.indexOf('Klikk først midt i <strong>Bull</strong>');
   const d20=help.indexOf('deretter midt i <strong>D20</strong>');
   assert.ok(bull>0&&d20>bull);
-  assert.match(help,/Kalibreringen lagres automatisk/);
-  assert.match(help,/Du trenger ikke trykke «Ferdig»/);
-  assert.match(camera,/const settings=Z\.calibration\(video,bull,pt,deviceId\(\)\)/);
+  assert.match(help,/Hele kalibreringen lagres når du trykker/);
+  assert.match(help,/Avbryter du, beholdes tidligere kalibrering/);
+  assert.match(camera,/const settings=Z\.calibration\(video,t\.bull,pt,t\.device\)/);
   assert.match(camera,/Z\.saveConfig\(localStorage,/);
 });
 
 test('Help describes guided two-dart correction instead of removed manual controls',()=>{
-  assert.match(help,/Start steg-for-steg test/);
+  assert.match(help,/Fortsett i samme popup/);
   assert.match(help,/La pil 1 stå i skiva/);
   assert.match(help,/Lagre og fullfør/);
   assert.match(camera,/wBody\.showModal\(\)/);
