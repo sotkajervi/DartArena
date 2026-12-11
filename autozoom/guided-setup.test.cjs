@@ -60,3 +60,14 @@ test('retry preserves approved first dart and waits for removal confirmation',()
    assert.equal(prompted,1);
  }
 });
+
+test('unified wizard starts without saved geometry and commits only after both darts',()=>{
+ assert.doesNotMatch(s,/camWizardStart/);
+ assert.match(s,/trial=\{config:null,physical,width,height/);
+ assert.match(s,/phase:'bull'/);
+ assert.match(s,/t\.bull=pt;t\.phase='d20'/);
+ assert.match(s,/Z\.calibration\(video,t\.bull,pt,t\.device\)/);
+ assert.match(s,/t\.config=\{\.\.\.settings,\.\.\.framing/);
+ assert.match(s,/t\.phase='empty';wizardPrompt\(\);return/);
+ assert.match(s,/Z\.saveConfig\(localStorage,\{\.\.\.t\.config,\.\.\.offset\}\)/);
+});
