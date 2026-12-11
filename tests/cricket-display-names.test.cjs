@@ -95,3 +95,13 @@ test('X01 names are resolved for both players in scoreboard, title and cameras',
  }
  const html=fs.readFileSync('tournament-match-room.html','utf8');assert.ok(html.indexOf('profile-name-link.js')<html.indexOf('tournament-match-room.js?v=20261211-displaynames1'));
  });
+
+for(const path of ['half-it.js','half-it-standard.js','sixty-one-match.js','jdc-match.js'])test(path+' resolves public name preferences',async()=>{
+ const src=fs.readFileSync(path,'utf8'),start=src.indexOf('names=window.DartArenaProfileLink?.resolve'),end=src.indexOf(';',start);assert.ok(start>=0&&end>start);
+ for(const mode of ['full','nick','both']){
+ const db={from(){return{select(){return this},async in(){return{data:[{user_id:ids[0],full_name:'Full A',display_mode:'full'},{user_id:ids[1],full_name:'Full B',display_mode:mode}]}}}}};
+ const ctx={window:{DartArenaProfileLink:link},db,p:players,names:{}};
+ await vm.runInNewContext('(async()=>{'+src.slice(start,end+1)+'})()',ctx);
+ assert.equal(ctx.names[ids[0]],'Full A');assert.equal(ctx.names[ids[1]],mode==='full'?'Full B':mode==='nick'?'NickB':'Full B «NickB»');
+ }
+});
