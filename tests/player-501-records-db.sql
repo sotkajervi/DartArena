@@ -36,10 +36,15 @@ begin
  if (r#>>'{periods,10,average}')::numeric<>150.30 or (r#>>'{periods,all,average}')::numeric<>round(52*1002*3.0/(10*20+42*23),2) then raise exception 'weighted averages: %',r->'periods'; end if;
  if jsonb_array_length(r->'fastest')<>99 or jsonb_array_length(r->'highest')<>99 then raise exception 'top 99 cap'; end if;
  if (r#>>'{fastest,0,darts}')::int<>9 or (r#>>'{highest,0,checkout}')::int<>141 then raise exception 'sort order'; end if;
+ if jsonb_array_length(r->'recent_matches')<>50 then raise exception 'recent match cap'; end if;
+ if (r#>>'{recent_matches,0,match_id}')::uuid<>md5('52')::uuid or (r#>>'{recent_matches,49,match_id}')::uuid<>md5('3')::uuid then raise exception 'recent order'; end if;
+ if (r#>>'{recent_matches,0,average}')::numeric<>150.30 or (r#>>'{recent_matches,0,points}')::int<>1002 or (r#>>'{recent_matches,0,darts}')::int<>20 then raise exception 'per-match calculation'; end if;
+ if (r#>>'{recent_matches,0,can_open}')::boolean then raise exception 'recent match access'; end if;
  if (r#>>'{fastest,0,can_open}')::boolean then raise exception 'unrelated online spectator link'; end if;
  perform set_config('request.jwt.claim.sub','11111111-1111-4111-8111-111111111111',true);
  r:=public.get_player_501_records('11111111-1111-4111-8111-111111111111');
+ if not (r#>>'{recent_matches,0,can_open}')::boolean then raise exception 'participant missing recent link'; end if;
  if not (r#>>'{fastest,0,can_open}')::boolean then raise exception 'participant missing link'; end if;
  r:=public.get_player_501_records('33333333-3333-4333-8333-333333333333');
- if r#>'{periods,all,average}' <> 'null'::jsonb or jsonb_array_length(r->'fastest')<>0 then raise exception 'empty player'; end if;
+ if r#>'{periods,all,average}' <> 'null'::jsonb or jsonb_array_length(r->'fastest')<>0 or jsonb_array_length(r->'recent_matches')<>0 then raise exception 'empty player'; end if;
 end $$;
