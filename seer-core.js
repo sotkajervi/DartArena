@@ -1035,7 +1035,8 @@
    }
    function append(id,seq,event){
      const m=pattern.exec(id);
-     if(failed||!m||!Number.isSafeInteger(seq)||seq<1)return false;
+     if(!m||!Number.isSafeInteger(seq)||seq<1)return false;
+     if(failed){fail(id);return false}
      // Snapshot at enqueue time. In particular, don't mutate capture data or
      // defer serialization until after a manual correction.
      let value;try{value=JSON.stringify(event);if(typeof value!=='string')throw Error('Invalid event')}catch{fail(id);return false}
@@ -1079,7 +1080,7 @@
      if(!pattern.test(id))return;
      await settle();await erase(id);legacy.remove(id);
    }
-   return Object.freeze({newSession,append,list,read,remove,prune:settle});
+   return Object.freeze({newSession,append,list,read,remove,async prune(){await settle();await prune();legacy.prune()}});
  }
 
  // The game hosts retain their existing validation and checked commits. Only
