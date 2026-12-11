@@ -6,6 +6,6 @@
 .da-page-head .da-page-icon{width:56px;height:56px;flex:0 0 56px;display:grid;place-items:center;border:1px solid rgba(0,234,244,.36);border-radius:16px;background:radial-gradient(circle at 50% 30%,rgba(0,234,244,.2),rgba(0,234,244,.025));box-shadow:0 0 23px rgba(0,234,244,.12);color:#00eaf4}
 .da-page-head .da-page-icon svg{width:30px;height:30px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 0 5px rgba(0,234,244,.55))}
 .da-page-head .da-page-title-copy small{display:block;color:#00eaf4;font-size:11px!important;line-height:1.3;font-weight:900;letter-spacing:.14em!important;text-transform:uppercase}
-.da-page-head .da-page-title-copy h1{font-family:inherit;font-size:clamp(26px,4vw,38px)!important;line-height:1.1;font-weight:900;letter-spacing:.015em;margin:4px 0 0;text-transform:uppercase;overflow-wrap:anywhere}
+.da-page-head .da-page-title-copy h1{font-family:inherit;font-size:clamp(24px,3.5vw,32px)!important;line-height:1.15;font-weight:800;letter-spacing:-.015em;margin:4px 0 0;text-transform:none;overflow-wrap:anywhere}
 .da-page-head .da-page-copy>p{font-size:13px!important;line-height:1.5;margin:10px 0 0;color:var(--muted,#a8bdc1);max-width:760px}
 @media(max-width:760px){.da-page-head.da-page-head{align-items:flex-start;flex-direction:column;gap:12px;margin-bottom:18px}.da-page-head .da-page-title-row{gap:12px}.da-page-head .da-page-icon{width:48px;height:48px;flex-basis:48px}.da-page-head .da-page-icon svg{width:26px;height:26px}}
