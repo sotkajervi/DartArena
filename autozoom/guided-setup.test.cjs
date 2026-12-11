@@ -51,7 +51,7 @@ test('retry preserves approved first dart and waits for removal confirmation',()
    const draft={hitOffsetX:.1,hitOffsetY:.2};
    let stopped=0,prompted=0;
    const trial={samples,draft,session:{stop(){stopped++}},raw:{},corrected:{},crop:{},phase:'review'};
-   vm.runInNewContext('(function()'+code+'})()', {trial,clearTimeout(){},wizardPrompt(){prompted++}});
+   vm.runInNewContext('(function(){'+code+'})()', {trial,clearTimeout(){},wizardPrompt(){prompted++}});
    assert.equal(trial.samples,samples);
    assert.equal(trial.draft,draft);
    assert.equal(trial.phase,'retry');
