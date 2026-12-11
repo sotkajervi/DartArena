@@ -17,7 +17,7 @@ test('secure dependency precedes media engines on every migrated page',()=>{
  for(const p of ['61-match.html','jdc-match.html']){
   const s=read(p),i=s.search(/sfu-client-secure\.js\?v=[\w-]+/);
   a.ok(i>=0,p);a.ok(s.indexOf('one-to-one-media.js?v=20261127-securefallback1')>i,p);a.doesNotMatch(s,/src="sfu-client\.js\?/);
-  if(p==='61-match.html')a.ok(s.indexOf('sixty-one-match.js?v=20261127-securefallback1')>i);
+  if(p==='61-match.html')a.ok(s.indexOf('sixty-one-match.js?v=20261211-displaynames1')>i);
  }
  const b=read('half-it-bootstrap.js');
  a.equal((b.match(/sfu-client-secure\.js\?v=[\w-]+/g)||[]).length,2);
