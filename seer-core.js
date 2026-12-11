@@ -1466,8 +1466,9 @@ function makePanel(Core,args){
          return u.type;
        };
        const n=board.getTurn().dartsDetected;
-       if(phase==='capture'&&valid()&&!busy&&!calBoundary&&n>0&&n<3&&stamp!==null){
-         // Only incomplete visits wait briefly: a reset may overtake the last
+       const terminalLocked=!!turn&&(checkoutLock===turn||bustLock===turn)&&!terminalEdited&&!handUncertain&&!!resolved(context());
+       if(phase==='capture'&&valid()&&!busy&&!calBoundary&&!terminalLocked&&n>0&&n<3&&stamp!==null){
+         // Only incomplete, non-terminal visits wait briefly: a reset may overtake the last
          // scoring frame. Keep the earliest valid reset as the visit boundary.
          if(!resetHold){
            resetHold={p,stamp,turn,ticket};collecting=true;boardReady=false;

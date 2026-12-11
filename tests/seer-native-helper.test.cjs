@@ -315,7 +315,8 @@ test('Native locks S20 D20 on hand with 60 left, ignores a late duplicate D20 an
  h.score(checkoutPayload(3,3)); // Timestamp before hand, arrives after hand.
  a.ok(h.events.some(e=>e.event==='score'&&e.decision==='checkout_locked_ignored'));
  a.equal(h.commits.length,0);h.runTimer(0);await h.flush();a.equal(h.commits.length,0);
- h.score(checkoutPayload(5,0));h.runTimer(800);h.runTimer(0);await h.flush();
+ h.score(checkoutPayload(5,0));h.runTimer(0);await h.flush();
+ a.ok(!h.events.some(e=>e.event==='score'&&e.decision==='reset_buffered'));
  a.deepEqual(h.commits,[['S20','D20']]);
  h.score(checkoutPayload(5,0));h.runTimer(0);await h.flush();a.equal(h.commits.length,1);
 });
@@ -324,7 +325,8 @@ test('Native checkout lock accepts a proven late second dart, not the following 
  h.score(checkoutPayload(0,0));h.score(checkoutPayload(1,1));timedHand(h,4);
  h.score(checkoutPayload(2,2));h.score(checkoutPayload(3,3));
  a.ok(h.events.some(e=>e.event==='checkout_locked'));
- h.score(checkoutPayload(5,0));h.runTimer(800);h.runTimer(0);await h.flush();
+ h.score(checkoutPayload(5,0));h.runTimer(0);await h.flush();
+ a.ok(!h.events.some(e=>e.event==='score'&&e.decision==='reset_buffered'));
  a.deepEqual(h.commits,[['S20','D20']]);
 });
 test('Native early checkout lock does not carry over to a different turn',async()=>{
@@ -349,7 +351,8 @@ test('Native early bust ignores frustration dart before hand, commits once after
  h.score(checkoutPayload(3,3));
  a.ok(h.events.some(e=>e.event==='score'&&e.decision==='bust_locked_ignored'));
  a.equal(h.commits.length,0);
- timedHand(h,4);h.score(checkoutPayload(5,0));h.runTimer(800);h.runTimer(0);await h.flush();
+ timedHand(h,4);h.score(checkoutPayload(5,0));h.runTimer(0);await h.flush();
+ a.ok(!h.events.some(e=>e.event==='score'&&e.decision==='reset_buffered'));
  a.deepEqual(h.commits,[['S20','D20']]);
  h.score(checkoutPayload(5,0));h.runTimer(0);await h.flush();a.equal(h.commits.length,1);
 });

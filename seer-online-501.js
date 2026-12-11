@@ -95,7 +95,7 @@
      if(closed||!a?.board||a.userId!==me||state.match()?.id!==id||!supported(state.match())||!entry.isConnected)return;
      const mode=read(key)??(a.defaultEnabled===true?'seer':'manual');
      if(!['seer','manual'].includes(mode))return;
-     await load('./seer-core.js?v=20261211-history2',()=>!!root.DartArenaSeerCore);
+     await load('./seer-core.js?v=20261211-terminal1',()=>!!root.DartArenaSeerCore);
      await load('./seer-live-501.js?v=20261210-prevreport1',()=>!!root.DartArenaSeerLive501);
      if(closed||state.match()?.id!==id||!supported(state.match())||!entry.isConnected)return;
      const Core=root.DartArenaSeerCore,X01=root.DartArenaSeerLive501;
