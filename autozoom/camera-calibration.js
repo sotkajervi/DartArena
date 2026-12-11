@@ -351,7 +351,7 @@ document.getElementById('cameraTestBtn')?.addEventListener('click',()=>{loadFram
    offsets. Only Save commits offsets; cancelling leaves configuration intact. */
 const wizard=document.createElement('section');
 wizard.className='cam-zoom-framing';
-wizard.innerHTML='<div class="cam-zoom-framing-header"><strong>ZOOMCAM • TESTVEIVISER</strong><span>Beta</span></div><button type="button" class="primary wide" id="camWizardStart">Start steg-for-steg test</button><div id="camWizardBody" hidden><p id="camWizardStatus" role="status" aria-live="polite"></p><canvas id="camWizardImage" width="640" height="360" style="display:block;width:100%;height:auto;cursor:crosshair;touch-action:manipulation;border:1px solid #28747b;border-radius:10px" aria-label="Klikk på pilens faktiske innslagspunkt i skiva"></canvas><p id="camWizardStats" class="muted compact"></p><div class="cam-zoom-row"><button type="button" class="outline" id="camWizardArm">Klar for testpil 1</button><button type="button" class="primary" id="camWizardAccept" disabled>Godkjenn pil 1</button><button type="button" class="outline" id="camWizardRetry">Prøv på nytt</button><button type="button" class="primary" id="camWizardSave" disabled>Lagre og fullfør</button><button type="button" class="outline" id="camWizardCancel">Avbryt</button></div></div>';
+wizard.innerHTML='<div class="cam-zoom-framing-header"><strong>ZOOMCAM • TESTVEIVISER</strong><span>Beta</span></div><button type="button" class="primary wide" id="camWizardStart">Start steg-for-steg test</button><dialog id="camWizardBody" aria-labelledby="camWizardTitle" style="width:min(780px,94vw);max-height:90dvh;overflow:auto;box-sizing:border-box;background:#101b24;color:#eefaff;border:1px solid #28747b;border-radius:16px;padding:20px;box-shadow:0 0 0 100vmax rgba(0,0,0,.65)"><h2 id="camWizardTitle" style="margin:0 0 10px;color:#00eaf4">ZoomCam-kalibrering</h2><p style="font-weight:700;color:#ffcf80">Viktig: La pil 1 stå i skiva helt til pil 2 er godkjent og testen er lagret.</p><p style="font-size:1.1rem;font-weight:700;min-height:3em" id="camWizardStatus" role="status" aria-live="polite"></p><canvas id="camWizardImage" width="640" height="360" style="display:block;width:100%;height:auto;cursor:crosshair;touch-action:manipulation;border:1px solid #28747b;border-radius:10px" aria-label="Klikk på pilens faktiske innslagspunkt i skiva"></canvas><p id="camWizardStats" class="muted compact"></p><div class="cam-zoom-row"><button type="button" class="outline" id="camWizardArm">Klar for testpil 1</button><button type="button" class="primary" id="camWizardAccept" disabled>Godkjenn pil 1</button><button type="button" class="outline" id="camWizardRetry">Prøv på nytt</button><button type="button" class="primary" id="camWizardSave" disabled>Lagre og fullfør</button><button type="button" class="outline" id="camWizardCancel">Avbryt</button></div></dialog>';
 tools.insertBefore(wizard,framingPanel);
 const wq=id=>wizard.querySelector('#'+id);
 const wBody=wq('camWizardBody'),wStatus=wq('camWizardStatus'),wStats=wq('camWizardStats'),wCanvas=wq('camWizardImage'),wCtx=wCanvas.getContext('2d');
@@ -360,20 +360,25 @@ let trial=null;
 const average=values=>values.reduce((sum,value)=>sum+value,0)/values.length;
 function wizardStop(){
   if(trial){trial.session?.stop();clearTimeout(trial.timer);cancelAnimationFrame(trial.raf);trial=null;}
-  wBody.hidden=true;wq('camWizardStart').disabled=false;
+  if(wBody.open)wBody.close();wq('camWizardStart').disabled=false;
 }
 function wizardRender(){
   const t=trial;if(!t)return;
   if(modal.classList.contains('hidden')||track()!==t.physical||!Z.compatible(t.config,t.physical,video.videoWidth,video.videoHeight)){wizardStop();return;}
+  const zoom=t.samples.length===1&&t.phase==='review'&&t.raw;
+  const sw=video.videoWidth,sh=video.videoHeight;
+  const crop=zoom?t.crop:{x:0,y:0,width:sw,height:sh};
+  const height=Math.round(wCanvas.width*crop.height/crop.width);
+  if(wCanvas.height!==height)wCanvas.height=height;
   const w=wCanvas.width,h=wCanvas.height;
   wCtx.fillStyle='#071012';wCtx.fillRect(0,0,w,h);
   if(video.readyState>=2){
-    try{wCtx.drawImage(video,0,0,w,h);}catch{}
+    try{wCtx.drawImage(video,crop.x,crop.y,crop.width,crop.height,0,0,w,h);}catch{}
   }
   if(t.raw){
-    const mark=(p,color)=>{const x=p.x*w/t.raw.width,y=p.y*h/t.raw.height;wCtx.strokeStyle=color;wCtx.lineWidth=2;wCtx.beginPath();wCtx.arc(x,y,7,0,Math.PI*2);wCtx.stroke();wCtx.beginPath();wCtx.moveTo(x-10,y);wCtx.lineTo(x+10,y);wCtx.moveTo(x,y-10);wCtx.lineTo(x,y+10);wCtx.stroke()};
+    const mark=(p,color)=>{const x=(p.x-crop.x)*w/crop.width,y=(p.y-crop.y)*h/crop.height;wCtx.strokeStyle=color;wCtx.lineWidth=2;wCtx.beginPath();wCtx.arc(x,y,7,0,Math.PI*2);wCtx.stroke();wCtx.beginPath();wCtx.moveTo(x-10,y);wCtx.lineTo(x+10,y);wCtx.moveTo(x,y-10);wCtx.lineTo(x,y+10);wCtx.stroke()};
     mark(t.corrected||Z.offsetHit(t.raw,t.config.radius*t.raw.width,t.draft),'#00eaf4');
-    mark(t.raw,'#ffb547');
+    if(!zoom)mark(t.raw,'#ffb547');
   }
   t.raf=requestAnimationFrame(wizardRender);
 }
@@ -384,10 +389,10 @@ function wizardPrompt(){
   wArm.hidden=t.phase!=='empty';wArm.disabled=t.phase!=='empty';
   wAccept.hidden=n!==1;wAccept.disabled=t.phase!=='review'||!t.corrected;
   wSave.hidden=n!==2;wSave.disabled=t.phase!=='review'||!t.corrected;
-  if(t.phase==='empty')wStatus.textContent='Fjern alle piler før du starter. Trykk Klar for testpil 1.';
-  if(t.phase==='arming')wStatus.textContent='Gjør klar kameraet. Ikke kast ennå.';
-  if(t.phase==='throw')wStatus.textContent=n===1?'Kast første pil nå.':'Kast neste pil nå. La første pil stå i skiva.';
-  if(t.phase==='review')wStatus.textContent='Trykk nøyaktig der pilspissen går inn i skiva, og '+(n===1?'godkjenn.':'lagre og fullfør.');
+  if(t.phase==='empty')wStatus.textContent='Steg 1 av 2: Tøm skiva. Trykk Klar for testpil 1, kast én pil og la den stå.';
+  if(t.phase==='arming')wStatus.textContent=n===1?'Gjør klar kameraet. Ikke kast ennå.':'La pil 1 stå! Gjør klar kameraet for pil 2. Ikke kast ennå.';
+  if(t.phase==='throw')wStatus.textContent=n===1?'Kast første pil nå. La den stå i skiva.':'Kast neste pil nå. La første pil stå i skiva.';
+  if(t.phase==='review')wStatus.textContent=n===1?'Trykk på pilspissen i det store bildet. Godkjenn pil 1, men la den stå i skiva.':'Finjustering: Trykk på spissen til pil 2 i zoomutsnittet. Trykk deretter Lagre og fullfør.';
 }
 wq('camWizardStart').addEventListener('click',()=>{
   const config=Z.loadConfig(localStorage),physical=track();
@@ -397,7 +402,7 @@ wq('camWizardStart').addEventListener('click',()=>{
   stopPreview();wizardStop();
   trial={config:{...config},physical,draft:Z.hitOffsetOf(config),samples:[],phase:'empty',raw:null,corrected:null,session:null,timer:null,raf:0};
   wCanvas.height=Math.round(wCanvas.width*video.videoHeight/video.videoWidth);
-  wBody.hidden=false;wq('camWizardStart').disabled=true;wizardPrompt();wizardRender();
+  wBody.showModal();wq('camWizardStart').disabled=true;wizardPrompt();wizardRender();
 });
 function armWizard(){
   const t=trial;if(!t)return;
@@ -406,7 +411,10 @@ function armWizard(){
   try{
     t.session=Z.create(new MediaStream([t.physical]),{...t.config,...t.draft},{picture:false,onStableHit:raw=>{
       if(trial!==t||t.phase!=='throw')return;
-      t.raw={...raw};t.corrected=null;t.phase='review';t.session?.pauseTracking();wizardPrompt();
+      t.raw={...raw};t.corrected=null;
+      const center=Z.offsetHit(raw,t.config.radius*raw.width,t.draft);
+      t.crop=window.DartArenaAutoZoom.zoomCrop(raw.width,raw.height,center.x,center.y,t.config.radius*raw.width,4/3);
+      t.phase='review';t.session?.pauseTracking();wizardPrompt();
     }});
     // The new reference includes the first dart for test 2.
     t.session.resetToT20();
@@ -416,7 +424,9 @@ function armWizard(){
 wArm.addEventListener('click',()=>{if(trial?.phase==='empty')armWizard()});
 wCanvas.addEventListener('click',event=>{
   const t=trial;if(!t||t.phase!=='review'||!t.raw)return;
-  const rect=wCanvas.getBoundingClientRect(),x=(event.clientX-rect.left)/rect.width*t.raw.width,y=(event.clientY-rect.top)/rect.height*t.raw.height;
+  const rect=wCanvas.getBoundingClientRect();
+  const crop=t.samples.length===1?t.crop:{x:0,y:0,width:t.raw.width,height:t.raw.height};
+  const x=crop.x+(event.clientX-rect.left)/rect.width*crop.width,y=crop.y+(event.clientY-rect.top)/rect.height*crop.height;
   if(!Number.isFinite(x)||!Number.isFinite(y)||Math.hypot(x-t.config.cx*t.raw.width,y-t.config.cy*t.raw.height)>t.config.radius*t.raw.width*1.2)return;
   t.corrected={x,y};wizardPrompt();
 });
@@ -449,6 +459,7 @@ wSave.addEventListener('click',()=>{
   wizardStop();loadHitOffset();help.textContent='ZoomCam-justeringen er lagret. Valg for bruk i kamp er uendret.';
 });
 wq('camWizardCancel').addEventListener('click',wizardStop);
+wBody.addEventListener('cancel',event=>{event.preventDefault();wizardStop()});
 for(const el of [button,clear,previewButton,camera,sensitivitySelect,hitX,hitY,hitReset,hitCenter,document.getElementById('closeCameraTest'),document.getElementById('cameraTestBackdrop'),document.getElementById('restartCameraTest')]){
   el?.addEventListener(el===camera||el===sensitivitySelect?'change':el===hitX||el===hitY?'input':'click',wizardStop);
 }
