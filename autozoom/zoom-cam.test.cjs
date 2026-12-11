@@ -96,7 +96,7 @@ test('Zoom-cam has fallback when captureStream is unsupported',()=>{
 });
 test('main lobby Cam-test includes calibration code and the physical camera selector',()=>{
   const html=fs.readFileSync(path.join(root,'index.html'),'utf8');
-  assert.match(html,/autozoom\/camera-calibration\.js\?v=20261211-guided5/);
+  assert.match(html,/autozoom\/camera-calibration\.js\?v=20261211-guided6/);
   assert.match(html,/autozoom\/zoom-cam\.js\?v=20261127-background1/);
   assert.match(html,/id="cameraTestCameraSelect"/);
 });
@@ -262,7 +262,7 @@ test('Cam-test offers zoom, draggable positioning, reset and optional inset guid
   assert.match(ui,/id="camFramingZoom"/);
   assert.match(ui,/id="camFramingReset"/);
   assert.match(ui,/id="camFramingGuide"/);
-  assert.match(ui,/framedPointer\(video,preview,event,framing\)/);
+  assert.match(ui,/Z\.calibration\(video,t\.bull,pt,t\.device\)/);
   assert.match(ui,/pointermove/);
   assert.match(ui,/\.\.\.settings,\.\.\.framing/);
   const match=fs.readFileSync(path.join(root,'match.html'),'utf8');
@@ -271,7 +271,7 @@ test('Cam-test offers zoom, draggable positioning, reset and optional inset guid
 
 test('Cam-test picture controls load after calibration and stay separate from detection',()=>{
   const html=fs.readFileSync(path.join(root,'index.html'),'utf8');
-  const i=html.indexOf('autozoom/camera-calibration.js?v=20261211-guided5');
+  const i=html.indexOf('autozoom/camera-calibration.js?v=20261211-guided6');
   const pic=html.indexOf('camera-picture.js?v=20261023-picture2');
   assert.ok(i>0&&pic>i);
   assert.match(html,/autozoom\/camera-calibration\.css\?v=20261027-turncal1/);
@@ -360,7 +360,7 @@ test('Stian can correct upward-biased zoom without changing other users defaults
   const core=fs.readFileSync(path.join(root,'autozoom','zoom-cam.js'),'utf8');
   assert.doesNotMatch(calibration,/id="camHitOffsetX"/);
   assert.doesNotMatch(calibration,/id="camHitOffsetY"/);
-  assert.match(calibration,/Z\.saveConfig\(localStorage,\{\.\.\.current,\.\.\.offset\}\)/);
+  assert.match(calibration,/Z\.saveConfig\(localStorage,\{\.\.\.t\.config,\.\.\.offset\}\)/);
   assert.match(core,/target=offsetHit\(rawHit,board\.radius,config\)/);
   assert.match(core,/onStableHit\(\{x:rawHit\.x,y:rawHit\.y/);
 });
