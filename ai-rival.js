@@ -95,8 +95,8 @@ async function init(){
  me=session.user.id;
  try{
   const {data:isOwner,error:roleError}=await db.rpc('is_owner');
-  const opt=$('rivalTrainingOption');
-  if(opt&&isOwner===true&&!roleError){opt.hidden=false;opt.style.display='flex';for(const id of ['rivalTrainingReview','rivalTipTest']){const link=$(id);if(link){link.hidden=false;link.style.display='inline-flex'}}}
+  const link=$('rivalTrainingReview');
+  if(link&&isOwner===true&&!roleError){link.hidden=false;link.style.display='inline-flex'}
  }catch{} // A missing/denied role check leaves the Owner control hidden.
  const {data,error}=await db.from('profiles').select('id,username').order('username');
  if(error){notice('Kunne ikke hente spillere: '+error.message);return}
@@ -110,7 +110,7 @@ $('rivalFormat').addEventListener('change',()=>{if($('rivalPlayer').value)loadMo
 $('rivalStart').addEventListener('click',()=>{
  if(!model||model.count<30||!modelPlayer)return;
  const best=Number($('rivalLegs').value);
- location.href='ai-rival-501.html?player='+encodeURIComponent(modelPlayer.id)+'&format='+encodeURIComponent($('rivalFormat').value)+'&legs='+encodeURIComponent(best)+(($('rivalTrainingOption')?.hidden===false&&$('rivalTrainingEnable')?.checked)?'&training=1':'');
+ location.href='ai-rival-501.html?player='+encodeURIComponent(modelPlayer.id)+'&format='+encodeURIComponent($('rivalFormat').value)+'&legs='+encodeURIComponent(best);
 });
 
 function throwScore(){

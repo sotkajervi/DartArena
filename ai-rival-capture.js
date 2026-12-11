@@ -4,7 +4,7 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const qs=new URLSearchParams(location.search);
-if(qs.get('training')!=='1'||qs.has('tournamentAiMatch'))return;
+if(qs.get('training')!=='1'||qs.get('review')!=='1'||qs.has('tournamentAiMatch'))return;
 const reviewOnly=qs.get('review')==='1';
 const Z=window.DartArenaZoomCam, T=window.DartArenaAutoZoom, Zip=window.DartArenaLabZip, TipBias=window.DartArenaTipBias;
 const panel=$('aiTrainingPanel'),view=$('aiTrainVideo'),status=$('aiTrainStatus');
