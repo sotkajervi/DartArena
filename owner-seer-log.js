@@ -48,10 +48,10 @@ function showFeedback(data,access,sessionId){
        if(!await unchanged(report)||access.n!==serial){message.textContent=tr('Rapporten er endret. Oppdater historikken.','Report changed. Refresh history.');return}
        const ok=await window.DartArenaSeerCore.confirmDialog(tr('Bekrefter du at dette er en faktisk SEER-feildeteksjon? '+pairs.join(' · '),'Confirm this is a genuine SEER detection error? '+pairs.join(' · ')),{title:tr('Rapporter feil til SEER','Report error to SEER'),confirmText:tr('Send rapport','Send report'),cancelText:tr('Avbryt','Cancel')});
        if(!ok||access.n!==serial)return;
-       if(!unchanged(report)){message.textContent=tr('Rapporten er endret. Oppdater historikken.','Report changed. Refresh history.');return}
+       if(!await unchanged(report)||access.n!==serial){message.textContent=tr('Rapporten er endret. Oppdater historikken.','Report changed. Refresh history.');return}
        const fresh=await window.DartArenaSeerAccount.load();
        if(access.n!==serial||!fresh||fresh.userId!==access.a.userId||fresh.board!==report.board_id){message.textContent=tr('Tilgangen er endret.','Access changed.');return}
-       if(!unchanged(report)){message.textContent=tr('Rapporten er endret. Oppdater historikken.','Report changed. Refresh history.');return}
+       if(!await unchanged(report)||access.n!==serial){message.textContent=tr('Rapporten er endret. Oppdater historikken.','Report changed. Refresh history.');return}
        const latest=statusMemory.get(key)||localStorage.getItem(key);if(terminal.has(latest)){state=latest;return}
        const result=await fresh.db.functions.invoke('seer-score-feedback',{body:report});
        if(result.error)throw Error('feedback unavailable');
@@ -87,7 +87,7 @@ async function show(action=null){
    }
    if(action?.type==='feedback'){const data=await archive.read(action.id);if(access.n!==serial)return;showFeedback(data,access,action.id)}
    content.hidden=false;
- }catch{hide();status.textContent=tr('Kunne ikke lese lagret historikk.','Could not read saved history.')}
+ }catch{if(access.n===serial){hide();status.textContent=tr('Kunne ikke lese lagret historikk.','Could not read saved history.')}}
 }
 $('logRefresh').onclick=()=>void show();void show();
 })();
