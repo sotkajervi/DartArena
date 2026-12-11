@@ -4,7 +4,7 @@ const $=id=>document.getElementById(id),content=$('logContent'),rows=$('logRows'
 const en=window.DartArenaI18n?.getLanguage?.()==='en',tr=(no,yes)=>en?yes:no;
 $('logTitle').textContent=tr('SEER-historikk','SEER history');
 $('logRefresh').textContent=tr('Oppdater','Refresh');
-$('logInfo').textContent=tr('Logger fra den nye SEER-motoren. Lagres kun i denne nettleseren i opptil 7 dager. Eldre hendelser kan fjernes tidligere ved full lagring. Inneholder private diagnosedata.','Logs from the new SEER engine. Stored only in this browser for up to 7 days. Older events may be removed sooner if storage fills. Contains private diagnostic data.');
+$('logInfo').textContent=tr('Logger fra den nye SEER-motoren. Lagres kun i denne nettleseren i opptil 7 dager. Nye logger lagres i IndexedDB. Eldre delvise logger kan ikke gjenopprettes. Ved full lagring varsles du. Inneholder private diagnosedata.','Logs from the new SEER engine. Stored only in this browser for up to 7 days. New logs use IndexedDB. Old partial logs cannot be recovered. You will be warned if storage fills. Contains private diagnostic data.');
 let serial=0,account=null,watching=false;
 const inFlight=new Set(),terminal=new Set(['accepted','ignored']),statusMemory=new Map();
 function hide(){account=null;content.hidden=true;rows.replaceChildren()}
@@ -14,20 +14,19 @@ async function authorize(){
    const a=await window.DartArenaSeerAccount.load();if(n!==serial)return null;
    if(!a)throw Error('Owner required');
    if(!watching){watching=true;a.db.auth.onAuthStateChange((event,session)=>{if(event==='SIGNED_OUT'||event==='USER_UPDATED'||event==='SIGNED_IN'&&session?.user?.id!==a.userId){serial++;hide();status.textContent=tr('Tilgang krever Owner.','Owner access is required.')}})}
-   account=a;const archive=window.DartArenaSeerCore.createLogArchive(window.localStorage,a.userId);
+   account=a;const archive=window.DartArenaSeerCore.createPersistentLogArchive(window.localStorage,a.userId,window.indexedDB);
    return {a,archive,n};
  }catch{if(n===serial){hide();status.textContent=tr('Krever Owner-tilgang og tilgjengelig lokal lagring.','Owner access and available local storage required.')}return null}
 }
 function save(id,data){const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='seer-helper-'+id+'.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 // Owner explicitly reviews the committed correction, outside the game flow.
 function showFeedback(data,access,sessionId){
- const candidates=window.DartArenaSeerCore.feedbackCandidates(data?.events);
- const currentReport=report=>window.DartArenaSeerCore.feedbackCandidates(access.archive.read(sessionId)?.events).find(e=>e.report.report_id===report.report_id)?.report;
- const unchanged=report=>JSON.stringify(currentReport(report))===JSON.stringify(report);
+ const candidates=data?.partial?[]:window.DartArenaSeerCore.feedbackCandidates(data?.events);
+ const unchanged=async report=>{const latest=await access.archive.read(sessionId);return !latest?.partial&&JSON.stringify(window.DartArenaSeerCore.feedbackCandidates(latest?.events).find(e=>e.report.report_id===report.report_id)?.report)===JSON.stringify(report)};
  const section=document.createElement('section');section.className='card';
  const heading=document.createElement('h2');heading.textContent=tr('SEER-feilrapporter','SEER wrong-score feedback');section.append(heading);
  const note=document.createElement('p');note.textContent=tr('Send kun bekreftede feil i SEERs deteksjon. Rapporten endrer ikke kampresultatet.','Send only verified SEER detection errors. Feedback does not change the match result.');section.append(note);
- if(!candidates.length){const msg=document.createElement('p');msg.textContent=tr('Ingen rapporterbare korrigeringer i denne loggen.','No reportable corrections in this log.');section.append(msg)}
+ if(!candidates.length){const msg=document.createElement('p');msg.textContent=data?.partial?tr('Delvis logg. Feilrapporter kan ikke sendes sikkert.','Partial log. Feedback cannot safely be sent.'):tr('Ingen rapporterbare korrigeringer i denne loggen.','No reportable corrections in this log.');section.append(msg)}
  for(const entry of candidates){
    const report=entry.report,p=report.payload,key='dartarena-seer-feedback:'+access.a.userId+':'+report.report_id;
    const row=document.createElement('div');row.className='log-row';
@@ -44,9 +43,9 @@ function showFeedback(data,access,sessionId){
    update();
    send.onclick=async()=>{
      if(send.disabled||inFlight.has(key)||access.n!==serial)return;
-     if(!unchanged(report)){message.textContent=tr('Rapporten er endret. Oppdater historikken.','Report changed. Refresh history.');return}
      inFlight.add(key);update();
      try{
+       if(!await unchanged(report)||access.n!==serial){message.textContent=tr('Rapporten er endret. Oppdater historikken.','Report changed. Refresh history.');return}
        const ok=await window.DartArenaSeerCore.confirmDialog(tr('Bekrefter du at dette er en faktisk SEER-feildeteksjon? '+pairs.join(' · '),'Confirm this is a genuine SEER detection error? '+pairs.join(' · ')),{title:tr('Rapporter feil til SEER','Report error to SEER'),confirmText:tr('Send rapport','Send report'),cancelText:tr('Avbryt','Cancel')});
        if(!ok||access.n!==serial)return;
        if(!unchanged(report)){message.textContent=tr('Rapporten er endret. Oppdater historikken.','Report changed. Refresh history.');return}
@@ -74,9 +73,9 @@ async function show(action=null){
  const access=await authorize();if(!access||access.n!==serial)return;
  const {archive}=access;
  try{
-   if(action?.type==='download'){const data=archive.read(action.id);if(data)save(action.id,data)}
-   if(action?.type==='delete')archive.remove(action.id);
-   const sessions=archive.list();rows.replaceChildren();
+   if(action?.type==='download'){const data=await archive.read(action.id);if(access.n!==serial)return;if(data)save(action.id,data)}
+   if(action?.type==='delete')await archive.remove(action.id);
+   const sessions=await archive.list();if(access.n!==serial)return;rows.replaceChildren();
    status.textContent=sessions.length?'':tr('Ingen lagrede logger i denne nettleseren.','No saved logs in this browser.');
    for(const s of sessions){
      const row=document.createElement('div');row.className='log-row';
@@ -86,7 +85,7 @@ async function show(action=null){
      const feedback=document.createElement('button');feedback.type='button';feedback.className='outline';feedback.textContent=tr('Feilrapporter','Wrong-score reports');feedback.onclick=()=>void show({type:'feedback',id:s.id});
      row.append(label,download,feedback,remove);rows.append(row);
    }
-   if(action?.type==='feedback')showFeedback(archive.read(action.id),access,action.id);
+   if(action?.type==='feedback'){const data=await archive.read(action.id);if(access.n!==serial)return;showFeedback(data,access,action.id)}
    content.hidden=false;
  }catch{hide();status.textContent=tr('Kunne ikke lese lagret historikk.','Could not read saved history.')}
 }
