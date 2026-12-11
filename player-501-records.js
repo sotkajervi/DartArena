@@ -19,11 +19,21 @@
        const {data:result,error}=await db.rpc('get_player_501_records',{p_user_id:userId});
        if(error||!result?.periods||!Array.isArray(result.fastest)||!Array.isArray(result.highest))throw Error('Records unavailable');
        // Resolve the same display-name preference used elsewhere in the profile.
-       const people=new Map([...result.fastest,...result.highest].map(r=>[r.opponent_id,{id:r.opponent_id,username:r.opponent_name}]));
+       const people=new Map([...result.fastest,...result.highest,...(result.recent_matches||[])].map(r=>[r.opponent_id,{id:r.opponent_id,username:r.opponent_name}]));
        let names={};try{names=await root.DartArenaProfileLink?.resolve(db,[...people.values()])||{}}catch{}
        return {...result,names};
      })().then(result=>{data=result;return result}).finally(()=>inflight=null);
      return inflight;
+   }
+   function appendRow(list,r,i,valueLabel,details){
+     const item=el('li',null,'profile-record-row'),value=el('strong',valueLabel,'profile-record-value'),content=el('div',null,'profile-record-info');
+     const opponent=data.names[r.opponent_id]||r.opponent_name||tr('Spiller','Player');
+     content.append(el('b',opponent),el('small',date(r.played_at)+' · '+(r.tournament?tr('Turnering','Tournament'):'Online')+' · '+details));
+     item.append(el('span',String(i+1),'profile-record-rank'),value,content);
+     if(r.can_open===true&&(r.tournament===true||me===userId||me===r.opponent_id)&&root.DartArenaProfileLink?.valid(r.match_id)){
+       const action=el('button',tr('Se statistikk','View stats'),'small-btn');action.type='button';action.onclick=()=>root.open('match-stats.html?id='+encodeURIComponent(r.match_id),'dartarena-match-stats-'+r.match_id);item.append(action);
+     }
+     list.append(item);
    }
    function render(){
      title.textContent=labels()[kind];
@@ -38,22 +48,25 @@
        summary.append(el('strong',fmtAvg(r.average)),el('span',fmt(r.matches||0)+' '+tr('kamper','matches')));
        const detail=el('p',fmt(r.points||0)+' '+tr('poeng','points')+' · '+fmt(r.darts||0)+' '+tr('piler','darts'),'muted compact');
        const note=el('p',tr('Samlet score × 3 / antall piler. Kun tellende, fullførte 501-kamper med kaststatistikk.','Total score × 3 / darts thrown. Eligible completed 501 matches with recorded throws only.'),'muted compact');
-       body.append(filters,summary,detail,note);return;
+       body.append(filters,summary,detail,note);
+       const limit=period==='10'?10:50;
+       if(!Array.isArray(data.recent_matches)){
+         body.append(el('p',tr('Kampoversikten er foreløpig ikke tilgjengelig.','Match list is not available yet.'),'muted compact'));return;
+       }
+       const matches=data.recent_matches.slice(0,limit);
+       body.append(el('h3',tr('Kampene bak snittet','Matches behind the average')));
+       body.append(el('p',period==='all'&&Number(r.matches)>50?tr('Viser siste 50 av '+fmt(r.matches)+' kamper. Snittet over inkluderer alle.','Showing the latest 50 of '+fmt(r.matches)+' matches. The average above includes all.'):fmt(matches.length)+' '+tr('kamper · nyeste først','matches · newest first'),'muted compact'));
+       if(!matches.length){body.append(el('p',tr('Ingen tellende kamper ennå.','No eligible matches yet.'),'muted history-empty'));return}
+       const list=el('ol',null,'profile-record-list profile-average-match-list');
+       for(const [i,m] of matches.entries())appendRow(list,m,i,fmtAvg(m.average),fmt(m.points)+' '+tr('poeng','points')+' / '+fmt(m.darts)+' '+tr('piler','darts'));
+       body.append(list);return;
      }
      const rows=data[kind].slice(0,99);
      body.append(el('p',rows.length+' '+tr('registrerte legs · nyeste først ved lik rekord','recorded legs · newest first for ties'),'muted compact'));
      if(!rows.length){body.append(el('p',tr('Ingen registrerte rekorder ennå.','No records yet.'),'muted history-empty'));return}
      const list=el('ol',null,'profile-record-list');
      for(const [i,r] of rows.entries()){
-       const item=el('li',null,'profile-record-row'),value=el('strong',kind==='fastest'?fmt(r.darts)+' '+tr('piler','darts'):fmt(r.checkout),'profile-record-value');
-       const content=el('div',null,'profile-record-info');
-       const opponent=data.names[r.opponent_id]||r.opponent_name||tr('Spiller','Player');
-       content.append(el('b',opponent),el('small',date(r.played_at)+' · '+(r.tournament?tr('Turnering','Tournament'):'Online')+' · Set '+r.set_no+' / Leg '+r.leg_no));
-       item.append(el('span',String(i+1),'profile-record-rank'),value,content);
-       if(r.can_open===true&&(r.tournament===true||me===userId||me===r.opponent_id)&&root.DartArenaProfileLink?.valid(r.match_id)){
-         const action=el('button',tr('Se statistikk','View stats'),'small-btn');action.type='button';action.onclick=()=>root.open('match-stats.html?id='+encodeURIComponent(r.match_id),'dartarena-match-stats-'+r.match_id);item.append(action);
-       }
-       list.append(item);
+       appendRow(list,r,i,kind==='fastest'?fmt(r.darts)+' '+tr('piler','darts'):fmt(r.checkout),'Set '+r.set_no+' / Leg '+r.leg_no);
      }
      body.append(list);
    }
