@@ -1,17 +1,24 @@
 'use strict';
-const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs');
+const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const s=fs.readFileSync('autozoom/camera-calibration.js','utf8');
-test('guided trial uses current detector and does not save before explicit confirmation',()=>{
+test('two consecutive darts use existing detector and require explicit tip correction',()=>{
  assert.match(s,/onStableHit:raw=>/);
  assert.match(s,/t\.session\?\.pauseTracking\(\)/);
- assert.match(s,/t\.samples\.length<3/);
- assert.match(s,/t\.verify===3\?'done':'empty'/);
+ assert.match(s,/t\.samples\.push\(sample\);t\.draft=[^\n]+;\s*armWizard\(\)/);
+ assert.match(s,/t\.samples\.length!==1/);
+ assert.match(s,/!t\.raw\|\|!t\.corrected/);
+ assert.match(s,/average\(samples\.map\(s=>s\.dx\)\)/);
+ assert.match(s,/average\(samples\.map\(s=>s\.dy\)\)/);
+ assert.doesNotMatch(s,/t\.verify/);
+ const avg=s.match(/const average=([^;]+);/)[1];
+ const f=vm.runInNewContext(avg);
+ assert.equal(f([.2,.4]).toFixed(2),'0.30');
+ assert.equal(f([-.1,.1]),0);
+});
+test('wizard commits only on save, cancellation preserves settings and physical track',()=>{
  const trial=s.slice(s.indexOf('const wizard=document.createElement'));
  assert.equal((trial.match(/Z\.saveConfig\(/g)||[]).length,1);
  assert.match(trial,/wSave\.addEventListener\('click'/);
- assert.match(trial,/t\.phase!=='done'/);
-});
-test('wizard only stops its own session',()=>{
  const stop=s.slice(s.indexOf('function wizardStop'),s.indexOf('function wizardRender'));
  assert.match(stop,/trial\.session\?\.stop\(\)/);
  assert.doesNotMatch(stop,/physical\.stop|removeItem|saveConfig/);
