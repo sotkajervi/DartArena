@@ -29,18 +29,15 @@ test('Calibrating zoom-cam is explained in the order Bull then D20 with automati
   assert.match(camera,/Z\.saveConfig\(localStorage,/);
 });
 
-test('Live preview, directional control and 2.5% fine adjustment match the implementation',()=>{
-  assert.match(help,/Forhåndsvis Zoom-cam/);
-  assert.match(help,/Live zoomutsnitt/);
-  assert.match(help,/2,5 % av skiveradiusen/);
-  assert.match(help,/prøvekast/);
-  for(const direction of ['up','down','left','right']){
-    assert.match(camera,new RegExp('data-cam-hit-nudge="'+direction+'"'));
-  }
-  assert.match(camera,/const delta=0\.025/);
-  assert.match(camera,/id="camHitOffsetPreview"/);
+test('Help describes guided two-dart correction instead of removed manual controls',()=>{
+  assert.match(help,/Start steg-for-steg test/);
+  assert.match(help,/La pil 1 stå i skiva/);
+  assert.match(help,/Lagre og fullfør/);
+  assert.match(camera,/wBody\.showModal\(\)/);
+  assert.match(camera,/zoomCrop/);
+  assert.doesNotMatch(camera,/data-cam-hit-nudge|camHitOffsetPreview/);
+  assert.doesNotMatch(help,/2,5 % av skiveradiusen|Forhåndsvis Zoom-cam/);
 });
-
 test('Guide distinguishes picture tracking from scoring and explains turn control accurately',()=>{
   assert.match(help,/ikke automatisk poengregistrering/);
   assert.match(help,/Når motstanderen har registrert sin score/);

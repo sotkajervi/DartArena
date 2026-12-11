@@ -96,7 +96,7 @@ test('Zoom-cam has fallback when captureStream is unsupported',()=>{
 });
 test('main lobby Cam-test includes calibration code and the physical camera selector',()=>{
   const html=fs.readFileSync(path.join(root,'index.html'),'utf8');
-  assert.match(html,/autozoom\/camera-calibration\.js\?v=20261211-guided3/);
+  assert.match(html,/autozoom\/camera-calibration\.js\?v=20261211-guided4/);
   assert.match(html,/autozoom\/zoom-cam\.js\?v=20261127-background1/);
   assert.match(html,/id="cameraTestCameraSelect"/);
 });
@@ -271,7 +271,7 @@ test('Cam-test offers zoom, draggable positioning, reset and optional inset guid
 
 test('Cam-test picture controls load after calibration and stay separate from detection',()=>{
   const html=fs.readFileSync(path.join(root,'index.html'),'utf8');
-  const i=html.indexOf('autozoom/camera-calibration.js?v=20261211-guided3');
+  const i=html.indexOf('autozoom/camera-calibration.js?v=20261211-guided4');
   const pic=html.indexOf('camera-picture.js?v=20261023-picture2');
   assert.ok(i>0&&pic>i);
   assert.match(html,/autozoom\/camera-calibration\.css\?v=20261027-turncal1/);
@@ -358,23 +358,18 @@ test('camera-specific zoom correction is stored, bounded and keeps raw calibrati
 test('Stian can correct upward-biased zoom without changing other users defaults',()=>{
   const calibration=fs.readFileSync(path.join(root,'autozoom','camera-calibration.js'),'utf8');
   const core=fs.readFileSync(path.join(root,'autozoom','zoom-cam.js'),'utf8');
-  assert.match(calibration,/id="camHitOffsetX"/);
-  assert.match(calibration,/id="camHitOffsetY"/);
-  assert.match(calibration,/Pilene og skyveknappene flytter zoomens visningspunkt/);
+  assert.doesNotMatch(calibration,/id="camHitOffsetX"/);
+  assert.doesNotMatch(calibration,/id="camHitOffsetY"/);
+  assert.match(calibration,/Z\.saveConfig\(localStorage,\{\.\.\.current,\.\.\.offset\}\)/);
   assert.match(core,/target=offsetHit\(rawHit,board\.radius,config\)/);
   assert.match(core,/onStableHit\(\{x:rawHit\.x,y:rawHit\.y/);
 });
 
-test('Cam-test sliders keep the running Zoom-cam preview mounted',()=>{
+test('Cam-test keeps framing but removes standalone ZoomCam preview',()=>{
   const ui=fs.readFileSync(path.join(root,'autozoom','camera-calibration.js'),'utf8');
-  const hitFn=ui.match(/function saveHitOffset\(\)\{([\s\S]*?)\n\}/)?.[1];
-  const framingFn=ui.match(/function framingChanged\(\)\{([\s\S]*?)\n\}/)?.[1];
-  assert.ok(hitFn,'Hit correction handler exists');
-  assert.ok(framingFn,'Framing handler exists');
-  assert.doesNotMatch(hitFn,/stopPreview\(/);
-  assert.doesNotMatch(framingFn,/stopPreview\(/);
-  assert.match(hitFn,/zoomSession\?\.setHitOffset\?\./);
-  assert.match(framingFn,/zoomSession\?\.setFraming\?\./);
+  assert.match(ui,/function framingChanged\(\)/);
+  assert.match(ui,/saveFraming\(\)/);
+  assert.doesNotMatch(ui,/camZoomPreview|previewVideo|drawHitOffsetPreview|saveHitOffset/);
 });
 test('live slider corrections move the latest hit without stopping video or offsetting T20 reset',()=>{
   const source={kind:'video',readyState:'live',getSettings:()=>({deviceId:'webcam-1',width:1280,height:720})};
@@ -443,18 +438,11 @@ test('live slider corrections move the latest hit without stopping video or offs
   }
 });
 
-test('Cam-test has directional controls with a live inset using production crop geometry',()=>{
+test('Cam-test uses guided modal instead of manual offset controls',()=>{
   const ui=fs.readFileSync(path.join(root,'autozoom','camera-calibration.js'),'utf8');
-  const css=fs.readFileSync(path.join(root,'autozoom','camera-calibration.css'),'utf8');
-  for(const direction of ['up','down','left','right']){
-    assert.match(ui,new RegExp('data-cam-hit-nudge="'+direction+'"'));
-  }
-  assert.match(ui,/id="camHitOffsetPreview"/);
-  assert.match(ui,/function drawHitOffsetPreview\(\)/);
-  assert.match(ui,/tracker\.zoomCrop\(sw,sh,adjusted\.x,adjusted\.y,config\.radius\*sw,w\/h\)/);
-  assert.match(ui,/drawHitOffsetPreview\(\);[\s\S]*?framingLoop=requestAnimationFrame\(drawFramed\)/);
-  assert.match(css,/\.cam-zoom-nudge-pad/);
-  assert.match(css,/\.cam-zoom-hit-preview canvas/);
+  assert.doesNotMatch(ui,/data-cam-hit-nudge|camHitOffsetPreview|camHitOffsetReset/);
+  assert.match(ui,/wBody\.showModal\(\)/);
+  assert.match(ui,/t\.crop=window\.DartArenaAutoZoom\.zoomCrop/);
 });
 test('Pausing detector between turns preserves outgoing video and resuming returns to T20',()=>{
   const source={kind:'video',readyState:'live',getSettings:()=>({deviceId:'webcam-1',width:1280,height:720})};
