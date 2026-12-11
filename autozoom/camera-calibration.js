@@ -322,7 +322,7 @@ const testButton=tools.querySelector('#camZoomTest');
 const practice=document.createElement('dialog');
 practice.setAttribute('aria-labelledby','camZoomPracticeTitle');
 practice.style.cssText='width:min(900px,94vw);max-height:90dvh;overflow:auto;box-sizing:border-box;background:#101b24;color:#eefaff;border:1px solid #28747b;border-radius:16px;padding:20px;box-shadow:0 0 0 100vmax rgba(0,0,0,.65)';
-practice.innerHTML='<h2 id="camZoomPracticeTitle" style="margin:0 0 10px;color:#00eaf4">Test ZoomCam</h2><p>Dette er samme kamerabilde som sendes i kamp. Testen er lokal og ingen andre ser bildet.</p><video id="camZoomPracticeVideo" autoplay muted playsinline style="display:block;width:100%;aspect-ratio:16/9;background:#030708;border-radius:10px;object-fit:contain"></video><p id="camZoomPracticeStatus" role="status" aria-live="polite"></p><div class="cam-zoom-row"><button type="button" class="primary" id="camZoomPracticeNext">Avslutt runde</button><button type="button" class="outline" id="camZoomPracticeClose">Lukk</button></div>';
+practice.innerHTML='<h2 id="camZoomPracticeTitle" style="margin:0 0 10px;color:#00eaf4">Test ZoomCam</h2><p>Dette er samme kamerabilde som sendes i kamp. Testen er lokal og ingen andre ser bildet.</p><video id="camZoomPracticeVideo" autoplay muted playsinline style="display:block;width:100%;aspect-ratio:16/9;background:#030708;border-radius:10px;object-fit:contain"></video><p id="camZoomPracticeStatus" role="status" aria-live="polite"></p><div class="cam-zoom-row"><button type="button" class="primary" id="camZoomPracticeNext">Nullstill til T20</button><button type="button" class="outline" id="camZoomPracticeClose">Lukk</button></div>';
 tools.appendChild(practice);
 const practiceVideo=practice.querySelector('video'),practiceStatus=practice.querySelector('#camZoomPracticeStatus'),practiceNext=practice.querySelector('#camZoomPracticeNext');
 let practiceState=null;
@@ -336,10 +336,9 @@ function stopPractice(){
 function startPracticeRound(p){
   if(practiceState!==p)return;
   clearTimeout(p.timer);
-  p.phase='arming';practiceNext.disabled=true;practiceNext.textContent='Avslutt runde';
   practiceStatus.textContent='Gjør klar kameraet. Vent før du kaster.';
   p.session.resetToT20();
-  p.timer=setTimeout(()=>{if(practiceState!==p)return;p.phase='throw';practiceNext.disabled=false;practiceStatus.textContent='Kast opptil tre piler. Trykk Avslutt runde før du henter pilene.';},2200);
+  p.timer=setTimeout(()=>{if(practiceState!==p)return;practiceStatus.textContent='Kast og hent pilene så ofte du vil. ZoomCam følger bildeendringer kontinuerlig.';},2200);
 }
 testButton.addEventListener('click',()=>{
   const config=Z.loadConfig(localStorage),physical=track();
@@ -347,26 +346,20 @@ testButton.addEventListener('click',()=>{
     help.textContent='Start kameraet og fullfør ZoomCam-kalibreringen før du tester.';return;
   }
   stopPractice();wizardStop();
-  const p={physical,session:null,timer:null,phase:'clear'};
+  const p={physical,session:null,timer:null};
   practiceState=p;
   try{
     p.session=Z.create(new MediaStream([physical]),config);
-    p.session.pauseTracking();
     physical.addEventListener('ended',stopPractice,{once:true});
     practiceVideo.srcObject=p.session.stream;
-    practiceNext.disabled=false;practiceNext.textContent='Bekreft tom skive';
-    practiceStatus.textContent='Tøm skiva og bekreft før du kaster.';
+    startPracticeRound(p);
     practice.showModal();testButton.disabled=true;
     practiceVideo.play().catch(error=>{if(practiceState===p){stopPractice();help.textContent='Kunne ikke vise ZoomCam: '+error.message;}});
   }catch(error){stopPractice();help.textContent='Kunne ikke starte ZoomCam: '+error.message;}
 });
 practiceNext.addEventListener('click',()=>{
   const p=practiceState;if(!p)return;
-  if(p.phase==='clear'){startPracticeRound(p);return;}
-  if(p.phase!=='throw')return;
-  p.session.pauseTracking();p.phase='clear';
-  practiceNext.textContent='Neste runde – skiva er tom';
-  practiceStatus.textContent='Ta ut pilene. Bekreft når skiva er tom for å nullstille til T20 og starte neste runde.';
+  startPracticeRound(p);
 });
 practice.querySelector('#camZoomPracticeClose').addEventListener('click',stopPractice);
 practice.addEventListener('cancel',event=>{event.preventDefault();stopPractice()});
