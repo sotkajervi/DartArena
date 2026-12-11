@@ -47,7 +47,7 @@ let lastCompletionPopupKey=null,stageReadyError='',cancelled=false;
 const copy=o=>JSON.parse(JSON.stringify(o));
 const clean=o=>{const a=copy(o);delete a.undo;return a};
 const game=()=>record?.state,stage=()=>game()?.current;
-let matchPlayerIds=null;
+let matchPlayerIds=null,preferredPlayerNames=null;
 const player=()=>matchPlayerIds?matchPlayerIds.indexOf(uid):(uid===challenge?.challenger_id?0:1);
 const isCancelled=()=>cancelled||(!!activeMatchId&&window.DartArenaMatchEngineState?.match?.()?.id===activeMatchId&&window.DartArenaMatchEngineState.match().status==='cancelled');
 const mine=()=>!isCancelled()&&game()?.status==='playing'&&stage()?.turn===player();
@@ -811,7 +811,7 @@ function render(){
  if(!record)return;
  if(!sceneReady)return;
  if(isCancelled()){presentCancellation();return}
- const panel=$('ptPanel'),s=game(),c=s.current;
+ const panel=$('ptPanel'),raw=game(),s=preferredPlayerNames?{...raw,players:preferredPlayerNames}:raw,c=s.current;
  panel.hidden=false;
  const live=s.status==='playing',review=s.status==='review',finished=s.status==='finished';
  // X01 opponent-focus watches this existing grid class to position own
@@ -828,7 +828,7 @@ function render(){
  $('ptProgressTitle').textContent=finished?'PENTATHLON FULLFØRT':'ØVELSE '+(s.stageIndex+1)+' AV '+E.STAGES.length;
  const formatEl=$('matchFormat');
  if(formatEl)formatEl.textContent=finished?'PENTATHLON · FULLFØRT':'PENTATHLON · '+(s.stageIndex+1)+'/7 · '+stLabel(s.stageIndex);
- const titleEl=$('matchTitle');if(titleEl)titleEl.textContent=s.players[0]+' vs '+s.players[1];
+ const titleEl=$('matchTitle');if(titleEl){titleEl.setAttribute('data-no-i18n','');titleEl.textContent=s.players[0]+' vs '+s.players[1];}
  const progress=$('ptProgress');progress.replaceChildren();
  E.STAGES.forEach((item,i)=>{
    const step=node('div',s.summaries[i]?'done':i===s.stageIndex?'active':'',String(i+1));
@@ -1004,7 +1004,9 @@ async function enter({matchId,resuming=false,mediaManaged=false}={}){
    const {data:players,error:pe}=await db.from('profiles')
      .select('id,username').in('id',[m.player1_id,m.player2_id]);
    if(pe)throw pe;
-   const name=id=>players?.find(p=>p.id===id)?.username||'Spiller';
+   const resolved=window.DartArenaProfileLink?.resolve?await window.DartArenaProfileLink.resolve(db,players||[],{fresh:true}):Object.fromEntries((players||[]).map(p=>[p.id,p.username]));
+   const name=id=>resolved[id]||'Spiller';
+   preferredPlayerNames=matchPlayerIds.map(name);
    const seed=E.create({name1:name(m.player1_id),name2:name(m.player2_id),
      starter:m.match_starter_id===m.player1_id?0:1});
    const {data,error:initError}=await db.rpc('start_pentathlon_match_test',{

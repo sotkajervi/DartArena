@@ -150,7 +150,7 @@
     match=m;turns=t||[];
     if(!Object.keys(names).length){
       const {data:p}=await db.from('profiles').select('id,username').in('id',[m.player1_id,m.player2_id]);
-      names=Object.fromEntries((p||[]).map(x=>[x.id,x.username]));
+      names=window.DartArenaProfileLink?.resolve?await window.DartArenaProfileLink.resolve(db,p||[],{fresh:true}):Object.fromEntries((p||[]).map(x=>[x.id,x.username]));
     }
     render();seerBridge?.recovered();
   }
