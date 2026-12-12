@@ -47,7 +47,10 @@
    const key=matchKey(match,user);
    if(read(key)!==null)return; // preserve manual fallback during a rejoin
    const preference=read(roomKey(roomChallenge,user));
-   if(roomChoice&&['seer','manual'].includes(preference))write(key,preference);
+   if(roomChoice&&['seer','manual','digital'].includes(preference)){
+     write(key,preference==='digital'?'seer':preference);
+     root.DartArenaSeerDigital?.set(match.id,user,preference==='digital'&&Number(match.game)===501&&!flag(match.game_config?.chicago));
+   }
  }
  root.DartArenaSeerOnline=Object.freeze({rememberMatch,supported,needsOpening,stageKey});
  async function setupRoom(){
@@ -60,18 +63,19 @@
      roomAccount=a;roomChallenge=challenge;
      const label=document.createElement('label');label.className='warmup-option';label.id='seerOnlineRoomOption';
      label.setAttribute('data-no-i18n','');
-     const check=document.createElement('input');check.type='checkbox';check.id='seerOnlineRoomToggle';
+     const check=document.createElement('select');check.id='seerOnlineRoomToggle';check.setAttribute('aria-label',tr('Scoring og kamera','Scoring and camera'));
+     for(const [value,no,en] of [['manual','Kun cam','Camera only'],['seer','SEER + cam','SEER + camera'],['digital','SEER · digital skive','SEER · digital board']]){const option=document.createElement('option');option.value=value;option.textContent=tr(no,en);check.append(option)}
      const copy=document.createElement('span'),title=document.createElement('strong'),hint=document.createElement('small');
      title.textContent='SEER · X01 (Owner beta)';
-     hint.textContent=tr('Automatisk scoring i X01. Anbefalt: oppvarmingskamp først.','Automatic X01 scoring. Recommended: warm-up match first.');
-     copy.append(title,hint);label.append(check,copy);game.closest('label').after(label);
+     hint.textContent=tr('Digital skive testes i vanlig online 501. Venterommet bruker fortsatt kamera.','Digital board pilot for ordinary online 501. Waiting room still uses a camera.');
+     copy.append(title,hint);label.append(copy,check);game.closest('label').after(label);
      roomChoice=check;const key=roomKey(challenge,a.userId);
      const stored=read(key);
-     check.checked=stored===null?a.defaultEnabled===true:stored==='seer';
-     if(!write(key,check.checked?'seer':'manual'))check.checked=false;
-     check.addEventListener('change',()=>{if(!write(key,check.checked?'seer':'manual'))check.checked=false});
+     check.value=['seer','manual','digital'].includes(stored)?stored:a.defaultEnabled?'seer':'manual';
+     const refresh=()=>{const option=check.querySelector('option[value="digital"]');option.disabled=game.value!=='501'||!root.DartArenaSeerDigital;if(option.disabled&&check.value==='digital')check.value='seer';if(!write(key,check.value))check.value='manual'};
+     refresh();check.addEventListener('change',refresh);game.addEventListener('change',refresh);
      a.db.auth.onAuthStateChange((event,session)=>{
-       if(event==='SIGNED_OUT'||event==='USER_UPDATED'||event==='SIGNED_IN'&&session?.user?.id!==a.userId){roomAccount=null;check.checked=false;label.hidden=true;remove(key)}
+       if(event==='SIGNED_OUT'||event==='USER_UPDATED'||event==='SIGNED_IN'&&session?.user?.id!==a.userId){roomAccount=null;check.value='manual';label.hidden=true;remove(key)}
      });
    }catch(e){console.warn('Online SEER setup unavailable',e)}
  }
@@ -115,6 +119,7 @@
        return {state:token,rest,player,opening:needsOpening(row,rest),stage:(isTournament?'tournament_':'online_')+initialStage};
      }
      function layout(enabled,pendingSocket=false){
+       if(root.DartArenaSeerDigital?.requested(m,me))root.DartArenaSeerDigital.connection(enabled===true&&!pendingSocket);
        const next=!closed&&!terminal&&(!!enabled||!!pendingSocket);
        if(next!==locked){
          locked=next;
@@ -125,6 +130,7 @@
        document.body.classList.toggle('seer-online-active',next);
      }
      function renderPreview(frame){
+       if(frame&&root.DartArenaSeerDigital?.requested(m,me))root.DartArenaSeerDigital.update(frame.hits);
        if(!frame||!frame.hits.some(Boolean)&&!frame.tracked.some(Boolean)){preview.hidden=true;return}
        const p=X01.previewVisit(frame.context.rest,frame.hits,frame.tracked,frame.context.opening);
        preview.hidden=false;preview.textContent=(frame.context.opening?tr('Double-in · Score: ','Double-in · Score: ')+p.total+' · ':'')+tr('Rest: ','Left: ')+(p.rest===null?'–':p.rest)+(p.kind==='bust'?' · BUST':p.kind==='checkout'?' · CHECKOUT':'');
