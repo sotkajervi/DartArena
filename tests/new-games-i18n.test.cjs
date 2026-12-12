@@ -149,9 +149,9 @@ test('online SEER Pentathlon uses existing engine and handles physical busts wit
  assert.match(js,/seerContext\(\)\?\.state!==expected/);
  assert.match(js,/save\('turn',turnState\(next\)\)/);
  assert.match(js,/seerLocked\|\|!mine\(\)\|\|saving/);
- assert.ok(h.includes('seer-online-games.js?v=20261209-seerdialog1'));
- assert.ok(h.indexOf('seer-online-games.js?v=20261209-seerdialog1')<h.indexOf('pentathlon-room-test.js?v=20261211-displaynames1'));
- assert.match(read('seer-online-games.js'),/defaultEnabled:false/);
+ assert.ok(h.includes('seer-online-games.js?v=20261212-source3'));
+ assert.ok(h.indexOf('seer-online-games.js?v=20261212-source3')<h.indexOf('pentathlon-room-test.js?v=20261211-displaynames1'));
+ assert.match(read('seer-online-games.js'),/defaultEnabled:a\.mediaMode==='digital'/);
 });
 
 test('SEER lobby status distinguishes device readiness, response and real signal, with no raw identifiers',()=>{
