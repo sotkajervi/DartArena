@@ -25,6 +25,7 @@
      if(!db||!user)throw Error('Challenge credentials unavailable');
      const {data:match,error}=await db.from('matches').select('id,game,current_leg,game_variant,game_config,player1_id,player2_id,status').eq('id',matchId).maybeSingle();
      if(error||!match||![match.player1_id,match.player2_id].includes(user))throw error||new Error('Match access denied');
+     window.DartArenaSeerOnline?.rememberMatch(match,user);
      if(match.game_variant==='pentathlon'){
        // X01 match.js identifies the same-document live-match boot by this flag.
        // Keep this consistent even for challenges opened without the test URL.
@@ -45,8 +46,6 @@
      if(['playing','live'].includes(match.status)){
        try{sessionStorage.setItem('dartarena-challenge-match:'+window.DartArenaChallengeRoomState.challengeId(),match.id)}catch{}
      }
-     // Transfer only the explicit local 501 SEER preference; no media changes.
-     window.DartArenaSeerOnline?.rememberMatch(match,user);
      const game=String(match.game||'');
      // Chicago Game 1 is the existing X01 301 engine. Reuse its proven
      // challenge waiting-room -> X01 same-document video handoff.

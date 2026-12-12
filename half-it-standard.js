@@ -90,7 +90,7 @@ async function subscribeRemote(pub){
     showRemote('Kunne ikke koble til motstander via Cloudflare. Prøver igjen…');
   }
 }
-let halfItZoomSession=null,halfItPictureSession=null;
+let halfItZoomSession=null,halfItPictureSession=null,halfItDigitalSession=null,halfItDigitalBridge=null;
 function stopHalfItZoom(){
   if(!halfItZoomSession)return;
   halfItZoomSession.stop();
@@ -104,23 +104,25 @@ async function startCamera(){
     return;
   }
   try{
-    try{stream=await navigator.mediaDevices.getUserMedia(mediaConstraints())}
+    halfItDigitalSession=await window.DartArenaSeerDigital?.captureMatch(m,profile.id,db,navigator.mediaDevices,mediaConstraints().audio);
+    if(halfItDigitalSession)stream=halfItDigitalSession.stream;
+    else try{stream=await navigator.mediaDevices.getUserMedia(mediaConstraints())}
     catch{stream=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:1280},height:{ideal:720},frameRate:{ideal:30,max:30}},audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}})}
     const Z=window.DartArenaZoomCam;
-    if(Z?.selected(localStorage)){
+    if(!halfItDigitalSession&&Z?.selected(localStorage)){
       const config=Z.loadConfig(localStorage);
       if(config){
         try{halfItZoomSession=Z.create(stream,config);stream=halfItZoomSession.stream}
         catch(error){console.warn('Half-It Zoomcam unavailable, using regular camera',error);stopHalfItZoom()}
       }
     }
-    if(!halfItZoomSession){
+    if(!halfItDigitalSession&&!halfItZoomSession){
       try{halfItPictureSession=window.DartArenaCameraPicture?.createStream(stream)||null;
         if(halfItPictureSession)stream=halfItPictureSession.stream;
       }catch(error){console.warn('Half-It bildejustering ikke tilgjengelig',error)}
     }
     const v=$('localVideo');
-    v.srcObject=stream;v.muted=true;await v.play().catch(()=>{});
+    v.srcObject=stream;v.muted=true;await v.play().catch(()=>{});if(halfItDigitalSession)halfItDigitalBridge?.attach(halfItDigitalSession,v);
     localCameraEnabled=true;
     stream.getVideoTracks().forEach(t=>t.enabled=true);
     $('localPlaceholder').classList.add('hidden');
@@ -134,7 +136,7 @@ async function startCamera(){
     await send('camera-state',{enabled:true});
     clearInterval(publicationTimer);
     publicationTimer=setInterval(()=>{
-      if(!leaving&&publication)send('half-it-standard-publication',{publication});
+      if(!leaving&&publication){send('half-it-standard-publication',{publication});halfItDigitalBridge?.heartbeat()}
     },2500);
   }catch(e){
     localReady=false;publication=null;
@@ -146,8 +148,10 @@ async function startCamera(){
 }
 function showLocalCameraError(e){const p=$('localPlaceholder');if(p){p.textContent=e?.name==='NotAllowedError'?'Kamera/mikrofon er blokkert.':'Kamera kunne ikke startes';p.classList.remove('hidden')}$('cameraBtn').textContent='Start kamera'}
 function setupChannel(){
+  halfItDigitalBridge=window.DartArenaSeerDigital?.bridge({matchId,other,video:$('remoteVideo'),send:(event,payload)=>void send(event,payload)});
   channel=db.channel('half-it-standard-'+matchId,{config:{broadcast:{ack:true}}})
     .on('postgres_changes',{event:'UPDATE',schema:'public',table:'matches',filter:`id=eq.${matchId}`},async()=>{try{await refreshGame();if(m.status!=='playing')await setPlayersUnavailable()}catch(e){console.error(e)}})
+    .on('broadcast',{event:'seer-digital-view'},({payload})=>halfItDigitalBridge?.accept(payload))
     .on('broadcast',{event:'half-it-standard-publication'},async({payload})=>{
       if(payload.from!==other||!payload.publication)return;
       await subscribeRemote(payload.publication);
@@ -181,7 +185,7 @@ $('cameraBtn').onclick=async()=>{
   await send('camera-state',{enabled:localCameraEnabled});
 };
 async function setPlayersUnavailable(){if(m)await db.from('profiles').update({status:'unavailable'}).in('id',[m.player1_id,m.player2_id])}
-function cleanup(){leaving=true;clearInterval(readyTimer);clearInterval(publicationTimer);readyTimer=publicationTimer=null;stream?.getTracks?.().forEach(t=>t.stop());stopHalfItZoom();halfItPictureSession?.stop();halfItPictureSession?.sourceTrack?.stop();halfItPictureSession=null;stream=null;publication=null;try{publisherSfu?.close()}catch{};try{subscriberSfu?.close()}catch{};publisherSfu=subscriberSfu=null;clearRemote(false);if(channel)db.removeChannel(channel).catch?.(()=>{});channel=null}
+function cleanup(){leaving=true;halfItDigitalSession?.stop();halfItDigitalSession=null;halfItDigitalBridge?.stop();halfItDigitalBridge=null;clearInterval(readyTimer);clearInterval(publicationTimer);readyTimer=publicationTimer=null;stream?.getTracks?.().forEach(t=>t.stop());stopHalfItZoom();halfItPictureSession?.stop();halfItPictureSession?.sourceTrack?.stop();halfItPictureSession=null;stream=null;publication=null;try{publisherSfu?.close()}catch{};try{subscriberSfu?.close()}catch{};publisherSfu=subscriberSfu=null;clearRemote(false);if(channel)db.removeChannel(channel).catch?.(()=>{});channel=null}
 $('cancelMatchBtn').onclick=async()=>{if(!m||m.status!=='playing'||!confirm('Vil du avbryte kampen?'))return;const b=$('cancelMatchBtn');b.disabled=true;b.textContent='Avbryter…';const{error}=await db.from('matches').update({status:'cancelled',finished_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq('id',m.id);if(error){b.disabled=false;b.textContent='Avbryt kamp';return $('matchMessage').textContent='Kunne ikke avbryte: '+error.message}await setPlayersUnavailable();window.opener?.postMessage({type:'dartarena-match-ended',id:m.id},location.origin);window.close();if(!window.closed)location.href='./'};
 $('closeMatchBtn').onclick=()=>{if(m?.status==='playing'&&!confirm('Kampen pågår fortsatt. Du kan åpne den igjen fra lobbyen. Lukk kampfanen?'))return;window.close();if(!window.closed)location.href='./'};
 window.addEventListener('beforeunload',cleanup);

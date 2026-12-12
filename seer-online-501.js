@@ -41,14 +41,15 @@
    return root.DartArenaSeerAccount.load();
  }
  function rememberMatch(match,user){
-   if(!supported(match)||roomAccount?.userId!==user||!roomChallenge||
+   if(!match||roomAccount?.userId!==user||!roomChallenge||
        ![match.player1_id,match.player2_id].includes(user))return;
    // Preference is only a local UX choice, never an authorization claim.
    const key=matchKey(match,user);
-   if(read(key)!==null)return; // preserve manual fallback during a rejoin
+   // Preserve any explicitly chosen match media across rejoin and Chicago stages.
+   const D=root.DartArenaSeerDigital;if(D?.choice(match,user)!==null&&D?.choice(match,user)!==undefined)return;
    const preference=read(roomKey(roomChallenge,user));
    if(roomChoice&&['seer','manual','digital'].includes(preference)){
-     write(key,preference==='digital'?'seer':preference);
+     if(supported(match)&&read(key)===null)write(key,preference==='digital'?'seer':preference);
      root.DartArenaSeerDigital?.set(match.id,user,preference==='digital');
    }
  }
@@ -66,13 +67,13 @@
      const check=document.createElement('select');check.id='seerOnlineRoomToggle';check.setAttribute('aria-label',tr('Scoring og kamera','Scoring and camera'));
      for(const [value,no,en] of [['manual','Kun cam','Camera only'],['seer','SEER + cam','SEER + camera'],['digital','SEER · digital skive','SEER · digital board']]){const option=document.createElement('option');option.value=value;option.textContent=tr(no,en);check.append(option)}
      const copy=document.createElement('span'),title=document.createElement('strong'),hint=document.createElement('small');
-     title.textContent='SEER · X01 (Owner beta)';
-     hint.textContent=tr('Digital skive støttes i X01. Velg digital skive i profilen for å unngå fysisk kamera i venterommet.','Digital board supports X01. Select digital board in your profile to avoid physical camera in the waiting room.');
+     title.textContent='SEER (Owner beta)';
+     hint.textContent=tr('Digital skive støttes i online spill. Velg digital skive i profilen for å unngå fysisk kamera i venterommet.','Digital board supports online games. Select digital board in your profile to avoid physical camera in the waiting room.');
      copy.append(title,hint);label.append(copy,check);game.closest('label').after(label);
      roomChoice=check;const key=roomKey(challenge,a.userId);
      const stored=read(key);
      check.value=['seer','manual','digital'].includes(stored)?stored:a.mediaMode||(a.defaultEnabled?'seer':'manual');
-     const refresh=()=>{const option=check.querySelector('option[value="digital"]');const inDigitalRoom=state.digitalSource?.()===true;option.disabled=!inDigitalRoom&&(!['170','301','501','1001','2001','chicago'].includes(game.value)||!root.DartArenaSeerDigital);if(inDigitalRoom){check.value='digital';check.disabled=true;hint.textContent=tr('Digital skive valgt i profilen. Bytt spilloppsett i profilen før neste venterom.','Digital board selected in profile. Change match setup in profile before the next waiting room.')}else if(option.disabled&&check.value==='digital')check.value='seer';if(!write(key,check.value))check.value='manual'};
+     const refresh=()=>{const option=check.querySelector('option[value="digital"]');const inDigitalRoom=state.digitalSource?.()===true;option.disabled=!inDigitalRoom&&(!root.DartArenaSeerDigital);if(inDigitalRoom){check.value='digital';check.disabled=true;hint.textContent=tr('Digital skive valgt i profilen. Bytt spilloppsett i profilen før neste venterom.','Digital board selected in profile. Change match setup in profile before the next waiting room.')}else if(option.disabled&&check.value==='digital')check.value='seer';if(!write(key,check.value))check.value='manual'};
      refresh();check.addEventListener('change',refresh);game.addEventListener('change',refresh);root.addEventListener('dartarena-room-source-ready',refresh);
      a.db.auth.onAuthStateChange((event,session)=>{
        if(event==='SIGNED_OUT'||event==='USER_UPDATED'||event==='SIGNED_IN'&&session?.user?.id!==a.userId){roomAccount=null;check.value='manual';label.hidden=true;remove(key)}
