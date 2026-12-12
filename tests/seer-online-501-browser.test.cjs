@@ -46,7 +46,7 @@ test('Tournament entrypoints load the shared adapter and current checked X01 con
  a.match(fs.readFileSync('tournament-match-room.html','utf8'),/seer-online-501\.js\?v=20261211-autostart1/);
  a.match(fs.readFileSync('tournament-match-room.html','utf8'),/tournament-same-page-handoff-dev\.js\?v=[\w-]+/);
  a.match(fs.readFileSync('tournament-same-page-handoff-dev.js','utf8'),/set-engine\.js\?v=20261210-errorqueue1/);
- a.match(fs.readFileSync('match.html','utf8'),/seer-online-501\.js\?v=20261212-digital1/);
+ a.match(fs.readFileSync('match.html','utf8'),/seer-online-501\.js\?v=20261212-clean1/);
 });
 test('Online 501: explicit Owner choice, checked score revision, pending lock, opposite turn, bust and checkout',async()=>{
  const browser=await chromium.launch({headless:true});
