@@ -107,7 +107,7 @@
      if(direct){direct.canvas.hidden=!f.enabled;if(force||signature!==key)direct.draw(f)}
      if(signature!==key){signature=key;onChange?.()}
    }
-   const handle={stream:media,snapshot:frame,refresh,attach(video){direct?.stop();direct=surface(1.5);if(!attach(direct.canvas,video)){direct.stop();direct=null;return false}refresh(true);return true},stop(){if(ended)return;ended=true;root.clearInterval(timer);track.stop();display.stop();direct?.stop();releaseInherited();if(active===handle)active=null;onChange?.()}};
+   const handle={stream:media,snapshot:frame,refresh,attach(video){direct?.stop();direct=surface(1.5);if(!attach(direct.canvas,video)){direct.stop();direct=null;return false}refresh(true);return true},stop(){if(ended)return;ended=true;root.clearInterval(timer);track.stop();display.stop();direct?.stop();releaseInherited();if(active===handle){active=null;latest=[];status='waiting'}onChange?.()}};
    active=handle;refresh(true);timer=root.setInterval(()=>{if(track.readyState==='ended')handle.stop();else{if(inherited?.video.length&&!root.DartArenaChallengeRoomState?.stream?.())releaseInherited();refresh()}},200);return handle;
  }
  const api={parse,marker,darkenOutside,normalizeFrame,set,requested,create,createReceiver,snapshot,update,connection,releaseInherited};

@@ -349,6 +349,22 @@ test('Online 501: explicit Owner choice, checked score revision, pending lock, o
      source.stop();return {...result,ended:video.readyState==='ended'};
    });
    a.equal(rendered.kind,'video');a.equal(rendered.live,true);a.equal(rendered.ended,true);
+   const direct=await p.evaluate(async()=>{
+     const d=window.DartArenaSeerDigital,card=document.createElement('div'),video=document.createElement('video'),name=document.createElement('span');
+     name.className='video-name';card.append(video,name);document.body.append(card);
+     const source=d.create([]);source.attach(video);d.update(['T20','S20','D25']);
+     const local=card.querySelector('canvas'),snapshot=d.snapshot();
+     source.stop();const removed=!card.querySelector('canvas');
+     const receiver=d.createReceiver(video,{timeout:60});
+     const invalid=receiver.receive({enabled:true,connected:true,hits:['T20']});
+     receiver.receive(snapshot);const remote=card.querySelector('canvas');
+     const sharp=remote?.width===1920&&remote?.height===1080;
+     receiver.receive({enabled:false});const off=!card.querySelector('canvas');
+     receiver.receive(snapshot);await new Promise(r=>setTimeout(r,100));
+     const expired=!card.querySelector('canvas');receiver.clear();card.remove();
+     return {local:local?.width===1920,removed,sharp,off,expired,invalid,hits:snapshot.hits};
+   });
+   a.deepEqual(direct,{local:true,removed:true,sharp:true,off:true,expired:true,invalid:false,hits:['T20','S20','D25']});
    a.deepEqual(errors,[]);await p.close();
   }
   // Owner default applies to fresh rooms, but explicit manual overrides it.
