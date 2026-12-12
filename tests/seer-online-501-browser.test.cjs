@@ -40,7 +40,7 @@ function fixture({owner=true,room=true,opted=false,game=501,tournament=false,gam
  return '<!doctype html><html><head><meta charset="utf-8"></head><body class="match-page">'+
   (room?(tournament?'<div id="waiting">Tournament waiting room</div>':'<div id="waiting"><label>Spill<select id="roomGame"><option value="501">501</option></select></label></div>'):'')+
   '<section id="matchArea"'+(room?' hidden':'')+'><div class="score-entry"><input id="matchScoreInput"><button id="matchScoreBtn">Registrer</button></div><p id="matchMessage"></p><div id="matchFormat"></div><div id="matchLegs1"></div><div id="matchLegs2"></div></section>'+
-  '<script>'+setup+'</script><script src="/challenge-x01-transition.js"></script><script src="/set-engine.js"></script><script src="/seer-online-501.js"></script></body></html>';
+  '<script>'+setup+'</script><script src="/challenge-x01-transition.js"></script><script src="/set-engine.js"></script><script src="/seer-digital-board.js"></script><script src="/seer-online-501.js"></script></body></html>';
 }
 test('Tournament entrypoints load the shared adapter and current checked X01 controller',()=>{
  a.match(fs.readFileSync('tournament-match-room.html','utf8'),/seer-online-501\.js\?v=20261211-autostart1/);
@@ -154,7 +154,7 @@ test('Online 501: explicit Owner choice, checked score revision, pending lock, o
   // Owner enters through the real challenge transition, not a separate game room.
   {
    const {page:p,errors}=await open({owner:true,room:true});
-   const toggle=p.locator('#seerOnlineRoomToggle');await toggle.waitFor();a.equal(await toggle.isChecked(),false);await toggle.check();
+   const toggle=p.locator('#seerOnlineRoomToggle');await toggle.waitFor();a.equal(await toggle.inputValue(),'manual');await toggle.selectOption('seer');
    await p.evaluate(id=>window.DartArenaChallengeStart.open(id,'x01'),matchId);await start(p);
    a.equal(await p.evaluate(k=>sessionStorage.getItem(k),key),'seer');
    a.equal(await p.locator('#matchScoreInput').isDisabled(),true);
@@ -335,8 +335,8 @@ test('Online 501: explicit Owner choice, checked score revision, pending lock, o
   // Owner default applies to fresh rooms, but explicit manual overrides it.
   {
    const {page:p,errors}=await open({owner:true,room:true,defaultEnabled:true});
-   const toggle=p.locator('#seerOnlineRoomToggle');await toggle.waitFor();a.equal(await toggle.isChecked(),true);
-   await toggle.uncheck();
+   const toggle=p.locator('#seerOnlineRoomToggle');await toggle.waitFor();a.equal(await toggle.inputValue(),'seer');
+   await toggle.selectOption('manual');
    await p.evaluate(id=>window.DartArenaChallengeStart.open(id,'x01'),matchId);
    await p.locator('#seerOnlineMount').waitFor();a.equal(await p.evaluate(k=>sessionStorage.getItem(k),key),'manual');
    a.equal(await p.evaluate(()=>window.socketCount||0),0);a.deepEqual(errors,[]);await p.close();
