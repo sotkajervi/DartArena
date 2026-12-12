@@ -38,7 +38,7 @@
  }
  async function account(){
    await load('./seer-account.js?v=20261212-source1',()=>!!root.DartArenaSeerAccount);
-   return root.DartArenaSeerAccount.load();
+   const A=root.DartArenaSeerAccount;return (A.loadPlayer||A.load)();
  }
  function rememberMatch(match,user){
    if(!match||roomAccount?.userId!==user||!roomChallenge||
@@ -67,7 +67,7 @@
      const check=document.createElement('select');check.id='seerOnlineRoomToggle';check.setAttribute('aria-label',tr('Scoring og kamera','Scoring and camera'));
      for(const [value,no,en] of [['manual','Kun cam','Camera only'],['seer','SEER + cam','SEER + camera'],['digital','SEER · digital skive','SEER · digital board']]){const option=document.createElement('option');option.value=value;option.textContent=tr(no,en);check.append(option)}
      const copy=document.createElement('span'),title=document.createElement('strong'),hint=document.createElement('small');
-     title.textContent='SEER (Owner beta)';
+     title.textContent='SEER (Beta)';
      hint.textContent=tr('Digital skive støttes i online spill. Velg digital skive i profilen for å unngå fysisk kamera i venterommet.','Digital board supports online games. Select digital board in your profile to avoid physical camera in the waiting room.');
      copy.append(title,hint);label.append(copy,check);game.closest('label').after(label);
      roomChoice=check;const key=roomKey(challenge,a.userId);

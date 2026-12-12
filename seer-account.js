@@ -28,7 +28,7 @@
  const load=()=>loadAccount(false),loadPlayer=()=>loadAccount(true);
  async function save(account,value,preference=false){
    const v=value.trim();if(v&&!valid(v))throw Error('Ugyldig Board ID / Invalid board ID');
-   const current=await load();if(!current||current.userId!==account.userId)throw Error('Owner required');
+   const current=await loadPlayer();if(!current||current.userId!==account.userId)throw Error('SEER access required');
    const mode=preferredMode({[key]:v,[mediaKey]:typeof preference==='string'?preference:undefined,[defaultKey]:preference===true});
    const result=await current.db.auth.updateUser({data:{[key]:v||null,[defaultKey]:mode!=='manual',[mediaKey]:mode}});
    if(result.error)throw result.error;
@@ -38,9 +38,9 @@
  async function profile(){
    const section=document.getElementById('seerAccountSettings');if(!section)return;
    try{
-     const a=await load();if(!a||new URLSearchParams(location.search).get('id')!==a.userId)return;
+     const a=await loadPlayer();if(!a||new URLSearchParams(location.search).get('id')!==a.userId)return;
      const en=root.DartArenaI18n?.getLanguage?.()==='en',tr=(no,yes)=>en?yes:no;
-     section.innerHTML='<div class="heading"><div><small>OWNER · BETA</small><h2>Autoscoring · Unicorn SEER</h2></div></div><form id="seerAccountForm"><label class="field">Board ID<input id="seerAccountBoard" type="password" autocomplete="off" maxlength="128" spellcheck="false"></label><fieldset class="seer-profile-modes" aria-describedby="seerAccountDefaultHint"><legend id="seerAccountDefaultLabel"></legend><select id="seerAccountDefault" hidden aria-hidden="true" tabindex="-1"></select><div class="seer-profile-choices" id="seerAccountChoices"></div></fieldset><p class="muted compact" id="seerAccountDefaultHint"></p><p class="muted compact" id="seerAccountHint"></p><button type="submit" class="primary" id="seerAccountSave"></button><button type="button" class="outline" id="seerAccountShow"></button><p role="status" id="seerAccountStatus"></p></form>';
+     section.innerHTML='<div class="heading"><div><small>SEER · BETA</small><h2>Autoscoring · Unicorn SEER</h2></div></div><form id="seerAccountForm"><label class="field">Board ID<input id="seerAccountBoard" type="password" autocomplete="off" maxlength="128" spellcheck="false"></label><fieldset class="seer-profile-modes" aria-describedby="seerAccountDefaultHint"><legend id="seerAccountDefaultLabel"></legend><select id="seerAccountDefault" hidden aria-hidden="true" tabindex="-1"></select><div class="seer-profile-choices" id="seerAccountChoices"></div></fieldset><p class="muted compact" id="seerAccountDefaultHint"></p><p class="muted compact" id="seerAccountHint"></p><button type="submit" class="primary" id="seerAccountSave"></button><button type="button" class="outline" id="seerAccountShow"></button><p role="status" id="seerAccountStatus"></p></form>';
      const $=id=>section.querySelector('#'+id),field=$('seerAccountBoard'),preferred=$('seerAccountDefault');
      field.value=a.board;
      for(const [value,no,enText] of [['manual','Kun kamera','Camera only'],['seer','SEER + kamera','SEER + camera'],['digital','SEER + digital skive','SEER + digital board']]){
