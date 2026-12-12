@@ -172,11 +172,12 @@ test('SEER lobby status distinguishes device readiness, response and real signal
  assert.deepEqual(L.pingInfo({rpi_code_version:'1.4.2',signal_level:'-60 dBm',signal_level_description:'Good',download_speed:'40 Mbps',upload_speed:'10 Mbps',last_calibration_time:1756631401,current_ssid:'private'}),{firmware:'1.4.2',signal:'-60 dBm · Good',download:'40 Mbps',upload:'10 Mbps',throughput:null,lastCalibrationAt:1756631401000});
  const js=read('seer-lobby-status.js'),html=read('index.html');
  assert.match(js,/!visible\(match\)&&!visible\(waiting\)&&!doc.hidden/);
- assert.match(js,/DartArenaSeerAccount.load\(\)/);
+ assert.match(js,/DartArenaSeerAccount\.loadPlayer\(\)/);
+ assert.doesNotMatch(js,/DartArenaSeerAccount\.load\(\)/);
  assert.match(js,/s\.removeAllListeners\(\);s\.disconnect\(\)/);
  assert.doesNotMatch(js,/\.on\(['"]score['"]/);
  assert.match(html,/id="seerLobbyInfo" class="card" hidden/);
- assert.match(html,/seer-lobby-status\.js\?v=20261212-publicbeta1/);
+ assert.match(html,/seer-lobby-status\.js\?v=20261212-playerlobby1/);
 });
 
 test('SEER Cricket maps physical darts, preserves order and stops on an actual winning dart',()=>{
@@ -351,12 +352,12 @@ test('SEER lobby idle timer uses actual activity, one timeout and a single wake'
 });
 test('SEER lobby disconnects real socket on idle and never wakes from heartbeat or DOM refresh',async()=>{
  const nodes=new Map(),el=id=>{if(!nodes.has(id))nodes.set(id,{hidden:['seerLobbyInfo','activeMatchCard','activeWaitingRoomCard'].includes(id),dataset:{},classList:{contains(){return false}},querySelectorAll(){return []},textContent:''});return nodes.get(id)};
- const events=new Map(),docEvents=new Map(),timers=new Map(),intervals=new Map(),sockets=[];let now=0,seq=0,observer,auth,joins=0;
+ const events=new Map(),docEvents=new Map(),timers=new Map(),intervals=new Map(),sockets=[];let now=0,seq=0,observer,auth,joins=0,entitled=true;
  const add=(map,k,f)=>{if(!map.has(k))map.set(k,[]);map.get(k).push(f)};
  const emit=(map,k,e={})=>{for(const f of map.get(k)||[])f(e)};
  const doc={hidden:false,getElementById:el,addEventListener:(k,f)=>add(docEvents,k,f)};
  const root={document:doc,addEventListener:(k,f)=>add(events,k,f),DartArenaSupabaseClient:{auth:{onAuthStateChange(f){auth=f}}},
-  DartArenaSeerAccount:{async load(){return {userId:'me',board:'test-board'}}},io(){},
+  DartArenaSeerAccount:{async load(){throw Error('Owner-only loader must not be used')},async loadPlayer(){return entitled?{userId:'me',board:'test-board',isOwner:false}:null}},io(){},
   DartArenaSeerCore:{createSocket(){const handlers=new Map();const s={on(k,f){handlers.set(k,f)},connect(){handlers.get('connect')?.()},removeAllListeners(){handlers.clear()},disconnect(){s.disconnected=true},emit(k,v){handlers.get(k)?.(v)}};sockets.push(s);return s},join(){joins++}},
   setTimeout(fn,ms){const id=++seq;timers.set(id,{fn,at:now+ms});return id},clearTimeout:id=>timers.delete(id),
   setInterval(fn,ms){const id=++seq;intervals.set(id,{fn,ms});return id},clearInterval:id=>intervals.delete(id)
@@ -378,4 +379,5 @@ test('SEER lobby disconnects real socket on idle and never wakes from heartbeat 
  doc.hidden=true;emit(docEvents,'visibilitychange');assert.equal(sockets[2].disconnected,true);
  doc.hidden=false;emit(docEvents,'visibilitychange');await flush();assert.equal(sockets.length,4);
  auth('SIGNED_OUT',null);assert.equal(sockets[3].disconnected,true);assert.equal(intervals.size,0);assert.equal(timers.size,0);
+ entitled=false;emit(events,'dartarena:lobby-ready');await flush();assert.equal(sockets.length,4);assert.equal(el('seerLobbyInfo').hidden,true);assert.equal(intervals.size,0);
 });
