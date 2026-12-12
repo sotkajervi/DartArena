@@ -21,7 +21,7 @@
   };
 
   let me=null,match=null,other=null;
-  let zoomSession=null,pictureSession=null;
+  let zoomSession=null,pictureSession=null,digitalSession=null,digitalBridge=null;
   let mediaStream=null,channel=null,pc=null,remoteStream=null;
   let remoteReady=false,localReady=false,generation=1,pendingCandidates=[];
   let heartbeat=null,monitor=null,disconnectTimer=null,legacyGuard=null;
@@ -73,6 +73,15 @@
 
   async function ensureCamera(){
     let s=existingStream();
+    const D=window.DartArenaSeerDigital;
+    const chosen=await D?.captureMatch(match,me,db,navigator.mediaDevices,constraints().audio);
+    if(chosen){
+      if(stopped){chosen.stop();chosen.stream.getAudioTracks().forEach(t=>t.stop());return chosen.stream}
+      if(s&&s!==chosen.stream)s.getTracks().forEach(t=>t.stop());
+      digitalSession=chosen;s=chosen.stream;exposeStream(s);
+      if(digitalBridge)digitalBridge.attach(chosen,$('localVideo'));else chosen.mount($('localVideo'));
+      localReady=!!s.active;if(channel&&localReady)await send('peer-ready',{generation});return s;
+    }
     if(!s){
       const raw=await navigator.mediaDevices.getUserMedia(constraints());
       s=raw;
@@ -368,7 +377,9 @@
   }
 
   function setupChannel(){
+    digitalBridge=window.DartArenaSeerDigital?.bridge({matchId,other,video:$('remoteVideo'),send:(event,payload)=>void send(event,payload)});
     channel=db.channel(`one-to-one-media-${matchId}`,{config:{broadcast:{ack:true}}})
+      .on('broadcast',{event:'seer-digital-view'},({payload})=>digitalBridge?.accept(payload))
       .on('broadcast',{event:'peer-ready'},async({payload})=>{
         if(!payload||payload.from!==other)return;
         remoteReady=true;
@@ -398,8 +409,9 @@
         if(status!=='SUBSCRIBED')return;
         localReady=!!mediaStream?.active;
         if(localReady)await send('peer-ready',{generation});
+        if(digitalSession)digitalBridge?.attach(digitalSession,$('localVideo'));
         clearInterval(heartbeat);
-        heartbeat=setInterval(()=>{if(!stopped&&localReady&&mode==='peer')send('peer-ready',{generation})},3000);
+        heartbeat=setInterval(()=>{if(!stopped&&localReady&&mode==='peer')send('peer-ready',{generation});if(!stopped)digitalBridge?.heartbeat()},3000);
       });
   }
 
@@ -437,7 +449,7 @@
     const {data:{session}}=await db.auth.getSession();
     if(!session?.user?.id)return;
     me=session.user.id;
-    const {data,error}=await db.from('matches').select('id,player1_id,player2_id,status').eq('id',matchId).maybeSingle();
+    const {data,error}=await db.from('matches').select('id,game,game_variant,game_config,player1_id,player2_id,status').eq('id',matchId).maybeSingle();
     if(error||!data||![data.player1_id,data.player2_id].includes(me))return;
     match=data;other=me===match.player1_id?match.player2_id:match.player1_id;
 
@@ -453,6 +465,7 @@
 
   async function stop(){
     if(stopped)return;stopped=true;
+    digitalSession?.stop();digitalSession=null;digitalBridge?.stop();digitalBridge=null;
     clearInterval(heartbeat);clearInterval(monitor);clearInterval(fallbackHeartbeat);clearInterval(legacyGuard);clearTimeout(disconnectTimer);
     closePeer(false);
     try{fallbackSfu?.close()}catch{};fallbackSfu=null;

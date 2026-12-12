@@ -60,7 +60,7 @@
      }
      element=document.createElement('div');element.className='seer-online-game-panel';element.hidden=true;anchor.before(element);
      // New game integrations are explicitly opt-in, including after reload.
-     panel=window.DartArenaSeerCore.mountVisitPanel({element,db:a.db,account:{...a,defaultEnabled:a.mediaMode==='digital'&&window.DartArenaSeerDigital?.isDigitalStream(document.getElementById('localVideo')?.srcObject)===true},
+     panel=window.DartArenaSeerCore.mountVisitPanel({element,db:a.db,account:{...a,defaultEnabled:a.mediaMode==='digital'&&!!window.DartArenaSeerDigital&&window.DartArenaSeerDigital.choice({id:matchId},userId)!==false},
        context:()=>closed?null:context(),commit:(expected,hits)=>closed?false:commit(expected,hits),
        layout:(connected,pending)=>{
          layout(!closed&&(!!connected||!!pending));

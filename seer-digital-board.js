@@ -142,6 +142,8 @@
  let pendingCapture=null;
  async function captureMatch(match,user,db,mediaDevices=root.navigator?.mediaDevices,audioConstraints){
    if(!await resolve(match,user,db))return null;
+   const a=await root.DartArenaSeerAccount?.load();
+   if(a?.userId!==user||!a.board)throw Error('Digital SEER source not authorized');
    if(active?.stream?.active&&active.stream.getVideoTracks().some(t=>t.readyState==='live'))return active;
    if(!pendingCapture)pendingCapture=capture(mediaDevices,audioConstraints).finally(()=>{pendingCapture=null});
    return pendingCapture;
