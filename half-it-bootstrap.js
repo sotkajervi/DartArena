@@ -12,22 +12,22 @@
       document.body.dataset.halfItMode='standard';
       await loadScript('sfu-config.js?v=20261006-device2');
       await loadScript('sfu-client-secure.js?v=20261128-rollback1');
-      await loadScript('half-it-standard.js?v=20261211-displaynames1');
+      await loadScript('half-it-standard.js?v=20261212-source4');
       await loadScript('match-media-telemetry.js?v=20261002-peer3');
       await loadScript('half-it-standard-41-buttons.js?v=20261125-starter41');
       await loadScript('role-visuals.js?v=20261002-matchrooms1');
       await loadScript('match-room-polish.js?v=20261002-matchrooms2');
       await loadScript('half-it-round-correction.js?v=20261209-seer1');
     await loadScript('half-it-leg-break.js?v=20261125-leg-popup1');
-    await loadScript('seer-online-games.js?v=20261209-perf1');
+    await loadScript('seer-online-games.js?v=20261212-source5');
     await loadScript('seer-half-it.js?v=20261209-seer1');
       return;
     }
     document.body.dataset.halfItMode='dartcounter';
     await loadScript('sfu-config.js?v=20261006-device2');
     await loadScript('sfu-client-secure.js?v=20261128-rollback1');
-    await loadScript('half-it.js?v=20261211-displaynames1');
-    await loadScript('one-to-one-media.js?v=20261127-securefallback1');
+    await loadScript('half-it.js?v=20261212-source3');
+    await loadScript('one-to-one-media.js?v=20261212-source3');
     await loadScript('match-media-telemetry.js?v=20261002-peer3');
     await loadScript('half-it-multileg.js?v=20261125-single-result1');
     await loadScript('half-it-exact-choice.js?v=20261125-enter-autofill1');
@@ -37,7 +37,7 @@
     await loadScript('match-controls.js?v=20261201-mic-sidebar1');
     await loadScript('half-it-round-correction.js?v=20261209-seer1');
     await loadScript('half-it-leg-break.js?v=20261125-leg-popup1');
-    await loadScript('seer-online-games.js?v=20261209-perf1');
+    await loadScript('seer-online-games.js?v=20261212-source5');
     await loadScript('seer-half-it.js?v=20261209-seer1');
   })().catch(e=>{const m=document.getElementById('matchMessage');if(m)m.textContent=e?.message||'Kunne ikke laste Half-It.';console.error(e)});
 })();

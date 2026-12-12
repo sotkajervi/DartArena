@@ -21,11 +21,11 @@ for(const path of ['cricket.js','cricket-seamless-bundle.js']){
 }
 test('both entry points load resolver ahead of current cricket scripts',()=>{
  const direct=fs.readFileSync('cricket.html','utf8'),room=fs.readFileSync('room.html','utf8'),handoff=fs.readFileSync('cricket-seamless-handoff.js','utf8');
- assert.ok(direct.indexOf('profile-name-link.js')<direct.indexOf('cricket.js?v=20261201-displaynames1'));
+ assert.ok(direct.indexOf('profile-name-link.js')<direct.indexOf('cricket.js?v=20261212-source4'));
  assert.ok(room.includes('profile-name-link.js'));
- assert.ok(room.includes('cricket-seamless-handoff.js?v=20261209-seerdialog1'));
- assert.ok(room.indexOf('profile-name-link.js')<room.indexOf('cricket-seamless-handoff.js?v=20261209-seerdialog1'));
- assert.match(handoff,/cricket-seamless-bundle\.js\?v=20261209-seerdialog1/);
+ assert.ok(room.includes('cricket-seamless-handoff.js?v=20261212-source4'));
+ assert.ok(room.indexOf('profile-name-link.js')<room.indexOf('cricket-seamless-handoff.js?v=20261212-source4'));
+ assert.match(handoff,/cricket-seamless-bundle\.js\?v=20261212-source4/);
 });
 
 test('waiting room resolves both players in either orientation and respects nickname-only preference',async()=>{
@@ -75,10 +75,10 @@ test('X01 names are resolved for both players in scoreboard, title and cameras',
  for(const path of ['match.html','room.html','tournament-match-room.html']){
   const html=fs.readFileSync(path,'utf8');
   assert.ok(html.includes('profile-name-link.js'));assert.equal((html.match(/profile-name-link\.js/g)||[]).length,1);
-  if(path==='match.html')assert.ok(html.indexOf('profile-name-link.js')<html.indexOf('match.js?v=20261212-direct1'));
+  if(path==='match.html')assert.ok(html.indexOf('profile-name-link.js')<html.indexOf('match.js?v=20261212-source2'));
  }
- assert.match(fs.readFileSync('challenge-same-page-handoff-dev.js','utf8'),/match\.js\?v=20261212-direct1/);
- assert.match(fs.readFileSync('tournament-same-page-handoff-dev.js','utf8'),/match\.js\?v=20261211-displaynames1/);
+ assert.match(fs.readFileSync('challenge-same-page-handoff-dev.js','utf8'),/match\.js\?v=20261212-source2/);
+ assert.match(fs.readFileSync('tournament-same-page-handoff-dev.js','utf8'),/match\.js\?v=20261212-source2/);
 });
 
  test('Tournament waiting room respects preferred names on both sides, cameras and ready labels',async()=>{
@@ -94,7 +94,7 @@ test('X01 names are resolved for both players in scoreboard, title and cameras',
  for(const id of ['localVideoName','localReadyName']){assert.equal($(id).textContent,expected[self]);assert.equal($(id).dataset.userId,ids[self]);}
  for(const id of ['remoteVideoName','remoteReadyName']){assert.equal($(id).textContent,expected[1-self]);assert.equal($(id).dataset.userId,ids[1-self]);}
  }
- const html=fs.readFileSync('tournament-match-room.html','utf8');assert.ok(html.indexOf('profile-name-link.js')<html.indexOf('tournament-match-room.js?v=20261211-displaynames1'));
+ const html=fs.readFileSync('tournament-match-room.html','utf8');assert.ok(html.indexOf('profile-name-link.js')<html.indexOf('tournament-match-room.js?v=20261212-source5'));
  });
 
 for(const path of ['half-it.js','half-it-standard.js','sixty-one-match.js','jdc-match.js'])test(path+' resolves public name preferences',async()=>{

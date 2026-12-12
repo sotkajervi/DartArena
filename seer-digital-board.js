@@ -29,8 +29,24 @@
      if(y>0)visit(i-w);if(y<h-1)visit(i+w);
    }
  }
- function set(id,user,value){try{if(value)root.sessionStorage.setItem(key(id,user),'1');else root.sessionStorage.removeItem(key(id,user));return true}catch{return false}}
- function requested(match,user){try{return !!user&&match?.game_variant==='x01'&&Number(match.game)===501&&!match.game_config?.chicago&&root.sessionStorage.getItem(key(match.id,user))==='1'}catch{return false}}
+ function set(id,user,value){try{root.sessionStorage.setItem(key(id,user),value?'1':'0');return true}catch{return false}}
+ function supportedMedia(match){return match?.game_variant==='x01'&&[170,301,501,1001,2001].includes(Number(match.game))||['cricket','half_it','sixty_one','jdc','pentathlon'].includes(match?.game_variant)}
+ function setMode(id,user,mode){
+   if(!['manual','seer','digital'].includes(mode))return false;
+   try{root.sessionStorage.setItem('dartarena-seer-match-mode:'+id+':'+user,mode);return set(id,user,mode==='digital')}catch{return false}
+ }
+ function mode(match,user){try{const v=root.sessionStorage.getItem('dartarena-seer-match-mode:'+match.id+':'+user);return ['manual','seer','digital'].includes(v)?v:null}catch{return null}}
+ function choice(match,user){try{const stored=root.sessionStorage.getItem(key(match.id,user));return stored==='1'?true:stored==='0'?false:null}catch{return null}}
+ function requested(match,user){return !!user&&supportedMedia(match)&&choice(match,user)===true}
+ async function resolve(match,user,db){
+   if(!user||!supportedMedia(match))return false;
+   const saved=choice(match,user);if(saved!==null)return saved;
+   const A=root.DartArenaSeerAccount;if(!A)return false;
+   const {data:{session}}=await db.auth.getSession();
+   if(A.preferredMode(session?.user?.user_metadata)!=='digital')return false;
+   const a=await A.load();if(a?.userId!==user||!a.board||a.mediaMode!=='digital')throw Error('Digital SEER source not authorized');
+   set(match.id,user,true);return true;
+ }
  let active=null,latest=[],status='waiting',inherited=null;
  function releaseInherited(){const old=inherited;inherited=null;if(!old)return;old.video.forEach(t=>t.stop());for(const s of old.sessions){s?.stop?.();s?.sourceTrack?.stop?.()}}
  function update(hits){if(!Array.isArray(hits))return;status='connected';latest=Array.from({length:3},(_,i)=>parse(hits[i])?.hit||'');active?.draw()}
@@ -104,6 +120,41 @@
      timer=root.setTimeout(hide,15000);return true;
    },stop:hide};
  }
+ // Shared microphone-only capture. No permission request for a physical camera.
+ async function capture(mediaDevices=root.navigator?.mediaDevices,audioConstraints={echoCancellation:true,noiseSuppression:true,autoGainControl:true}){
+   if(!mediaDevices?.getUserMedia)throw Error('Microphone unavailable');
+   const raw=await mediaDevices.getUserMedia({video:false,audio:audioConstraints});
+   try{
+     const audio=raw.getAudioTracks().filter(t=>t.readyState==='live');
+     if(!audio.length)throw Error('Microphone unavailable');
+     return create(audio);
+   }catch(error){raw.getTracks().forEach(t=>t.stop());throw error}
+ }
+ // Renderer state stays independent of the score engine and media transport.
+ // The host supplies its already-authorized match channel and opponent identity.
+ function bridge({matchId,other,video,send}){
+   const receiver=remoteView(video);let session=null,closed=false;
+   const publish=view=>{if(!closed&&view)send('seer-digital-view',{matchId,view})};
+   return {
+     attach(source,localVideo){if(closed)return;session=source;source.mount(localVideo,publish)},
+     heartbeat(){if(!closed&&session)publish(session.snapshot())},
+     accept(payload){if(closed||payload?.matchId!==matchId||payload?.from!==other)return false;return receiver.accept(payload.view)},
+     stop(){closed=true;receiver.stop();session=null}
+   };
+ }
+ // Only a verified digital choice may enter microphone-only capture.
+ // Returning null means the caller should retain its ordinary camera path.
+ let pendingCapture=null;
+ async function captureMatch(match,user,db,mediaDevices=root.navigator?.mediaDevices,audioConstraints){
+   if(!await resolve(match,user,db))return null;
+   const a=await root.DartArenaSeerAccount?.load();
+   if(a?.userId!==user||!a.board)throw Error('Digital SEER source not authorized');
+   if(active?.stream?.active&&active.stream.getVideoTracks().some(t=>t.readyState==='live'))return active;
+   if(!pendingCapture)pendingCapture=capture(mediaDevices,audioConstraints).finally(()=>{pendingCapture=null});
+   return pendingCapture;
+ }
+ function isDigitalStream(stream){return !!stream&&active?.stream===stream}
+ function preview(frame){if(active&&frame&&Array.isArray(frame.hits))update(frame.hits)}
  let lastEpoch=0;
  function create(audio,oldVideo=[],sessions=[]){
    if(active)active.stop();latest=['','',''];status='waiting';
@@ -128,6 +179,6 @@
    }};
    active=handle;draw();timer=root.setInterval(()=>{if(track.readyState==='ended')handle.stop();else{if(inherited?.video.length&&!root.DartArenaChallengeRoomState?.stream?.())releaseInherited();draw()}},200);return handle;
  }
- const api={parse,marker,darkenOutside,normalizeSnapshot,newer,ordinary,set,requested,create,remoteView,update,connection,releaseInherited};
+ const api={parse,marker,darkenOutside,normalizeSnapshot,newer,ordinary,supportedMedia,choice,resolve,set,setMode,mode,requested,create,capture,captureMatch,isDigitalStream,bridge,remoteView,preview,update,connection,releaseInherited};
  if(typeof module==='object'&&module.exports)module.exports=api;else root.DartArenaSeerDigital=Object.freeze(api);
 })(typeof window!=='undefined'?window:globalThis);

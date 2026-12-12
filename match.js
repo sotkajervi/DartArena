@@ -78,7 +78,7 @@ $('matchScoreBtn').onclick=()=>score($('matchScoreInput').value);$('matchScoreIn
 // Display-only snapshots; never used as scoring input. Keep ordinary media as fallback.
 function acceptDigitalView(payload){
   const d=window.DartArenaSeerDigital;
-  if(leaving||!d?.ordinary?.(m)||payload?.from!==other||payload?.matchId!==m.id)return;
+  if(leaving||!d?.supportedMedia?.(m)||payload?.from!==other||payload?.matchId!==m.id)return;
   if(!d.normalizeSnapshot(payload.view))return;
   try{remoteDigitalView??=d.remoteView($('remoteVideo'));remoteDigitalView.accept(payload.view)}catch(e){remoteDigitalView?.stop();remoteDigitalView=null;console.debug('Digital board display fallback',e)}
 }
@@ -105,7 +105,11 @@ function zoomCamNotice(message,failed=false){
 async function startCamera(){
   if(stream?.active)return;
   const digital=window.DartArenaSeerDigital;
-  if(digital?.requested(m,profile?.id)){
+  let digitalWanted=false;
+  try{digitalWanted=!!(await digital?.resolve(m,profile?.id,db))}catch(e){
+    $('localPlaceholder').classList.remove('hidden');$('localPlaceholder').textContent='Digital SEER-skive kunne ikke startes. Kontroller profilinnstillingen.';return;
+  }
+  if(digitalWanted){
     let raw=null,audio=[],ownership=null;
     try{
       const role=await db.rpc('is_owner');if(role.error||role.data!==true)throw Error('SEER Owner required');
@@ -116,7 +120,7 @@ async function startCamera(){
       audio=(raw?.getAudioTracks()||[]).filter(t=>t.readyState==='live');
       if(!audio.length){const mic=await navigator.mediaDevices.getUserMedia({video:false,audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});audio=mic.getAudioTracks()}
       if(leaving){audio.forEach(t=>t.stop());raw?.getVideoTracks().forEach(t=>t.stop());return}
-      digitalSession=digital.create(audio,raw?.getVideoTracks()||[],[ownership?.zoomSession,ownership?.pictureSession]);
+      digitalSession=ownership?.digitalSession||digital.create(audio,raw?.getVideoTracks()||[],[ownership?.zoomSession,ownership?.pictureSession]);
       stream=digitalSession.stream;
       const v=$('localVideo');v.srcObject=stream;v.muted=true;await v.play().catch(()=>{});
       digitalSession.mount(v,sendDigitalView);

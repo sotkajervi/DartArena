@@ -2,7 +2,7 @@ const SUPABASE_URL='https://jqpxlbhwvskhjbqrbidk.supabase.co',SUPABASE_KEY='sb_p
 const challengeId=new URLSearchParams(location.search).get('id');
 let profile,c,other,names={},channel,stream,pc,pendingProposal=null,leaving=false,localReady=false,remoteReady=false,matchMode='legs';
 let pendingCandidates=[],reconnectTimer=null,remoteStream=null,helloTimer=null,offerBusy=false;
-let roomPictureSession=null;
+let roomPictureSession=null,roomDigitalSession=null,roomSourceMode=null,roomCaptureStarting=false;
 const ICE={iceServers:[{urls:['stun:stun.l.google.com:19302','stun:stun1.l.google.com:19302','stun:stun2.l.google.com:19302']}]};
 window.DartArenaChallengeRoomState=Object.freeze({
   client:()=>db,
@@ -10,11 +10,22 @@ window.DartArenaChallengeRoomState=Object.freeze({
   challengeId:()=>challengeId,
   stream:()=>stream,
   pictureSession:()=>roomPictureSession,
+  digitalSource:()=>roomSourceMode==='digital',
+  sourceMode:()=>roomSourceMode,
+  changeSource:mode=>{
+    if(leaving||c?.status!=='room'||roomCaptureStarting||window.DartArenaRoomMediaRouter?.isHandoffStarted?.())return false;
+    if(!['manual','seer','digital'].includes(mode)||!profile?.id)return false;
+    try{sessionStorage.setItem('dartarena-seer-online-room:'+challengeId+':'+profile.id,mode)}catch{return false}
+    // Reload the existing room, not a new challenge. This keeps the normal
+    // capture/transport lifecycle and avoids two concurrent publishers.
+    location.reload();return true;
+  },
   remoteStream:()=>remoteStream,
   isConnected:()=>!!(pc?.connectionState==='connected'),
   takeMediaOwnership:()=>{
     const zoomSession=window.DartArenaRoomZoomSession||null;
-    const ownership={pictureSession:zoomSession?null:(window.DartArenaRoomPictureSession||roomPictureSession||null),zoomSession};
+    const ownership={pictureSession:zoomSession?null:(window.DartArenaRoomPictureSession||roomPictureSession||null),zoomSession,digitalSession:roomDigitalSession};
+    roomDigitalSession=null;
     roomPictureSession=null;
     window.DartArenaRoomPictureSession=null;
     window.DartArenaRoomZoomSession=null;
@@ -139,11 +150,31 @@ if(!['room','accepted'].includes(c.status))return location.replace('./');other=p
 function setupChannel(){channel=db.channel('room-'+challengeId).on('broadcast',{event:'ready'},async({payload})=>{if(payload.from!==other)return;remoteReady=true;await connectIfReady()}).on('broadcast',{event:'signal'},async({payload})=>{if(payload.from!==other)return;remoteReady=true;await handleSignal(payload)}).on('broadcast',{event:'proposal'},({payload})=>{if(payload.from!==profile.id)showProposal(payload)}).on('broadcast',{event:'proposal-rejected'},({payload})=>{if(payload.from!==profile.id)$('roomMessage').textContent='Motstanderen avslo kampforslaget.'}).on('broadcast',{event:'room-cancelled'},({payload})=>{if(payload.from!==profile.id)closeRoomTab('Motstanderen avsluttet venterommet.')}).on('broadcast',{event:'match-start'},({payload})=>{if(!payload.matchId)return;try{sessionStorage.setItem('dartarena-challenge-match:'+challengeId,payload.matchId)}catch{}window.DartArenaChallengeStart?.open?.(payload.matchId,payload.gameVariant,{startAt:payload.startAt})|| (location.href=`${pageForVariant(payload.gameVariant)}?id=${encodeURIComponent(payload.matchId)}`)}).subscribe(async s=>{if(s==='SUBSCRIBED'){await startCamera();startHandshake()}})}
 function startHandshake(){clearInterval(helloTimer);helloTimer=setInterval(async()=>{if(!localReady||leaving)return;await send('ready');if(remoteReady&&(!pc||['failed','closed'].includes(pc.connectionState)))await restartPeer()},1500)}
 function cameraErrorText(e){if(e?.name==='NotAllowedError')return'Kamera/mikrofon er blokkert i nettleseren.';if(e?.name==='NotFoundError')return'Fant ikke kamera eller mikrofon.';if(e?.name==='NotReadableError')return'Kameraet kan være i bruk av et annet program.';return'Kamera kunne ikke startes.'}
-async function startCamera(){const retry=$('retryCameraBtn');retry.classList.add('hidden');if(stream){await send('ready');return connectIfReady()}setStatus('Starter kamera…');try{stream=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:1280},height:{ideal:720},frameRate:{ideal:30,max:30}},audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});try{roomPictureSession=window.DartArenaCameraPicture?.createStream(stream)||null;
+async function startCamera(){const retry=$('retryCameraBtn');retry.classList.add('hidden');if(stream){await send('ready');return connectIfReady()}if(roomCaptureStarting)return;roomCaptureStarting=true;setStatus('Starter kamera…');try{
+ const A=window.DartArenaSeerAccount,D=window.DartArenaSeerDigital;
+ if(roomSourceMode===null){
+   const {data:{session}}=await db.auth.getSession();
+   const requested=A?.preferredMode(session?.user?.user_metadata);
+   let stored=null;try{stored=sessionStorage.getItem('dartarena-seer-online-room:'+challengeId+':'+profile.id)}catch{}
+   if(requested==='digital'||stored==='digital'){
+     const a=await A?.load();
+     if(!a?.board||a.userId!==profile.id)throw Error('Digital SEER source not authorized');
+     roomSourceMode=['manual','seer','digital'].includes(stored)?stored:a.mediaMode;
+   }else roomSourceMode=['manual','seer'].includes(stored)?stored:requested==='seer'?'seer':'manual';
+ }
+ if(leaving)return;
+ if(roomSourceMode==='digital'){
+   if(!D)throw Error('Digital board module unavailable');
+   roomDigitalSession=await D.capture();
+   if(leaving){roomDigitalSession.stop();roomDigitalSession.stream.getAudioTracks().forEach(t=>t.stop());roomDigitalSession=null;return}
+   stream=roomDigitalSession.stream;roomDigitalSession.mount($('localVideo'));window.dispatchEvent(new Event('dartarena-room-source-ready'));
+ }else{
+ stream=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:1280},height:{ideal:720},frameRate:{ideal:30,max:30}},audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});try{roomPictureSession=window.DartArenaCameraPicture?.createStream(stream)||null;
 window.DartArenaRoomPictureSession=roomPictureSession;
 if(roomPictureSession)stream=roomPictureSession.stream;
 }catch(error){console.warn('Bildejustering ikke tilgjengelig, sender originalvideo',error)}
-const v=$('localVideo');v.srcObject=stream;await v.play().catch(()=>{});$('localPlaceholder').classList.add('hidden');localReady=true;setStatus('Kamera klart – venter på motstander…');await send('ready');await connectIfReady()}catch(e){localReady=false;$('localPlaceholder').classList.remove('hidden');$('localPlaceholder').textContent='Kamera ikke startet';setStatus(cameraErrorText(e));retry.classList.remove('hidden')}}$('retryCameraBtn').onclick=startCamera;
+}
+const v=$('localVideo');v.srcObject=stream;await v.play().catch(()=>{});$('localPlaceholder').classList.add('hidden');localReady=true;setStatus(roomSourceMode==='digital'?'Digital skive klar – venter på motstander…':'Kamera klart – venter på motstander…');await send('ready');await connectIfReady()}catch(e){roomDigitalSession?.stop();roomDigitalSession=null;stream?.getTracks().forEach(t=>t.stop());stream=null;localReady=false;$('localPlaceholder').classList.remove('hidden');$('localPlaceholder').textContent='Kamera ikke startet';setStatus(cameraErrorText(e));retry.classList.remove('hidden')}finally{roomCaptureStarting=false}}$('retryCameraBtn').onclick=startCamera;
 function destroyPeer(){clearTimeout(reconnectTimer);reconnectTimer=null;pendingCandidates=[];offerBusy=false;if(pc){pc.ontrack=pc.onicecandidate=pc.onconnectionstatechange=pc.oniceconnectionstatechange=null;try{pc.close()}catch{}}pc=null;remoteStream=null;const v=$('remoteVideo');if(v){v.pause();v.srcObject=null}$('remotePlaceholder').classList.remove('hidden');$('remoteAudioBtn').classList.add('hidden')}
 function createPeer(){if(pc)return pc;const p=new RTCPeerConnection(ICE);pc=p;remoteStream=new MediaStream();for(const track of stream.getTracks())p.addTrack(track,stream);p.onicecandidate=e=>{if(p===pc&&e.candidate)send('signal',{candidate:e.candidate})};p.ontrack=e=>{if(p!==pc)return;const tracks=e.streams?.[0]?.getTracks()||[e.track];for(const track of tracks){if(!remoteStream.getTracks().some(t=>t.id===track.id))remoteStream.addTrack(track);track.onunmute=()=>showRemote();track.onended=()=>scheduleReconnect(1000)}showRemote()};p.onconnectionstatechange=()=>{if(p!==pc)return;const s=p.connectionState;if(s==='connected'){clearTimeout(reconnectTimer);setStatus(`Tilkoblet ${names[other]||'motstander'}`);showRemote()}else if(s==='failed')scheduleReconnect(500);else if(s==='disconnected')scheduleReconnect(8000)};p.oniceconnectionstatechange=()=>{if(p!==pc)return;if(p.iceConnectionState==='failed')scheduleReconnect(500)};return p}
 async function showRemote(){const v=$('remoteVideo');if(!remoteStream||!remoteStream.getTracks().length)return;v.srcObject=remoteStream;v.muted=true;v.playsInline=true;try{await v.play()}catch{}const live=remoteStream.getVideoTracks().some(t=>t.readyState==='live');if(live){$('remotePlaceholder').classList.add('hidden');$('remoteAudioBtn').classList.remove('hidden')}}
@@ -166,6 +197,6 @@ function showProposal(p){
   $('proposalText').textContent=pendingProposal.isWarmup?`${who}. Oppvarmingskampen teller ikke på AVG, form, historikk, Top 10 eller ranking. Godta for å starte.`:`${who}. Godta for å starte kampen.`;
   $('proposalActions').classList.remove('hidden')
 }
-function cleanup(){clearInterval(helloTimer);helloTimer=null;localReady=false;stream?.getTracks().forEach(t=>t.stop());roomPictureSession?.stop();roomPictureSession?.sourceTrack?.stop();roomPictureSession=null;window.DartArenaRoomPictureSession=null;stream=null;destroyPeer()}
+function cleanup(){roomDigitalSession?.stop();roomDigitalSession=null;clearInterval(helloTimer);helloTimer=null;localReady=false;stream?.getTracks().forEach(t=>t.stop());roomPictureSession?.stop();roomPictureSession?.sourceTrack?.stop();roomPictureSession=null;window.DartArenaRoomPictureSession=null;stream=null;destroyPeer()}
 function closeRoomTab(message=''){cleanup();let hasOpener=false;try{hasOpener=!!window.opener&&!window.opener.closed;if(hasOpener)window.opener.postMessage({type:'dartarena-room-cancelled',id:challengeId,message},location.origin)}catch{}location.replace('./')}
 $('leaveRoomBtn').onclick=async()=>{if(leaving)return;leaving=true;const b=$('leaveRoomBtn');b.disabled=true;b.textContent='Avslutter…';await send('room-cancelled').catch(()=>{});const{error}=await db.from('challenges').update({status:'cancelled'}).eq('id',challengeId).eq('status','room');if(error){b.disabled=false;b.textContent='Avbryt venterom';leaving=false;$('roomMessage').textContent='Kunne ikke avslutte venterommet: '+error.message;return}closeRoomTab()};window.addEventListener('beforeunload',cleanup);
