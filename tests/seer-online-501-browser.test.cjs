@@ -97,7 +97,7 @@ test('Online 501: explicit Owner choice, checked score revision, pending lock, o
   for(const owner of [true,false]){
    const {page:p,errors}=await open({owner,room:false,mediaMode:'digital'});
    await p.waitForFunction(()=>window.authChecks>0);
-   if(owner){await p.locator('#seerOnlineMount').waitFor();await ready(p)}
+   if(owner){await p.locator('#seerOnlineMount').waitFor();await p.waitForFunction(()=>window.socketCount===1);await start(p);a.equal(await p.locator('#matchScoreInput').isDisabled(),true)}
    else{await p.waitForTimeout(150);a.equal(await p.locator('#seerOnlineMount').count(),0);a.equal(await p.evaluate(()=>window.socketCount||0),0)}
    a.deepEqual(errors,[]);await p.close();
   }
