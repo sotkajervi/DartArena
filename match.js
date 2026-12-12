@@ -6,7 +6,7 @@ let matchId=((/\/tournament-match-room(?:\.html)?$/.test(location.pathname)&&new
 const recoveringHandoff=new URLSearchParams(location.search).get('mediaRecovery')==='sfu';
 let matchBootStarted=false;
 let profile,m,other,names={},channel,stream=null,pc=null,remoteStream=null;
-let zoomCamSession=null,pictureSession=null,digitalSession=null;
+let zoomCamSession=null,pictureSession=null,digitalSession=null,remoteDigitalView=null;
 let localReady=false,remoteReady=false,leaving=false,generation=1,lastSignal='START',candidatePath='?';
 let readyTimer=null,answerWatchTimer=null,handshakeTimer=null,disconnectTimer=null,statsTimer=null,trackMuteTimer=null;
 let pendingCandidates=[],recoveryState='idle',recoveryStartedAt=0,lastRecoveryRequestAt=0,lastVideoBytes=-1,lastVideoFrames=-1,rtpStalls=0;
@@ -75,8 +75,18 @@ async function score(){ // Fail closed until the secure scoring controller is re
   if(message)message.textContent='Scoringen klargjøres. Prøv igjen om et øyeblikk.';
 }
 $('matchScoreBtn').onclick=()=>score($('matchScoreInput').value);$('matchScoreInput').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();score(e.target.value)}};
-function setupChannel(){channel=db.channel('match-'+m.id,{config:{broadcast:{ack:true}}}).on('postgres_changes',{event:'UPDATE',schema:'public',table:'matches',filter:`id=eq.${m.id}`},async p=>{if(applyScoreState(p.new)&&m.status!=='playing')await setPlayersUnavailable()}).on('broadcast',{event:'match-cancelled'},({payload})=>{if(payload?.matchId!==m?.id||payload?.from!==other)return;const previous=m;m={...m,status:'cancelled'};syncZoomCamTurn(previous,m);render();window.DartArenaCancelledMatchModal?.show?.()}).on('broadcast',{event:'ready'},async({payload})=>{if(payload.from!==other)return;remoteReady=true;lastSignal=`READY g${payload.generation||1}`;debug();if(isOfferer()&&recoveryState==='idle')await ensureOffer();else if(!isOfferer()&&!pc)armAnswerWatch()}).on('broadcast',{event:'signal'},async({payload})=>{if(payload.from!==other)return;remoteReady=true;await handleSignal(payload)}).on('broadcast',{event:'reset-request'},async({payload})=>{if(payload.from!==other||!isOfferer()||leaving)return;lastSignal=`RESET request ${payload.reason||''}`;debug();if(recoveryState!=='idle')return;await startOffererRecovery(payload.reason||'remote')}).subscribe(async s=>{lastSignal=`RT ${s}`;debug();if(s==='SUBSCRIBED'){await startCamera();startHeartbeat()}})}
-function startHeartbeat(){clearInterval(readyTimer);readyTimer=setInterval(()=>{if(!leaving&&localReady)send('ready',{generation});if(!isOfferer()&&localReady&&remoteReady&&!pc&&recoveryState==='idle')armAnswerWatch()},5000)}
+// Display-only snapshots; never used as scoring input. Keep ordinary media as fallback.
+function acceptDigitalView(payload){
+  const d=window.DartArenaSeerDigital;
+  if(leaving||!d?.ordinary?.(m)||payload?.from!==other||payload?.matchId!==m.id)return;
+  if(!d.normalizeSnapshot(payload.view))return;
+  try{remoteDigitalView??=d.remoteView($('remoteVideo'));remoteDigitalView.accept(payload.view)}catch(e){remoteDigitalView?.stop();remoteDigitalView=null;console.debug('Digital board display fallback',e)}
+}
+function sendDigitalView(view=digitalSession?.snapshot()){
+  if(view&&!leaving)void send('seer-digital-view',{matchId:m.id,view});
+}
+function setupChannel(){channel=db.channel('match-'+m.id,{config:{broadcast:{ack:true}}}).on('postgres_changes',{event:'UPDATE',schema:'public',table:'matches',filter:`id=eq.${m.id}`},async p=>{if(applyScoreState(p.new)&&m.status!=='playing')await setPlayersUnavailable()}).on('broadcast',{event:'match-cancelled'},({payload})=>{if(payload?.matchId!==m?.id||payload?.from!==other)return;const previous=m;m={...m,status:'cancelled'};syncZoomCamTurn(previous,m);render();window.DartArenaCancelledMatchModal?.show?.()}).on('broadcast',{event:'seer-digital-view'},({payload})=>acceptDigitalView(payload)).on('broadcast',{event:'ready'},async({payload})=>{if(payload.from!==other)return;remoteReady=true;lastSignal=`READY g${payload.generation||1}`;debug();if(isOfferer()&&recoveryState==='idle')await ensureOffer();else if(!isOfferer()&&!pc)armAnswerWatch()}).on('broadcast',{event:'signal'},async({payload})=>{if(payload.from!==other)return;remoteReady=true;await handleSignal(payload)}).on('broadcast',{event:'reset-request'},async({payload})=>{if(payload.from!==other||!isOfferer()||leaving)return;lastSignal=`RESET request ${payload.reason||''}`;debug();if(recoveryState!=='idle')return;await startOffererRecovery(payload.reason||'remote')}).subscribe(async s=>{lastSignal=`RT ${s}`;debug();if(s==='SUBSCRIBED'){await startCamera();startHeartbeat()}})}
+function startHeartbeat(){clearInterval(readyTimer);readyTimer=setInterval(()=>{if(!leaving&&localReady){send('ready',{generation});sendDigitalView()}if(!isOfferer()&&localReady&&remoteReady&&!pc&&recoveryState==='idle')armAnswerWatch()},5000)}
 function armAnswerWatch(){if(recoveringHandoff)return;if(((/\/tournament-match-room(?:\.html)?$/.test(location.pathname)&&new URLSearchParams(location.search).get('samePageDev')==='1')||(/\/room(?:\.html)?$/.test(location.pathname)&&new URLSearchParams(location.search).get('challengeSeamlessDev')==='1')))return;if(isOfferer()||leaving||!localReady||!remoteReady||pc||answerWatchTimer||recoveryState!=='idle')return;answerWatchTimer=setTimeout(async()=>{answerWatchTimer=null;if(!pc&&recoveryState==='idle')await requestReset('answer-no-peer')},5000)}
 function zoomCamNotice(message,failed=false){
   let note=$('zoomCamMatchStatus');
@@ -109,6 +119,7 @@ async function startCamera(){
       digitalSession=digital.create(audio,raw?.getVideoTracks()||[],[ownership?.zoomSession,ownership?.pictureSession]);
       stream=digitalSession.stream;
       const v=$('localVideo');v.srcObject=stream;v.muted=true;await v.play().catch(()=>{});
+      digitalSession.mount(v,sendDigitalView);
       $('localPlaceholder').classList.add('hidden');$('cameraBtn').textContent='Stopp kamera';
       localReady=true;lastSignal='SEER DIGITAL ready';debug();
       await send('ready',{generation});if(isOfferer())await ensureOffer();else armAnswerWatch();
@@ -205,7 +216,7 @@ async function send(event,payload={}){if(!channel)return;try{return await channe
 // Obsolete reset callback removed: no declaration or consumers exist.
 $('cameraBtn').onclick=async()=>{if(!stream)return startCamera();localReady=false;digitalSession?.stop();digitalSession=null;stream.getTracks().forEach(t=>t.stop());pictureSession?.stop();pictureSession?.sourceTrack?.stop();pictureSession=null;if(zoomCamSession){zoomCamSession.stop();zoomCamSession.sourceTrack?.stop();zoomCamSession=null;window.DartArenaX01ZoomSession=null}stream=null;destroyPeer();$('localVideo').srcObject=null;$('localPlaceholder').classList.remove('hidden');showRemote('Venter på motstanderens kamera…');$('cameraBtn').textContent='Start kamera';lastSignal='CAMERA stopped';debug()};
 async function setPlayersUnavailable(){if(m)await db.from('profiles').update({status:'unavailable'}).in('id',[m.player1_id,m.player2_id])}
-function cleanup(){leaving=true;localReady=false;clearInterval(readyTimer);clearTimeout(answerWatchTimer);clearTimeout(handshakeTimer);clearTimeout(disconnectTimer);clearTimeout(trackMuteTimer);clearInterval(statsTimer);digitalSession?.stop();digitalSession=null;stream?.getTracks().forEach(t=>t.stop());pictureSession?.stop();pictureSession?.sourceTrack?.stop();pictureSession=null;stream=null;
+function cleanup(){leaving=true;localReady=false;remoteDigitalView?.stop();remoteDigitalView=null;clearInterval(readyTimer);clearTimeout(answerWatchTimer);clearTimeout(handshakeTimer);clearTimeout(disconnectTimer);clearTimeout(trackMuteTimer);clearInterval(statsTimer);digitalSession?.stop();digitalSession=null;stream?.getTracks().forEach(t=>t.stop());pictureSession?.stop();pictureSession?.sourceTrack?.stop();pictureSession=null;stream=null;
 if(zoomCamSession){zoomCamSession.stop();zoomCamSession.sourceTrack?.stop();zoomCamSession=null;window.DartArenaX01ZoomSession=null}destroyPeer(false);if(channel)db.removeChannel(channel)}
 $('cancelMatchBtn').onclick=async()=>{
  if(!m||m.status!=='playing')return;
