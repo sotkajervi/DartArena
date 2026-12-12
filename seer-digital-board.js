@@ -66,8 +66,7 @@
      hits.forEach((hit,i)=>{
        const y=130+i*108;c.fillStyle='#14242a';c.fillRect(780,y,420,90);c.fillStyle='#21454c';c.fillRect(780,y,3,90);
        txt(String(i+1),805,y+53,'bold 24px Arial','#81989f');
-       txt(hit==='D25'?'BULL':hit==='S25'?'25':hit==='MISS'?(en()?'MISS':'BOM'):hit||'–',855,y+60,'bold 44px Arial','#eaf1f1');
-       txt(hit?String(parse(hit).points):'–',1172,y+57,'bold 32px Arial','#00d8e3','right');
+       txt(hit==='D25'?'BULL':hit==='S25'?'25':hit==='MISS'?(en()?'MISS':'BOM'):hit||'–',990,y+60,'bold 48px Arial','#eaf1f1','center');
      });
      txt(en()?'VISIT TOTAL':'RUNDETOTAL',780,502,'bold 21px Arial','#a3b6bd');
      txt(String(hits.reduce((n,h)=>n+(parse(h)?.points||0),0)),780,597,'bold 90px Arial','#00e5e9');
