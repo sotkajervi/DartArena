@@ -52,7 +52,7 @@
      const refreshDefault=()=>{preferred.disabled=!valid(field.value.trim());if(preferred.disabled)preferred.value='manual';syncChoices()};
      field.addEventListener('input',refreshDefault);refreshDefault();
      $('seerAccountHint').textContent=tr('Privat kontoinnstilling. Brukes automatisk i støttede spill. Tøm feltet for å fjerne ID.','Private account setting. Used automatically in supported games. Clear to remove.');
-     $('seerAccountSave').textContent=tr('Lagre SEER','Save SEER');$('seerAccountShow').textContent=tr('Vis/skjul','Show/hide');
+     $('seerAccountSave').textContent=tr('Lagre','Save');$('seerAccountShow').textContent=tr('Vis/skjul','Show/hide');
      $('seerAccountShow').onclick=()=>{field.type=field.type==='password'?'text':'password'};
      let epoch=0;
      a.db.auth.onAuthStateChange((event,session)=>{if(event==='SIGNED_OUT'||event==='SIGNED_IN'&&session?.user?.id!==a.userId){epoch++;field.value='';preferred.value='manual';syncChoices();section.hidden=true}});
