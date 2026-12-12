@@ -11,7 +11,31 @@
   const micSelect=document.getElementById('micDeviceSelect');
   const micLevelFill=document.getElementById('micLevelFill');
   const micLevelText=document.getElementById('micLevelText');
-  let zoomSession=null,pictureSession=null,digitalSession=null,sourceMode=null;
+  let zoomSession=null,pictureSession=null,digitalSession=null,sourceMode=null,sourceSelect=null;
+  const sourceKey=()=> 'dartarena-seer-tournament-room:'+state()?.tournamentMatchId?.()+':'+state()?.userId?.();
+  const readMode=()=>{try{const mode=sessionStorage.getItem(sourceKey());return ['manual','seer','digital'].includes(mode)?mode:null}catch{return null}};
+  function installSourceSelect(){
+    if(sourceSelect||!cameraSelect)return;
+    const label=document.createElement('label');label.className='field';
+    const title=document.createElement('span');title.textContent='Spilloppsett · SEER';label.append(title);
+    sourceSelect=document.createElement('select');sourceSelect.setAttribute('aria-label','Spilloppsett · SEER');
+    const en=window.DartArenaI18n?.getLanguage?.()==='en';
+    for(const [value,no,eng] of [['manual','Kun kamera','Camera only'],['seer','SEER + kamera','SEER + camera'],['digital','SEER · digital skive','SEER · digital board']]){
+      const option=document.createElement('option');option.value=value;option.textContent=en?eng:no;sourceSelect.append(option);
+    }
+    sourceSelect.value=sourceMode;label.append(sourceSelect);
+    const hint=document.createElement('small');hint.textContent=en?'Changing video source reconnects this waiting room.':'Bytte av videokilde kobler venterommet til på nytt.';label.append(hint);
+    (cameraSelect.closest('label')||cameraSelect).after(label);
+    sourceSelect.addEventListener('change',()=>{
+      const next=sourceSelect.value;
+      if(switching||state()?.isStarting?.()||state()?.isHandoffStarted?.()){sourceSelect.value=sourceMode;return}
+      try{sessionStorage.setItem(sourceKey(),next)}catch{sourceSelect.value=sourceMode;return}
+      if((sourceMode==='digital')!==(next==='digital'))location.reload();else sourceMode=next;
+    });
+  }
+  window.DartArenaTournamentSource=Object.freeze({rememberMatch:(id,user)=>{
+    const mode=sourceMode||readMode();if(mode)window.DartArenaSeerDigital?.setMode(id,user,mode);
+  }});
   // Transfer processed camera ownership with the stream. Otherwise Zoom-cam
   // tracking remains owned by the waiting room and cannot follow match turns.
   window.DartArenaTournamentMediaOwnership={
@@ -222,11 +246,12 @@
       const A=window.DartArenaSeerAccount,D=window.DartArenaSeerDigital;
       if(sourceMode===null){
         const {data:{session}}=await state().client().auth.getSession();
-        if(A?.preferredMode(session?.user?.user_metadata)==='digital'){
-          const a=await A.load();
-          if(a?.userId!==state()?.userId?.()||!a.board||a.mediaMode!=='digital')throw Error('Digital SEER source not authorized');
-          sourceMode='digital';
-        }else sourceMode='camera';
+        const preferred=A?.preferredMode(session?.user?.user_metadata);
+        const chosen=readMode()||preferred||'manual';
+        const a=await A?.load();
+        if(a?.userId===state()?.userId?.()&&a.board){sourceMode=chosen;installSourceSelect()}
+        else if(chosen==='digital')throw Error('Digital SEER source not authorized');
+        else sourceMode='manual';
       }
       if(state()?.isHandoffStarted?.())return;
       const Z=window.DartArenaZoomCam;

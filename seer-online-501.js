@@ -50,7 +50,7 @@
    const preference=read(roomKey(roomChallenge,user));
    if(roomChoice&&['seer','manual','digital'].includes(preference)){
      if(supported(match)&&read(key)===null)write(key,preference==='digital'?'seer':preference);
-     root.DartArenaSeerDigital?.set(match.id,user,preference==='digital');
+     root.DartArenaSeerDigital?.setMode(match.id,user,preference);
    }
  }
  root.DartArenaSeerOnline=Object.freeze({rememberMatch,supported,needsOpening,stageKey});
@@ -107,7 +107,8 @@
      const a=await account();
      if(closed||!a?.board||a.userId!==me||state.match()?.id!==id||!supported(state.match())||!entry.isConnected)return;
      if(!['seer','manual'].includes(stored)&&!isTournament&&!flag(m.game_config?.chicago)&&a.mediaMode!=='digital')return;
-     const mode=read(key)??(a.defaultEnabled===true?'seer':'manual');
+     const sharedMode=root.DartArenaSeerDigital?.mode(m,me);
+     const mode=read(key)??(sharedMode?sharedMode==='manual'?'manual':'seer':a.defaultEnabled===true?'seer':'manual');
      if(!['seer','manual'].includes(mode))return;
      await load('./seer-core.js?v=20261211-terminal1',()=>!!root.DartArenaSeerCore);
      await load('./seer-live-501.js?v=20261210-prevreport1',()=>!!root.DartArenaSeerLive501);

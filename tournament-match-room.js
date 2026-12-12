@@ -136,6 +136,7 @@ function freezeWaitingRoomSfu(reason){
 async function goToMatch(liveId){
   if(transitionStarted||!liveId)return;
   transitionStarted=true;
+  window.DartArenaTournamentSource?.rememberMatch(liveId,me);
   freezeWaitingRoomSfu('go-to-match');
   window.DartArenaMediaTrace?.mark('TOURNAMENT_GO_TO_MATCH',{liveMatchId:String(liveId).slice(0,8),starterChoice});
   const bridge=window.DartArenaTournamentHandoff;
