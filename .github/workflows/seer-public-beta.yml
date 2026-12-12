@@ -1,0 +1,26 @@
+name: SEER public beta access
+on:
+  pull_request:
+    paths:
+      - 'seer-account.js'
+      - 'sql/seer_public_beta_stage.sql'
+      - 'tests/seer-public-beta.test.cjs'
+      - '.github/workflows/seer-public-beta.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'seer-account.js'
+      - 'sql/seer_public_beta_stage.sql'
+      - 'tests/seer-public-beta.test.cjs'
+      - '.github/workflows/seer-public-beta.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --check seer-account.js && node --test tests/seer-public-beta.test.cjs

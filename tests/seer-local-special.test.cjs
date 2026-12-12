@@ -31,7 +31,7 @@ test('all six authorized games are supported; no independent camera implementati
  for(const g of ['cricket','half_standard','half_dartcounter','sixty_one','jdc','chicago'])a.equal(S.supports(g),true);
  a.equal(S.supports('unknown'),false);
  const js=fs.readFileSync('local-special.js','utf8'),html=fs.readFileSync('local-special.html','utf8');
- a.match(js,/Core\.mountVisitPanel\(/);a.match(js,/DartArenaSeerAccount\?\.load\(/);a.match(html,/id="specialSeerMount" hidden/);
+ a.match(js,/Core\.mountVisitPanel\(/);a.match(js,/await \(w\.DartArenaSeerAccount\?\.loadPlayer\|\|w\.DartArenaSeerAccount\?\.load\)\?\.\(\)/);a.match(js,/await \(w\.DartArenaSeerAccount\.loadPlayer\|\|w\.DartArenaSeerAccount\.load\)\(\)/);a.match(html,/id="specialSeerMount" hidden/);
  a.doesNotMatch(js,/new SeerTrackingV2|createSocket\(/);
 });
 

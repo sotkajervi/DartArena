@@ -1552,11 +1552,12 @@
       const user=await db.auth.getUser();
       if(user.error||!user.data?.user)return;
       const role=await db.rpc('is_owner');
-      if(role.error||role.data!==true)return;
-      for(const src of ['seer-account.js?v=20261207-penta-v28','seer-core.js?v=20261211-terminal1','seer-pentathlon.js?v=20261207-localshared1']){
+      if(role.error)return;
+      if(role.data!==true){try{const access=await db.rpc('seer_player_access');if(access.error||access.data!==true)return}catch{return}}
+      for(const src of ['seer-account.js?v=20261212-publicbeta1','seer-core.js?v=20261212-publicbeta1','seer-pentathlon.js?v=20261207-localshared1']){
         await new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='./'+src;script.onload=resolve;script.onerror=reject;document.body.append(script)});
       }
-      const account=await window.DartArenaSeerAccount.load();
+      const A=window.DartArenaSeerAccount;const account=await (A.loadPlayer||A.load)();
       if(!account?.board||account.userId!==user.data.user.id)return;
       const context=()=>{
         if(!state||state.status!=='playing'||rivalTurn()||starting||resetPending||pendingCheckout||

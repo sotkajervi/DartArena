@@ -248,7 +248,7 @@
         const {data:{session}}=await state().client().auth.getSession();
         const preferred=A?.preferredMode(session?.user?.user_metadata);
         const chosen=readMode()||preferred||'manual';
-        const a=await A?.load();
+        const a=await (A?.loadPlayer||A?.load)?.();
         if(a?.userId===state()?.userId?.()&&a.board){sourceMode=chosen;installSourceSelect()}
         else if(chosen==='digital')throw Error('Digital SEER source not authorized');
         else sourceMode='manual';
