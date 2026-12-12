@@ -1,0 +1,24 @@
+name: SEER coordinate lab regression
+on:
+  pull_request:
+    paths:
+      - 'seer-coordinate-lab*'
+      - 'tests/seer-coordinate-lab.test.cjs'
+      - '.github/workflows/seer-coordinate-lab.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'seer-coordinate-lab*'
+      - 'tests/seer-coordinate-lab.test.cjs'
+      - '.github/workflows/seer-coordinate-lab.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --check seer-coordinate-lab.js && node --check seer-coordinate-lab-ui.js && node --test tests/seer-coordinate-lab.test.cjs
