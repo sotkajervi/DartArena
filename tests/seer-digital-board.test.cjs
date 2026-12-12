@@ -32,3 +32,19 @@ test('Display snapshots are bounded, validated and cannot roll back within a sou
  a.equal(D.newer({...v,seq:3},v),false);a.equal(D.newer({...v,seq:4},v),true);a.equal(D.newer({...v,epoch:2,seq:0},v),true);
  a.equal(D.ordinary({game_variant:'x01',game:501}),true);a.equal(D.ordinary({game_variant:'x01',game:501,game_config:{chicago:true}}),false);
 });
+
+test('Shared SEER account mode migrates old settings without silently disabling camera',async()=>{
+ const vm=require('node:vm'),fs=require('node:fs');let updates;
+ const user={id:'owner',user_metadata:{seer_board_id:'board-1',seer_default_enabled:true}};
+ const window={DartArenaSupabaseClient:{auth:{getUser:async()=>({data:{user}}),updateUser:async({data})=>{updates=data;return {data:{user}}}},rpc:async()=>({data:true})}};
+ vm.runInNewContext(fs.readFileSync(require('node:path').join(__dirname,'../seer-account.js'),'utf8'),{window,document:{readyState:'loading',addEventListener(){}}});
+ const A=window.DartArenaSeerAccount;
+ a.equal(A.preferredMode(user.user_metadata),'seer');
+ a.equal(A.preferredMode({seer_board_id:'board-1',seer_default_enabled:false}),'manual');
+ a.equal(A.preferredMode({seer_board_id:'board-1',seer_media_mode:'digital'}),'digital');
+ a.equal(A.preferredMode({seer_media_mode:'digital'}),'manual');
+ a.equal(A.preferredMode({seer_board_id:'board-1',seer_media_mode:'invalid'}),'manual');
+ const account=await A.load();a.equal(account.mediaMode,'seer');a.equal(account.defaultEnabled,true);
+ await A.save(account,'board-1','digital');a.equal(updates.seer_media_mode,'digital');a.equal(updates.seer_default_enabled,true);
+ await A.save(account,'',true);a.equal(updates.seer_media_mode,'manual');a.equal(updates.seer_default_enabled,false);
+});
