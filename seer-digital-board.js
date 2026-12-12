@@ -47,7 +47,7 @@
    draw();const video=canvas.captureStream(5);track=video.getVideoTracks()[0];if(!track)throw Error('Digital video track unavailable');
    const media=new root.MediaStream([track,...audio]);inherited={video:oldVideo,sessions};
    const handle={stream:media,draw,stop(){if(ended)return;ended=true;root.clearInterval(timer);track.stop();releaseInherited();if(active===handle)active=null}};
-   active=handle;timer=root.setInterval(()=>{if(track.readyState==='ended')handle.stop();else draw()},200);return handle;
+   active=handle;timer=root.setInterval(()=>{if(track.readyState==='ended')handle.stop();else{if(inherited?.video.length&&!root.DartArenaChallengeRoomState?.stream?.())releaseInherited();draw()}},200);return handle;
  }
  const api={parse,marker,set,requested,create,update,connection,releaseInherited};
  if(typeof module==='object'&&module.exports)module.exports=api;else root.DartArenaSeerDigital=Object.freeze(api);

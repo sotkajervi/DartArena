@@ -6,7 +6,7 @@ let matchId=((/\/tournament-match-room(?:\.html)?$/.test(location.pathname)&&new
 const recoveringHandoff=new URLSearchParams(location.search).get('mediaRecovery')==='sfu';
 let matchBootStarted=false;
 let profile,m,other,names={},channel,stream=null,pc=null,remoteStream=null;
-let zoomCamSession=null,pictureSession=null;
+let zoomCamSession=null,pictureSession=null,digitalSession=null;
 let localReady=false,remoteReady=false,leaving=false,generation=1,lastSignal='START',candidatePath='?';
 let readyTimer=null,answerWatchTimer=null,handshakeTimer=null,disconnectTimer=null,statsTimer=null,trackMuteTimer=null;
 let pendingCandidates=[],recoveryState='idle',recoveryStartedAt=0,lastRecoveryRequestAt=0,lastVideoBytes=-1,lastVideoFrames=-1,rtpStalls=0;
@@ -94,6 +94,31 @@ function zoomCamNotice(message,failed=false){
 }
 async function startCamera(){
   if(stream?.active)return;
+  const digital=window.DartArenaSeerDigital;
+  if(digital?.requested(m,profile?.id)){
+    let raw=null,audio=[],ownership=null;
+    try{
+      const role=await db.rpc('is_owner');if(role.error||role.data!==true)throw Error('SEER Owner required');
+      if(leaving)return;
+      raw=window.DartArenaCaptureHandoff?.claim()||null;
+      ownership=raw?window.DartArenaTransferredMediaOwnership||null:null;
+      if(raw)window.DartArenaTransferredMediaOwnership=null;
+      audio=(raw?.getAudioTracks()||[]).filter(t=>t.readyState==='live');
+      if(!audio.length){const mic=await navigator.mediaDevices.getUserMedia({video:false,audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});audio=mic.getAudioTracks()}
+      if(leaving){audio.forEach(t=>t.stop());raw?.getVideoTracks().forEach(t=>t.stop());return}
+      digitalSession=digital.create(audio,raw?.getVideoTracks()||[],[ownership?.zoomSession,ownership?.pictureSession]);
+      stream=digitalSession.stream;
+      const v=$('localVideo');v.srcObject=stream;v.muted=true;await v.play().catch(()=>{});
+      $('localPlaceholder').classList.add('hidden');$('cameraBtn').textContent='Stopp kamera';
+      localReady=true;lastSignal='SEER DIGITAL ready';debug();
+      await send('ready',{generation});if(isOfferer())await ensureOffer();else armAnswerWatch();
+    }catch(e){
+      digitalSession?.stop();digitalSession=null;audio.forEach(t=>t.stop());raw?.getVideoTracks().forEach(t=>t.stop());
+      for(const session of [ownership?.zoomSession,ownership?.pictureSession]){session?.stop?.();session?.sourceTrack?.stop?.()}
+      stream=null;localReady=false;$('localPlaceholder').classList.remove('hidden');$('localPlaceholder').textContent='Digital SEER-skive kunne ikke startes. Prøv på nytt.';lastSignal='SEER DIGITAL '+(e?.name||'error');debug();
+    }
+    return;
+  }
   try{
     const Z=window.DartArenaZoomCam,config=Z?.loadConfig(localStorage);
     // This is a player-selected video source, not a privileged admin feature.
@@ -178,9 +203,9 @@ function updatePath(stats){let pair=null;stats.forEach(r=>{if(r.type==='transpor
 function startStatsWatch(p,myGen){clearInterval(statsTimer);lastVideoBytes=-1;lastVideoFrames=-1;rtpStalls=0;statsTimer=setInterval(async()=>{if(leaving||p!==pc||myGen!==generation||p.connectionState!=='connected')return;try{const stats=await p.getStats();updatePath(stats);let bytes=0,frames=0,found=false,hasFrameCounter=false;stats.forEach(r=>{if(r.type==='inbound-rtp'&&r.kind==='video'&&!r.isRemote){found=true;bytes+=Number(r.bytesReceived||0);if(typeof r.framesDecoded==='number'){hasFrameCounter=true;frames+=Number(r.framesDecoded||0)}}});if(!found)return;const firstSample=lastVideoBytes<0;const moving=firstSample||(hasFrameCounter?frames>lastVideoFrames:bytes>lastVideoBytes);if(moving){rtpStalls=0;hideRemote();lastSignal=`VIDEO ${Math.round(bytes/1024)}KB/${frames}f`}else{rtpStalls++;lastSignal=`VIDEO stall ${rtpStalls}/5`;if(rtpStalls>=5){lastSignal='VIDEO HARD STALL';debug();if(isOfferer())startOffererRecovery('video-stall');else requestReset('video-stall');return}}lastVideoBytes=bytes;lastVideoFrames=frames;debug()}catch(e){lastSignal=`STATS ${e?.name||''}`;debug()}},1000)}
 async function send(event,payload={}){if(!channel)return;try{return await channel.send({type:'broadcast',event,payload:{...payload,from:profile.id}})}catch(e){lastSignal=`SEND ${event} failed`;debug()}}
 // Obsolete reset callback removed: no declaration or consumers exist.
-$('cameraBtn').onclick=async()=>{if(!stream)return startCamera();localReady=false;stream.getTracks().forEach(t=>t.stop());pictureSession?.stop();pictureSession?.sourceTrack?.stop();pictureSession=null;if(zoomCamSession){zoomCamSession.stop();zoomCamSession.sourceTrack?.stop();zoomCamSession=null;window.DartArenaX01ZoomSession=null}stream=null;destroyPeer();$('localVideo').srcObject=null;$('localPlaceholder').classList.remove('hidden');showRemote('Venter på motstanderens kamera…');$('cameraBtn').textContent='Start kamera';lastSignal='CAMERA stopped';debug()};
+$('cameraBtn').onclick=async()=>{if(!stream)return startCamera();localReady=false;digitalSession?.stop();digitalSession=null;stream.getTracks().forEach(t=>t.stop());pictureSession?.stop();pictureSession?.sourceTrack?.stop();pictureSession=null;if(zoomCamSession){zoomCamSession.stop();zoomCamSession.sourceTrack?.stop();zoomCamSession=null;window.DartArenaX01ZoomSession=null}stream=null;destroyPeer();$('localVideo').srcObject=null;$('localPlaceholder').classList.remove('hidden');showRemote('Venter på motstanderens kamera…');$('cameraBtn').textContent='Start kamera';lastSignal='CAMERA stopped';debug()};
 async function setPlayersUnavailable(){if(m)await db.from('profiles').update({status:'unavailable'}).in('id',[m.player1_id,m.player2_id])}
-function cleanup(){leaving=true;localReady=false;clearInterval(readyTimer);clearTimeout(answerWatchTimer);clearTimeout(handshakeTimer);clearTimeout(disconnectTimer);clearTimeout(trackMuteTimer);clearInterval(statsTimer);stream?.getTracks().forEach(t=>t.stop());pictureSession?.stop();pictureSession?.sourceTrack?.stop();pictureSession=null;stream=null;
+function cleanup(){leaving=true;localReady=false;clearInterval(readyTimer);clearTimeout(answerWatchTimer);clearTimeout(handshakeTimer);clearTimeout(disconnectTimer);clearTimeout(trackMuteTimer);clearInterval(statsTimer);digitalSession?.stop();digitalSession=null;stream?.getTracks().forEach(t=>t.stop());pictureSession?.stop();pictureSession?.sourceTrack?.stop();pictureSession=null;stream=null;
 if(zoomCamSession){zoomCamSession.stop();zoomCamSession.sourceTrack?.stop();zoomCamSession=null;window.DartArenaX01ZoomSession=null}destroyPeer(false);if(channel)db.removeChannel(channel)}
 $('cancelMatchBtn').onclick=async()=>{
  if(!m||m.status!=='playing')return;
