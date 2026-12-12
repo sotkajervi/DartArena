@@ -44,7 +44,7 @@
    const A=root.DartArenaSeerAccount;if(!A)return false;
    const {data:{session}}=await db.auth.getSession();
    if(A.preferredMode(session?.user?.user_metadata)!=='digital')return false;
-   const a=await A.load();if(a?.userId!==user||!a.board||a.mediaMode!=='digital')throw Error('Digital SEER source not authorized');
+   const a=await (A.loadPlayer||A.load)();if(a?.userId!==user||!a.board||a.mediaMode!=='digital')throw Error('Digital SEER source not authorized');
    set(match.id,user,true);return true;
  }
  let active=null,latest=[],status='waiting',inherited=null;
@@ -156,7 +156,7 @@
  let pendingCapture=null;
  async function captureMatch(match,user,db,mediaDevices=root.navigator?.mediaDevices,audioConstraints){
    if(!await resolve(match,user,db))return null;
-   const a=await root.DartArenaSeerAccount?.load();
+   const A=root.DartArenaSeerAccount;const a=await (A?.loadPlayer||A?.load)?.();
    if(a?.userId!==user||!a.board)throw Error('Digital SEER source not authorized');
    if(active?.stream?.active&&active.stream.getVideoTracks().some(t=>t.readyState==='live'))return active;
    if(!pendingCapture)pendingCapture=capture(mediaDevices,audioConstraints).finally(()=>{pendingCapture=null});

@@ -58,8 +58,8 @@ test('Native helper covers known online adapters and supported tournament format
  }))a.equal(mode(prefix+host),expected,host);
  a.equal(mode(prefix+'tournament-x01_501',true),'tournament');
  a.equal(mode(prefix+'tournament-x01_170',true),'tournament-170');
- for(const [host,expected] of Object.entries({'tournament-x01_301':'tournament-301','tournament-x01_1001':'tournament-1001','tournament-chicago_1':'tournament-chicago-1','tournament-chicago_3':'tournament-chicago-3','online-cricket':'tournament-chicago-cricket','tournament-rival':'tournament-rival'}))a.equal(mode(prefix+host,true),expected,host);
- for(const host of ['tournament-x01_2001','tournament-chicago_2','online-61','online-jdc','online-chicago_1','online-x01_501','online-pentathlon','online-half-it-standard','online-half-it-dartcounter'])a.equal(mode(prefix+host,true),null,host);
+ for(const [host,expected] of Object.entries({'tournament-x01_301':'tournament-301','tournament-x01_1001':'tournament-1001','tournament-x01_2001':'tournament-2001','online-61':'tournament-61','online-jdc':'tournament-jdc','online-pentathlon':'tournament-pentathlon','online-half-it-standard':'tournament-half-it-standard','online-half-it-dartcounter':'tournament-half-it-dartcounter','tournament-chicago_1':'tournament-chicago-1','tournament-chicago_3':'tournament-chicago-3','online-cricket':'tournament-chicago-cricket','tournament-rival':'tournament-rival'}))a.equal(mode(prefix+host,true),expected,host);
+ for(const host of ['tournament-chicago_2','online-chicago_1','online-x01_501'])a.equal(mode(prefix+host,true),null,host);
  a.equal(mode(prefix+'tournament-rival'),null);
  for(const host of ['local-501','online-x01_601','online-chicago_2','online-unknown','tournament-x01_501'])a.equal(mode(prefix+host),null,host);
 });
@@ -94,9 +94,9 @@ test('Debug trace retains first and last decisions and bounds log size',()=>{
 
 // Real native adapter and pinned vendor engine with fake socket, authoritative
 // game tokens and deterministic timers. All payloads are synthetic.
-async function nativeHarness({initialRest=501,actualRules=false}={}){
+async function nativeHarness({initialRest=501,actualRules=false,publicPlayer=false}={}){
  const base=require('../seer-core.js'),events=[],commits=[],confirmations=[],timers=new Map(),nodes=new Map();
- let seq=0,token={},rest=initialRest,preview=null,available=true;
+ let seq=0,token={},rest=initialRest,preview=null,available=true;const created=[];const account={board:'synthetic',userId:'owner',...(publicPlayer?{isOwner:false}:{})};
  const element=()=>({hidden:false,disabled:false,open:false,textContent:'',dataset:{},classList:{toggle(){}},
    setAttribute(){},addEventListener(n,fn){this['on'+n]=fn},querySelector(){return element()},querySelectorAll(){return []},
    append(){},before(){},after(){},close(){this.open=false},showModal(){this.open=true}});
@@ -106,15 +106,15 @@ async function nativeHarness({initialRest=501,actualRules=false}={}){
  const core={...base,mountVisitPanel(){throw Error('legacy should not be selected')},
    buildCompactPanel:()=>get,createLogArchive:()=>({newSession:()=> 'synthetic',append:(_id,_seq,e)=>{events.push(e);return true}}),
    confirmDialog:async(message)=>{confirmations.push(message);return true},createSocket:()=>socket,closeSocket(){},join(){},loadDependencies:async()=>{},renderConnectionStatus(){}};
- const document={currentScript:{src:'https://dartarena.test/seer-core.js'},createElement:element};
+ const document={currentScript:{src:'https://dartarena.test/seer-core.js'},createElement:()=>{const el=element();created.push(el);return el}};
  const location={href:'https://dartarena.test/local-head-to-head.html',pathname:'/local-head-to-head.html',search:''};
  const win={document,DartArenaSeerCore:core,DartArenaSeerPayloadHelper:w.DartArenaSeerPayloadHelper,
-   DartArenaSeerAccount:{load:async()=>({board:'synthetic',userId:'owner'})},localStorage:{getItem:()=> 'helper'},
+   DartArenaSeerAccount:{load:async()=>publicPlayer?null:account,loadPlayer:async()=>account},localStorage:{getItem:()=>publicPlayer?'legacy':'helper'},
    crypto:{getRandomValues:x=>x.fill(1)},addEventListener(){}};
  const adapter=fs.readFileSync('seer-core.js','utf8').split('// Owner-only native Payload Helper pilot. Legacy CommonJS API remains unchanged.')[1];
  vm.runInNewContext(adapter,{window:win,document,location,localStorage:win.localStorage,URL,URLSearchParams,structuredClone,queueMicrotask,
    setTimeout:(fn,delay)=>{timers.set(++seq,{fn,delay});return seq},clearTimeout:id=>timers.delete(id),setInterval:()=>0,clearInterval(){}});
- const panel=win.DartArenaSeerCore.mountVisitPanel({element:element(),account:{board:'synthetic',userId:'owner'},logPrefix:'dartarena-seer-local-x01',
+ const panel=win.DartArenaSeerCore.mountVisitPanel({element:element(),account,logPrefix:'dartarena-seer-local-x01',
    db:{auth:{onAuthStateChange(){}}},context:()=>available?{state:token,rest,stage:'local-x01-501'}:null,layout(){},
    resolveResult:(c,h,tracked,missOnly)=>actualRules?require('../seer-live-501.js').removedVisit(c.rest,h,tracked,missOnly):h.every(Boolean)?{hits:h,assumed:[]}:null,
    renderPreview:p=>{preview=p},commit:async(expected,h)=>{a.equal(expected,token);commits.push(Array.from(h));rest-=h.reduce((n,v)=>n+base.points(v),0);token={};return true}});
@@ -125,7 +125,7 @@ async function nativeHarness({initialRest=501,actualRules=false}={}){
  const firstVisit=()=>{score(payload(0,0));for(let i=1;i<=3;i++)score(payload(i,i))};
  const manualVisit=async()=>{firstVisit();get('saEnd').onclick();await flush();get('saSaveEdit').onclick();await flush();a.equal(commits.length,1)};
  const newDart=i=>{const p=payload(i,1);for(const d of p.slice(2))if(d.dx){d.dx+=350;d.dy+=250;d.bbx+=350;d.bby+=250}return p};
- return {events,commits,confirmations,get,score,socket,runTimer,flush,firstVisit,manualVisit,newDart,preview:()=>preview,changeContext(){token={}},setAvailable(v){available=v}};
+ return {events,commits,confirmations,get,score,socket,runTimer,flush,firstVisit,manualVisit,newDart,created,preview:()=>preview,changeContext(){token={}},setAvailable(v){available=v}};
 }
 
 test('Native completed visit survives silent calibration and auto-submits only after verified reset',async()=>{
@@ -368,4 +368,14 @@ test('Native correction of a locked bust requires review and cannot assume a dis
  h.get('saTile2').onclick();h.get('saPicker').onclick({target:{closest:()=>({dataset:{hit:'MISS'}})}});
  h.get('saSaveEdit').onclick();await h.flush();
  a.deepEqual(h.commits,[['S20','S1','MISS']]);
+});
+
+
+test('Public player uses native SEER even with stale legacy preference, without Owner controls or archive',async()=>{
+ const h=await nativeHarness({actualRules:true,publicPlayer:true});
+ a.equal(h.created.find(e=>e.id==='saHelperDebug').hidden,true);
+ a.equal(h.created.find(e=>e.href==='./owner-seer-log.html').hidden,true);
+ a.equal(h.created.find(e=>e.textContent==='Standard SEER'||e.textContent==='Vanlig SEER').hidden,true);
+ h.firstVisit();timedHand(h,4);h.score(payload(5,0));h.runTimer(0);await h.flush();
+ a.deepEqual(h.commits,[['S19','T19','T7']]);a.equal(h.events.length,0,'no Owner archive writes');
 });

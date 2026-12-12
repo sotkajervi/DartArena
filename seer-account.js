@@ -10,17 +10,25 @@
    return ['manual','seer','digital'].includes(mode)?mode:metadata?.[defaultKey]===true?'seer':'manual';
  }
  function client(){return root.DartArenaSupabaseClient||(root.DartArenaSupabaseClient=root.supabase?.createClient('https://jqpxlbhwvskhjbqrbidk.supabase.co','sb_publishable_aqx1Q36C3cznImJ5KMDk3w_I1uUTHQK'))}
- async function load(){
+ async function loadAccount(playerAccess=false){
    const db=client();if(!db)return null;
    const {data,error}=await db.auth.getUser();if(error||!data?.user)return null;
-   const role=await db.rpc('is_owner');if(role.error||role.data!==true)return null;
+   const role=await db.rpc('is_owner');if(role.error)return null;
+   const isOwner=role.data===true;
+   if(!isOwner){
+     if(!playerAccess)return null;
+     // Fail closed until the server-side Public Beta gate is deployed and enabled.
+     try{const access=await db.rpc('seer_player_access');if(access.error||access.data!==true)return null}catch{return null}
+   }
    const board=data.user.user_metadata?.[key];
    const mediaMode=preferredMode(data.user.user_metadata);
-   return {db,userId:data.user.id,board:valid(board)?board:'',defaultEnabled:mediaMode!=='manual',mediaMode};
+   return {db,isOwner,userId:data.user.id,board:valid(board)?board:'',defaultEnabled:mediaMode!=='manual',mediaMode};
  }
+ // Keep load() Owner-only: existing diagnostic pages depend on this contract.
+ const load=()=>loadAccount(false),loadPlayer=()=>loadAccount(true);
  async function save(account,value,preference=false){
    const v=value.trim();if(v&&!valid(v))throw Error('Ugyldig Board ID / Invalid board ID');
-   const current=await load();if(!current||current.userId!==account.userId)throw Error('Owner required');
+   const current=await loadPlayer();if(!current||current.userId!==account.userId)throw Error('SEER access required');
    const mode=preferredMode({[key]:v,[mediaKey]:typeof preference==='string'?preference:undefined,[defaultKey]:preference===true});
    const result=await current.db.auth.updateUser({data:{[key]:v||null,[defaultKey]:mode!=='manual',[mediaKey]:mode}});
    if(result.error)throw result.error;
@@ -30,9 +38,9 @@
  async function profile(){
    const section=document.getElementById('seerAccountSettings');if(!section)return;
    try{
-     const a=await load();if(!a||new URLSearchParams(location.search).get('id')!==a.userId)return;
+     const a=await loadPlayer();if(!a||new URLSearchParams(location.search).get('id')!==a.userId)return;
      const en=root.DartArenaI18n?.getLanguage?.()==='en',tr=(no,yes)=>en?yes:no;
-     section.innerHTML='<div class="heading"><div><small>OWNER · BETA</small><h2>Autoscoring · Unicorn SEER</h2></div></div><form id="seerAccountForm"><label class="field">Board ID<input id="seerAccountBoard" type="password" autocomplete="off" maxlength="128" spellcheck="false"></label><fieldset class="seer-profile-modes" aria-describedby="seerAccountDefaultHint"><legend id="seerAccountDefaultLabel"></legend><select id="seerAccountDefault" hidden aria-hidden="true" tabindex="-1"></select><div class="seer-profile-choices" id="seerAccountChoices"></div></fieldset><p class="muted compact" id="seerAccountDefaultHint"></p><p class="muted compact" id="seerAccountHint"></p><button type="submit" class="primary" id="seerAccountSave"></button><button type="button" class="outline" id="seerAccountShow"></button><p role="status" id="seerAccountStatus"></p></form>';
+     section.innerHTML='<div class="heading"><div><small>SEER · BETA</small><h2>Autoscoring · Unicorn SEER</h2></div></div><form id="seerAccountForm"><label class="field">Board ID<input id="seerAccountBoard" type="password" autocomplete="off" maxlength="128" spellcheck="false"></label><fieldset class="seer-profile-modes" aria-describedby="seerAccountDefaultHint"><legend id="seerAccountDefaultLabel"></legend><select id="seerAccountDefault" hidden aria-hidden="true" tabindex="-1"></select><div class="seer-profile-choices" id="seerAccountChoices"></div></fieldset><p class="muted compact" id="seerAccountDefaultHint"></p><p class="muted compact" id="seerAccountHint"></p><button type="submit" class="primary" id="seerAccountSave"></button><button type="button" class="outline" id="seerAccountShow"></button><p role="status" id="seerAccountStatus"></p></form>';
      const $=id=>section.querySelector('#'+id),field=$('seerAccountBoard'),preferred=$('seerAccountDefault');
      field.value=a.board;
      for(const [value,no,enText] of [['manual','Kun kamera','Camera only'],['seer','SEER + kamera','SEER + camera'],['digital','SEER + digital skive','SEER + digital board']]){
@@ -60,6 +68,6 @@
      section.hidden=false;
    }catch{/* ordinary profile remains available */}
  }
- root.DartArenaSeerAccount=Object.freeze({load,save,valid,preferredMode});
+ root.DartArenaSeerAccount=Object.freeze({load,loadPlayer,save,valid,preferredMode});
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',profile,{once:true});else profile();
 })(window);

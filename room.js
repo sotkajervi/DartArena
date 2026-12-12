@@ -157,7 +157,7 @@ async function startCamera(){const retry=$('retryCameraBtn');retry.classList.add
    const requested=A?.preferredMode(session?.user?.user_metadata);
    let stored=null;try{stored=sessionStorage.getItem('dartarena-seer-online-room:'+challengeId+':'+profile.id)}catch{}
    if(requested==='digital'||stored==='digital'){
-     const a=await A?.load();
+     const a=await (A?.loadPlayer||A?.load)?.();
      if(!a?.board||a.userId!==profile.id)throw Error('Digital SEER source not authorized');
      roomSourceMode=['manual','seer','digital'].includes(stored)?stored:a.mediaMode;
    }else roomSourceMode=['manual','seer'].includes(stored)?stored:requested==='seer'?'seer':'manual';

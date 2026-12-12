@@ -326,7 +326,7 @@
      if(match){startupMatch=match.id;rememberMode('seer')}
      const ticket=++epoch;enabled=true;online=false;hasData=false;fault='';health=null;notice='';phase='guard';sync();
      try{
-       const fresh=await window.DartArenaSeerAccount.load();if(ticket!==epoch)return;
+       const fresh=await (window.DartArenaSeerAccount.loadPlayer||window.DartArenaSeerAccount.load)();if(ticket!==epoch)return;
        if(!fresh?.board||fresh.userId!==account?.userId)throw Error('Owner/board');
        await Core.loadDependencies();if(ticket!==epoch)return;
        performance=Core.createPerformance?.(fresh.userId,location.pathname.split('/').pop()==='ai-rival-501.html'?'AI Rival X01':'Local X01');
@@ -491,7 +491,7 @@
    // Collapsing only changes presentation, never socket state or scoring.
    panel.addEventListener('keydown',e=>e.stopPropagation());
    window.addEventListener('pagehide',()=>stop('page_left'));
-   window.DartArenaSeerAccount.load().then(a=>{
+   (window.DartArenaSeerAccount.loadPlayer||window.DartArenaSeerAccount.load)().then(a=>{
      account=a;setupChoice=a?.defaultEnabled===true;refreshSetup();
      const s=current();
      if(a&&supportsMatch(s)){
@@ -533,9 +533,9 @@
      setup.append(b);return b;
    }
    window.addEventListener('pagehide',()=>{closed=true},{once:true});
-   Promise.resolve().then(()=>window.DartArenaSeerAccount.load()).then(a=>{
+   Promise.resolve().then(()=>(window.DartArenaSeerAccount.loadPlayer||window.DartArenaSeerAccount.load)()).then(a=>{
      if(closed)return;
-     let helper=false;try{helper=!!a?.board&&localStorage.getItem('dartarena-seer-native-helper-v1:'+a.userId)==='helper'}catch{}
+     let helper=!!a?.board&&a.isOwner===false;try{helper=helper||!!a?.board&&localStorage.getItem('dartarena-seer-native-helper-v1:'+a.userId)==='helper'}catch{}
      nativeChosen=helper;
      if(helper)controller=mountNativeX01(options,a);
      else {
@@ -547,7 +547,7 @@
          if(manual&&resume){manual.before(b);const sync=()=>{b.hidden=!manual.hidden||resume.hidden};const observer=new MutationObserver(sync);observer.observe(manual,{attributes:true,attributeFilter:['hidden']});observer.observe(resume,{attributes:true,attributeFilter:['hidden']});sync();window.addEventListener('pagehide',()=>observer.disconnect(),{once:true})}
        }
      }
-     if(helper)switchButton(a,true);
+     if(helper&&a.isOwner!==false)switchButton(a,true);
      if(queuedStart)controller.startSelected();
      controller.sync();
    }).catch(()=>{if(!closed&&!controller&&!nativeChosen)controller=mount(options);else if(nativeChosen){panel.hidden=true;options.manual(true);console.warn('Native local SEER unavailable; manual scoring remains active')}});
@@ -566,7 +566,7 @@
    function read(s){try{const m=JSON.parse(localStorage.getItem(modeKey)||'null');return m?.match===s.id&&m.user===account.userId&&['seer','manual','unused'].includes(m.mode)?m.mode:null}catch{return null}}
    function refreshSetup(){
      setup.hidden=revoked||!supportsFormat(format.value);toggle.disabled=revoked||!supportsFormat(format.value);toggle.checked=!toggle.disabled&&setupChoice;
-     hint.textContent=tr('Payload Helper: tilkobling ved kampstart.','Payload Helper: connects when the match starts.');
+     hint.textContent=account.isOwner===false?tr('SEER kobler til ved kampstart.','SEER connects when the match starts.'):tr('Payload Helper: tilkobling ved kampstart.','Payload Helper: connects when the match starts.');
    }
    function preview(frame){
      for(let i=0;i<2;i++){const el=$('saRest'+i);if(!el)continue;el.hidden=!frame||frame.context.player!==i;if(el.hidden){el.textContent='';delete el.dataset.kind;continue}
@@ -605,7 +605,7 @@
      previousPicker.addEventListener('close',()=>{if(!previousPicker.open)previousIndex=null});
      choices.addEventListener('click',e=>{const hit=e.target.closest('[data-hit]');if(!hit||previousIndex===null)return;if(!validPrevious()){cancelEdit();return}if(points(hit.dataset.hit)===null)return;draft[previousIndex]=hit.dataset.hit;closePreviousPicker();renderDraft()});
      const reportLabel=document.createElement('label'),reportCheck=document.createElement('input'),reportHint=document.createElement('small'),reportStatus=document.createElement('p');
-     reportCheck.type='checkbox';reportCheck.id='saPreviousReport';reportCheck.disabled=true;
+     reportCheck.type='checkbox';reportCheck.id='saPreviousReport';reportCheck.disabled=true;reportLabel.hidden=reportHint.hidden=reportStatus.hidden=account.isOwner===false;
      reportLabel.append(reportCheck,document.createTextNode(' '+tr('Rapporter feilregistrering til SEER','Report wrong score to SEER')));reportHint.className='muted';reportStatus.setAttribute('role','status');reportStatus.className='muted';
      const save=document.createElement('button'),cancel=document.createElement('button'),msg=document.createElement('p'),actions=document.createElement('div');actions.className='seer-compact-actions';save.type=cancel.type='button';save.id='saPreviousSave';cancel.id='saPreviousCancel';save.className='primary';cancel.className='outline';save.textContent=tr('Lagre korrigering','Save correction');cancel.textContent=tr('Avbryt','Cancel');msg.setAttribute('role','status');actions.append(save,cancel);box.append(tiles,reportLabel,reportHint,actions,msg);content.append(b,box,reportStatus);
      b.onclick=()=>{const target=lastEditable();if(!target||!host?.canEditPrevious?.())return;edit=target;draft=target.v.seerHits.slice();msg.textContent='';reportStatus.textContent='';reportCheck.checked=false;renderDraft();box.hidden=false};

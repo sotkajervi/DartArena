@@ -631,12 +631,12 @@ document.addEventListener('keydown',event=>{
 async function initSeerSpecial(){
  const mount=$('specialSeerMount');
  try{
-   const account=await w.DartArenaSeerAccount?.load();
+   const account=await (w.DartArenaSeerAccount?.loadPlayer||w.DartArenaSeerAccount?.load)?.();
    if(!account?.board)return;
-   for(const src of ['seer-core.js?v=20261211-terminal1','seer-live-501.js?v=20261209-seerdialog1','seer-local-special.js?v=20261208-health1']){
+   for(const src of ['seer-core.js?v=20261212-publicbeta1','seer-live-501.js?v=20261212-publicbeta1','seer-local-special.js?v=20261208-health1']){
      await new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='./'+src;script.onload=resolve;script.onerror=reject;document.body.append(script)});
    }
-   const fresh=await w.DartArenaSeerAccount.load();
+   const fresh=await (w.DartArenaSeerAccount.loadPlayer||w.DartArenaSeerAccount.load)();
    if(!fresh?.board||fresh.userId!==account.userId)return;
    const Core=w.DartArenaSeerCore,A=w.DartArenaSeerSpecial;
    const supported=()=>!!state&&A.supports(state.game);

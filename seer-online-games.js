@@ -49,12 +49,12 @@
    let element=null,panel=null,closed=false;
    const release=()=>{if(activeMount===ticket)activeMount=null};
    try{
-     await load('./seer-account.js?v=20261205-x01all1',()=>!!window.DartArenaSeerAccount);
-     const a=await window.DartArenaSeerAccount.load();
+     await load('./seer-account.js?v=20261212-publicbeta1',()=>!!window.DartArenaSeerAccount);
+     const A=window.DartArenaSeerAccount;const a=await (A.loadPlayer||A.load)();
      if(a?.userId!==userId||!a.board||!anchor.isConnected){release();return null}
      const sharedMode=window.DartArenaSeerDigital?.mode({id:matchId},userId);
      if((sharedMode||a.mediaMode)==='manual'){release();return null}
-     await load('./seer-core.js?v=20261211-terminal1',()=>!!window.DartArenaSeerCore);
+     await load('./seer-core.js?v=20261212-publicbeta1',()=>!!window.DartArenaSeerCore);
      if(prepare)await prepare(load);
      if(!anchor.isConnected){release();return null}
      if(!document.querySelector('link[data-seer-online-css]')){
@@ -62,7 +62,7 @@
      }
      element=document.createElement('div');element.className='seer-online-game-panel';element.hidden=true;anchor.before(element);
      // New game integrations are explicitly opt-in, including after reload.
-     panel=window.DartArenaSeerCore.mountVisitPanel({element,db:a.db,account:{...a,defaultEnabled:a.mediaMode==='digital'&&!!window.DartArenaSeerDigital&&window.DartArenaSeerDigital.choice({id:matchId},userId)!==false||['seer','digital'].includes(window.DartArenaSeerDigital?.mode({id:matchId},userId))},
+     panel=window.DartArenaSeerCore.mountVisitPanel({element,db:a.db,account:{...a,defaultEnabled:a.mediaMode==='digital'&&!!window.DartArenaSeerDigital&&window.DartArenaSeerDigital.choice({id:matchId},userId)!==false||['seer','digital'].includes(window.DartArenaSeerDigital?.mode({id:matchId},userId))||a.isOwner===false&&['seer','digital'].includes(sharedMode||a.mediaMode)},
        context:()=>closed?null:context(),commit:(expected,hits)=>closed?false:commit(expected,hits),
        layout:(connected,pending)=>{
          layout(!closed&&(!!connected||!!pending));

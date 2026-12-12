@@ -764,7 +764,7 @@
      if(!owner||socket||connecting||committing||!account?.board)return;
      autoAttempted=true;const ticket=++authEpoch;connecting=true;notice='';fault='';hasData=false;health=null;sync();
      try{
-       const fresh=await window.DartArenaSeerAccount.load();if(ticket!==authEpoch||!owner)return;
+       const A=window.DartArenaSeerAccount;const fresh=await (A.loadPlayer||A.load)();if(ticket!==authEpoch||!owner)return;
        if(!fresh?.board||fresh.userId!==account.userId)throw Error('Owner');
        await Core.loadDependencies();if(ticket!==authEpoch||!owner)return;
        performance=Core.createPerformance(fresh.userId,logPrefix||'shared');
@@ -1123,12 +1123,15 @@
    const special=Object.freeze({'dartarena-seer-online-cricket':'online-cricket','dartarena-seer-online-half-it-standard':'online-half-it-standard','dartarena-seer-online-half-it-dartcounter':'online-half-it-dartcounter','dartarena-seer-online-pentathlon':'online-pentathlon'});
    if(typeof prefix!=='string')return null;
    if(tournament){
-     const x=/^dartarena-seer-tournament-x01_(170|301|501|1001)$/.exec(prefix);
+     const x=/^dartarena-seer-tournament-x01_(170|301|501|1001|2001)$/.exec(prefix);
      if(x)return 'tournament'+(x[1]==='501'?'':'-'+x[1]);
      const chicago=/^dartarena-seer-tournament-chicago_([13])$/.exec(prefix);
      if(chicago)return 'tournament-chicago-'+chicago[1];
      if(prefix==='dartarena-seer-online-cricket')return 'tournament-chicago-cricket';
      if(prefix==='dartarena-seer-tournament-rival')return 'tournament-rival';
+     if(Object.hasOwn(special,prefix))return 'tournament-'+special[prefix].slice(7);
+     if(prefix==='dartarena-seer-online-61')return 'tournament-61';
+     if(prefix==='dartarena-seer-online-jdc')return 'tournament-jdc';
      return null;
    }
    if(Object.hasOwn(special,prefix))return special[prefix];
@@ -1168,8 +1171,8 @@ function loadVendor(){
  return loadingVendor;
 }
 const prefKey=account=>'dartarena-seer-native-helper-v1:'+account.userId;
-function selected(account){try{return localStorage.getItem(prefKey(account))==='helper'}catch{return false}}
-function choose(account,value){try{localStorage.setItem(prefKey(account),value);return true}catch{return false}}
+function selected(account){if(account.isOwner===false)return true;try{return localStorage.getItem(prefKey(account))==='helper'}catch{return false}}
+function choose(account,value){if(account.isOwner===false)return false;try{localStorage.setItem(prefKey(account),value);return true}catch{return false}}
 const tournamentPage=()=>/tournament-match-room\.html$/i.test(location.pathname)||['tournamentMatch','tournamentAiMatch'].some(k=>new URLSearchParams(location.search).has(k));
 const modeFor=args=>core.nativeHelperMode(args?.logPrefix,tournamentPage());
 const label=d=>!d?.detected?'':d.score===50&&(d.baseScore===25||d.baseScore===50)?'D25':d.score===25&&d.baseScore===25?'S25':d.score===0||d.score===-1?'MISS':Number.isInteger(d.baseScore)&&d.baseScore>=1&&d.baseScore<=20&&[1,2,3].includes(d.multiplier)&&d.baseScore*d.multiplier===d.score?['','S','D','T'][d.multiplier]+d.baseScore:'';
@@ -1180,7 +1183,7 @@ function makePanel(Core,args){
  const $=Core.buildCompactPanel(element,tr);
  element.setAttribute('data-no-i18n','');
  const details=$('saDetails'),status=$('saStatus'),dialog=$('saPicker');
- details.open=true;details.querySelector('summary strong').textContent='SEER · Helper';
+ details.open=true;details.querySelector('summary strong').textContent=account.isOwner===false?'SEER':'SEER · Helper';
  $('saDarts').hidden=true;
  let debugEnabled=false;
  const log=[];let vendor=null,stopped=false,socket=null,connecting=false,online=false,board=null,turn=null,phase='idle',collecting=false,pending=null,cal=null,seen=new Set(),lastPing=0,ticket=0,busy=false,picker=null,overrides=['','',''],fault='',boardReady=false,lastSubmitted=null,autoTimer=null,autoReview=false;
@@ -1237,15 +1240,15 @@ function makePanel(Core,args){
  }
  function clearReconnect(){if(reconnectTimer!==null){clearTimeout(reconnectTimer);reconnectTimer=null}}
  const archiveNotice=document.createElement('p');archiveNotice.setAttribute('role','status');archiveNotice.hidden=true;details.querySelector('.seer-compact-content').append(archiveNotice);
- let archive=null,archiveId=null,archiveEnabled=true,autoAttempted=false;
+ let archive=null,archiveId=null,archiveEnabled=account.isOwner!==false,autoAttempted=false;
  function archiveFailure(){archiveNotice.hidden=false;archiveNotice.textContent=tr('Automatisk logglagring er ikke tilgjengelig. Bruk Lagre logg før du forlater kampen.','Automatic log saving unavailable. Use Save log before leaving the match.')}
- try{archive=root.indexedDB?Core.createPersistentLogArchive(root.localStorage,account.userId,root.indexedDB,{onFailure:archiveFailure}):Core.createLogArchive(root.localStorage,account.userId);archiveId=archive.newSession(mode,Array.from(root.crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,'0')).join(''))}catch{archiveFailure()}
+ try{if(archiveEnabled){archive=root.indexedDB?Core.createPersistentLogArchive(root.localStorage,account.userId,root.indexedDB,{onFailure:archiveFailure}):Core.createLogArchive(root.localStorage,account.userId);archiveId=archive.newSession(mode,Array.from(root.crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,'0')).join(''))}}catch{archiveFailure()}
  // Browser-local timings use a monotonic clock, independent of the SEER/API clock.
  const clock=()=>root.performance?.now?.()??Date.now();
  const roundMs=n=>Math.round(Math.max(0,n)*100)/100;
  let perf=null;
  function measured(key,fn){const sample=perf;if(!sample)return fn();const start=clock();try{return fn()}finally{sample[key]=(sample[key]||0)+clock()-start}}
- const record=(event,extra={})=>measured('logMs',()=>{const entry={at:new Date().toISOString(),event,...extra};log.push(entry);const stored=!!(archiveEnabled&&archive&&measured('archiveMs',()=>archive.append(archiveId,log.length,entry)));if(archiveEnabled&&!stored)archiveFailure();return stored});
+ const record=(event,extra={})=>measured('logMs',()=>{const entry={at:new Date().toISOString(),event,...extra};if(account.isOwner===false&&log.length>=500)log.shift();log.push(entry);const stored=!!(archiveEnabled&&archive&&measured('archiveMs',()=>archive.append(archiveId,log.length,entry)));if(archiveEnabled&&!stored)archiveFailure();return stored});
  function finishPerf(sample){
    const handlerMs=roundMs(clock()-sample.start);
    const metrics={throwId:sample.throwId,decision:sample.decision,receivedAt:sample.receivedAt,
@@ -1266,8 +1269,8 @@ function makePanel(Core,args){
  const history=document.createElement('a');history.className='outline';history.href='./owner-seer-log.html';history.target='_blank';history.rel='noopener';history.textContent=tr('SEER-historikk','SEER history');download.after(history);
  const debug=document.createElement('button');debug.id='saHelperDebug';debug.type='button';debug.className='outline';history.after(debug);
  function showDebug(){debug.textContent=debugEnabled?tr('Debug: på','Debug: on'):tr('Debug: av','Debug: off');debug.setAttribute('aria-pressed',String(debugEnabled));debug.title=tr('Detaljerte algoritmebeslutninger lagres kun i SEER-loggen på denne enheten.','Detailed algorithm decisions are stored only in the SEER log on this device.');debug.disabled=!!vendor&&typeof vendor.setLogger!=='function'}
- debug.onclick=()=>{if(stopped||debug.disabled)return;debugEnabled=!debugEnabled;showDebug();record('debug_mode',{enabled:debugEnabled});sync()};showDebug();
- start.textContent=tr('Koble til Payload Helper','Connect Payload Helper');start.onclick=connect;
+ debug.onclick=()=>{if(account.isOwner===false||stopped||debug.disabled)return;debugEnabled=!debugEnabled;showDebug();record('debug_mode',{enabled:debugEnabled});sync()};showDebug();history.hidden=debug.hidden=account.isOwner===false;
+ start.textContent=account.isOwner===false?tr('Koble til SEER','Connect SEER'):tr('Koble til Payload Helper','Connect Payload Helper');start.onclick=connect;
  disconnect.onclick=()=>stop('manual_disconnect');
  let confirmationPending=false;
  async function confirmAction(message,title,validAction,action){
@@ -1336,7 +1339,7 @@ function makePanel(Core,args){
   let feedback=null,feedbackRef=null,visitEvidence=null;
   // No network call or user prompt on the scoring path. Only a successful
   // committed visit may produce an optional, locally archived report.
-  try{if(feedbackEvidence){const reportId=Array.from(root.crypto.getRandomValues(new Uint8Array(6))).reduce((n,b)=>n*256+b,0);if(reportId>0){feedback=Core.buildScoreFeedback(account.board,reportId,feedbackEvidence,r.hits,feedbackExplicit);if(localMode&&['local-x01','local-rival','tournament-rival'].includes(mode)&&feedbackEvidence.some(e=>e?.hit&&typeof e.captureId==='string'&&e.captureId.startsWith(account.board+'_'))){feedbackRef=reportId;visitEvidence={evidence:feedbackEvidence.map(e=>({...e})),explicit:feedbackExplicit.slice(),hits:r.hits.slice()}}}}}catch{}sync();const commitStart=clock();let ok=false;try{ok=await commit(id,r.hits,feedbackRef)===true}catch(e){record('commit_error',{message:String(e)})}finally{const commitMs=roundMs(clock()-commitStart);busy=false;record('visit_confirmed',{accepted:ok,proposal,hits:r.hits,rest:c.rest,stage:c.stage,reason,commitMs,submitMs:roundMs(clock()-submitStart)});if(ok&&token===ticket&&!stopped&&archiveEnabled){try{if(feedbackRef&&visitEvidence){feedbackVisits.set(feedbackRef,visitEvidence);if(feedbackVisits.size>64)feedbackVisits.delete(feedbackVisits.keys().next().value)}if(feedback)record('feedback_candidate',{report:feedback})}catch{}}if(token===ticket){if(ok){
+  try{if(account.isOwner!==false&&feedbackEvidence){const reportId=Array.from(root.crypto.getRandomValues(new Uint8Array(6))).reduce((n,b)=>n*256+b,0);if(reportId>0){feedback=Core.buildScoreFeedback(account.board,reportId,feedbackEvidence,r.hits,feedbackExplicit);if(localMode&&['local-x01','local-rival','tournament-rival'].includes(mode)&&feedbackEvidence.some(e=>e?.hit&&typeof e.captureId==='string'&&e.captureId.startsWith(account.board+'_'))){feedbackRef=reportId;visitEvidence={evidence:feedbackEvidence.map(e=>({...e})),explicit:feedbackExplicit.slice(),hits:r.hits.slice()}}}}}catch{}sync();const commitStart=clock();let ok=false;try{ok=await commit(id,r.hits,feedbackRef)===true}catch(e){record('commit_error',{message:String(e)})}finally{const commitMs=roundMs(clock()-commitStart);busy=false;record('visit_confirmed',{accepted:ok,proposal,hits:r.hits,rest:c.rest,stage:c.stage,reason,commitMs,submitMs:roundMs(clock()-submitStart)});if(ok&&token===ticket&&!stopped&&archiveEnabled){try{if(feedbackRef&&visitEvidence){feedbackVisits.set(feedbackRef,visitEvidence);if(feedbackVisits.size>64)feedbackVisits.delete(feedbackVisits.keys().next().value)}if(feedback)record('feedback_candidate',{report:feedback})}catch{}}if(token===ticket){if(ok){
       const keepReset=reason==='auto_reset'||autoReview||boardReady;
       // Keep the vendor's known dart positions after a confirmed manual visit.
       const keepBoard=!keepReset&&board.getTurn().dartsDetected>0;
@@ -1353,7 +1356,7 @@ function makePanel(Core,args){
   if(candidate&&context()?.state!==candidate.state)cancelCandidate(true);
   if(online&&Date.now()-lastPing>35000){stop('heartbeat_timeout');return}
   const c=context();if(online&&!busy&&phase==='waiting'&&boardReady&&!collecting&&c&&c.state!==lastSubmitted){armTurn(c,'verified_reset');if(phase==='capture'&&board.getTurn().dartsDetected>0)boardReady=false;}const active=online&&valid()&&['capture','review'].includes(phase);layout(online||connecting,!!socket);
-  normal.hidden=!!socket||connecting;normal.disabled=busy;start.hidden=!!socket||connecting;start.disabled=busy;disconnect.hidden=!socket&&!connecting;disconnect.disabled=busy;
+  normal.hidden=account.isOwner===false||!!socket||connecting;normal.disabled=busy;start.hidden=!!socket||connecting;start.disabled=busy;disconnect.hidden=!socket&&!connecting;disconnect.disabled=busy;
   arm.hidden=!online||phase!=='waiting'||!c||c.state===lastSubmitted||boardReady||collecting;arm.disabled=busy;finish.hidden=!active||phase!=='capture'||collecting;finish.disabled=busy||!!picker;send.hidden=!active||phase!=='review'||(autoReview&&boardReady&&!collecting&&!!resolved(c));send.disabled=busy||!!picker||calBoundary||!resolved(c);download.disabled=!log.length;
   zero.hidden=!canZero();zero.disabled=zeroPending;
   $('saFooter').classList.toggle('seer-initial-start',!arm.hidden);
@@ -1367,7 +1370,7 @@ function makePanel(Core,args){
   scheduleAuto();
  }
  async function connect(){if(stopped||socket||connecting||busy)return;autoAttempted=true;const n=++ticket;fault='';connecting=true;sync();try{
-   const a=await root.DartArenaSeerAccount.load();if(n!==ticket||stopped)return;if(!a?.board||a.userId!==account.userId)throw Error('Owner access required');
+   const A=root.DartArenaSeerAccount;const a=await (A.loadPlayer||A.load)();if(n!==ticket||stopped)return;if(!a?.board||a.userId!==account.userId)throw Error('SEER access required');
    await Core.loadDependencies();if(n!==ticket||stopped)return;
    vendor=await loadVendor();if(n!==ticket||stopped)return;showDebug();
    board=new vendor.AutoscoringBoard();seen=new Set();cal=null;retiredCal=new Set();lastCapture=null;recoverAfter=null;lastSubmitted=null;const s=Core.createSocket();socket=s;

@@ -23,9 +23,9 @@ test('clock advances target in physical order, early D20 and 42-dart limit stop 
  a.throws(()=>S.plan(E,s,['D20','MISS']),/allerede/);
  s.current.clockTarget[0]=19;s.current.used[0]=41;r=S.plan(E,s,['MISS']);a.equal(r.next.current.used[0],42);
 });
-test('normal local page, owner gate, context guard and saved board wired into existing local page',()=>{
+test('normal local page, server entitlement gate, context guard and saved board wired into existing local page',()=>{
  const js=fs.readFileSync('pentathlon-2p.js','utf8'),h=fs.readFileSync('pentathlon-2p.html','utf8');
- a.doesNotMatch(js,/get\('seer'\)!=='1'/);a.match(js,/DartArenaSeerAccount\.load\(\)/);a.match(js,/db\.rpc\('is_owner'\)/);a.match(js,/role\.data!==true/);
+ a.doesNotMatch(js,/get\('seer'\)!=='1'/);a.match(js,/const A=window\.DartArenaSeerAccount;const account=await \(A\.loadPlayer\|\|A\.load\)\(\)/);a.match(js,/db\.rpc\('is_owner'\)/);a.match(js,/if\(role\.data!==true\)\{try\{const access=await db\.rpc\('seer_player_access'\);if\(access\.error\|\|access\.data!==true\)return\}catch\{return\}\}/);
  a.match(js,/context\(\)\?\.state!==expected/);a.match(js,/rivalTurn\(\)\|\|starting\|\|resetPending/);
  a.match(h,/id="pentaSeerMount"[^>]*hidden/);a.doesNotMatch(h,/script src="[^"]*seer-pentathlon/);
 });

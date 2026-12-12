@@ -42,9 +42,9 @@
      const mount=document.getElementById('soloSeerMount');
      if(!mount)return;
      try{
-       const account=await window.DartArenaSeerAccount?.load();
+       const account=await (window.DartArenaSeerAccount?.loadPlayer||window.DartArenaSeerAccount?.load)?.();
        if(closed||!account?.board)return;
-       const fresh=await window.DartArenaSeerAccount.load();
+       const fresh=await (window.DartArenaSeerAccount.loadPlayer||window.DartArenaSeerAccount.load)();
        if(closed||!fresh?.board||fresh.userId!==account.userId)return;
        panel=Core.mountVisitPanel({element:mount,db:fresh.db,account:fresh,context,
          resolveResult:(c,hits,tracked,missOnly)=>resolve(c.spec,hits,tracked,missOnly),

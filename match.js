@@ -112,7 +112,7 @@ async function startCamera(){
   if(digitalWanted){
     let raw=null,audio=[],ownership=null;
     try{
-      const role=await db.rpc('is_owner');if(role.error||role.data!==true)throw Error('SEER Owner required');
+      const A=window.DartArenaSeerAccount;const a=await (A?.loadPlayer||A?.load)?.();if(a?.userId!==profile.id||!a.board)throw Error('SEER access required');
       if(leaving)return;
       raw=window.DartArenaCaptureHandoff?.claim()||null;
       ownership=raw?window.DartArenaTransferredMediaOwnership||null:null;
