@@ -362,14 +362,14 @@ test('Online 501: explicit Owner choice, checked score revision, pending lock, o
      const d=window.DartArenaSeerDigital,source=d.create([]);
      const local=document.createElement('video'),remote=document.createElement('video'),wrap=document.createElement('div');
      wrap.append(local,remote);document.body.append(wrap);
-     const view=d.remoteView(remote);let last;
+     const view=d.remoteView(remote);let last;const originalVisibility=remote.style.visibility;
      source.mount(local,state=>{last=state;view.accept(state)});
      d.update(['T20','S20','T19']);
      const video=source.stream.getVideoTracks()[0];
-     const result={kind:video.kind,live:video.readyState==='live',width:video.getSettings().width,direct:wrap.querySelectorAll('canvas.seer-digital-direct').length,hits:last.hits,sharp:[...wrap.querySelectorAll('canvas')].every(c=>c.width===1920),staleRejected:!view.accept({...last,seq:last.seq-1})};
-     source.stop();const remaining=wrap.querySelectorAll('canvas').length;view.stop();wrap.remove();return {...result,remaining,ended:video.readyState==='ended'};
+     const result={kind:video.kind,live:video.readyState==='live',width:video.getSettings().width,direct:wrap.querySelectorAll('canvas.seer-digital-direct').length,hits:last.hits,sharp:[...wrap.querySelectorAll('canvas')].every(c=>c.width===1920),staleRejected:!view.accept({...last,seq:last.seq-1}),remoteVideoHidden:remote.style.visibility==='hidden',localVideoUnchanged:local.style.visibility===''};
+     source.stop();const remaining=wrap.querySelectorAll('canvas').length;view.stop();wrap.remove();return {...result,remaining,ended:video.readyState==='ended',remoteRestored:remote.style.visibility===originalVisibility};
    });
-   a.equal(rendered.kind,'video');a.equal(rendered.live,true);a.equal(rendered.ended,true);a.equal(rendered.direct,2);a.equal(rendered.sharp,true);a.equal(rendered.staleRejected,true);a.deepEqual(rendered.hits,['T20','S20','T19']);a.equal(rendered.remaining,0);
+   a.equal(rendered.kind,'video');a.equal(rendered.live,true);a.equal(rendered.ended,true);a.equal(rendered.direct,2);a.equal(rendered.sharp,true);a.equal(rendered.staleRejected,true);a.equal(rendered.remoteVideoHidden,true);a.equal(rendered.localVideoUnchanged,true);a.equal(rendered.remoteRestored,true);a.deepEqual(rendered.hits,['T20','S20','T19']);a.equal(rendered.remaining,0);
    a.deepEqual(errors,[]);await p.close();
   }
   // Owner default applies to fresh rooms, but explicit manual overrides it.
