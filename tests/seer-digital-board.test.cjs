@@ -24,3 +24,9 @@ test('Dark background removes perimeter-connected white only, preserves enclosed
  a.deepEqual([...data.slice(12*4,13*4)],[255,255,255,255]);
  a.deepEqual([...data.slice(6*4,7*4)],[35,30,20,255]);
 });
+
+test('Direct frame payload is bounded to three valid hits and a boolean connection state',()=>{
+ a.deepEqual(D.normalizeFrame({enabled:true,connected:true,hits:['T20','D25','MISS']}),{enabled:true,connected:true,hits:['T20','D25','MISS']});
+ a.deepEqual(D.normalizeFrame({enabled:false}),{enabled:false});
+ for(const frame of [null,{enabled:true,connected:true,hits:['T20']},{enabled:true,connected:true,hits:['T20','T25','']},{enabled:true,connected:'true',hits:['','','']},{enabled:true,connected:true,hits:['T20',{},'']}])a.equal(D.normalizeFrame(frame),null);
+});
