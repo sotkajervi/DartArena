@@ -37,7 +37,7 @@
    await scripts.get(src);
  }
  async function account(){
-   await load('./seer-account.js?v=20261212-source1',()=>!!root.DartArenaSeerAccount);
+   await load('./seer-account.js?v=20261212-publicbeta1',()=>!!root.DartArenaSeerAccount);
    const A=root.DartArenaSeerAccount;return (A.loadPlayer||A.load)();
  }
  function rememberMatch(match,user){
@@ -119,8 +119,8 @@
      if(!sharedMode&&read(key)===null&&a.mediaMode==='manual')return;
      const mode=read(key)??(sharedMode?'seer':a.defaultEnabled===true?'seer':'manual');
      if(!['seer','manual'].includes(mode))return;
-     await load('./seer-core.js?v=20261211-terminal1',()=>!!root.DartArenaSeerCore);
-     await load('./seer-live-501.js?v=20261210-prevreport1',()=>!!root.DartArenaSeerLive501);
+     await load('./seer-core.js?v=20261212-publicbeta1',()=>!!root.DartArenaSeerCore);
+     await load('./seer-live-501.js?v=20261212-publicbeta1',()=>!!root.DartArenaSeerLive501);
      if(closed||state.match()?.id!==id||!supported(state.match())||!entry.isConnected)return;
      const Core=root.DartArenaSeerCore,X01=root.DartArenaSeerLive501;
      if(!document.querySelector('link[data-seer-online-css]')){

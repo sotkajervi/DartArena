@@ -49,12 +49,12 @@
    let element=null,panel=null,closed=false;
    const release=()=>{if(activeMount===ticket)activeMount=null};
    try{
-     await load('./seer-account.js?v=20261205-x01all1',()=>!!window.DartArenaSeerAccount);
+     await load('./seer-account.js?v=20261212-publicbeta1',()=>!!window.DartArenaSeerAccount);
      const A=window.DartArenaSeerAccount;const a=await (A.loadPlayer||A.load)();
      if(a?.userId!==userId||!a.board||!anchor.isConnected){release();return null}
      const sharedMode=window.DartArenaSeerDigital?.mode({id:matchId},userId);
      if((sharedMode||a.mediaMode)==='manual'){release();return null}
-     await load('./seer-core.js?v=20261211-terminal1',()=>!!window.DartArenaSeerCore);
+     await load('./seer-core.js?v=20261212-publicbeta1',()=>!!window.DartArenaSeerCore);
      if(prepare)await prepare(load);
      if(!anchor.isConnected){release();return null}
      if(!document.querySelector('link[data-seer-online-css]')){
