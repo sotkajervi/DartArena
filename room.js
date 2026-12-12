@@ -158,7 +158,7 @@ async function startCamera(){const retry=$('retryCameraBtn');retry.classList.add
    if(!D)throw Error('Digital board module unavailable');
    roomDigitalSession=await D.capture();
    if(leaving){roomDigitalSession.stop();roomDigitalSession.stream.getAudioTracks().forEach(t=>t.stop());roomDigitalSession=null;return}
-   stream=roomDigitalSession.stream;roomDigitalSession.mount($('localVideo'));
+   stream=roomDigitalSession.stream;roomDigitalSession.mount($('localVideo'));window.dispatchEvent(new Event('dartarena-room-source-ready'));
  }else{
  stream=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:1280},height:{ideal:720},frameRate:{ideal:30,max:30}},audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});try{roomPictureSession=window.DartArenaCameraPicture?.createStream(stream)||null;
 window.DartArenaRoomPictureSession=roomPictureSession;

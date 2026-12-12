@@ -46,7 +46,7 @@ test('Tournament entrypoints load the shared adapter and current checked X01 con
  a.match(fs.readFileSync('tournament-match-room.html','utf8'),/seer-online-501\.js\?v=20261211-autostart1/);
  a.match(fs.readFileSync('tournament-match-room.html','utf8'),/tournament-same-page-handoff-dev\.js\?v=[\w-]+/);
  a.match(fs.readFileSync('tournament-same-page-handoff-dev.js','utf8'),/set-engine\.js\?v=20261210-errorqueue1/);
- a.match(fs.readFileSync('match.html','utf8'),/seer-online-501\.js\?v=20261212-clean1/);
+ a.match(fs.readFileSync('match.html','utf8'),/seer-online-501\.js\?v=20261212-source1/);
 });
 test('Online 501: explicit Owner choice, checked score revision, pending lock, opposite turn, bust and checkout',async()=>{
  const browser=await chromium.launch({headless:true});
@@ -336,6 +336,15 @@ test('Online 501: explicit Owner choice, checked score revision, pending lock, o
   {
    const {page:p,errors}=await open({owner:true,room:true});
    const toggle=p.locator('#seerOnlineRoomToggle');await toggle.waitFor();
+   const captureResult=await p.evaluate(async()=>{
+     const d=window.DartArenaSeerDigital;
+     const audioContext=new AudioContext(),destination=audioContext.createMediaStreamDestination();
+     let constraints;
+     const source=await d.capture({getUserMedia:async c=>{constraints=c;return destination.stream}});
+     const out={videoRequested:constraints.video,audioRequested:!!constraints.audio,audio:source.stream.getAudioTracks().length,video:source.stream.getVideoTracks().length};
+     source.stop();destination.stream.getTracks().forEach(t=>t.stop());await audioContext.close();return out;
+   });
+   a.deepEqual(captureResult,{videoRequested:false,audioRequested:true,audio:1,video:1});
    await toggle.selectOption('digital');
    await p.evaluate(id=>window.DartArenaChallengeStart.open(id,'x01'),matchId);
    await start(p);
