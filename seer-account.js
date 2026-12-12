@@ -32,22 +32,30 @@
    try{
      const a=await load();if(!a||new URLSearchParams(location.search).get('id')!==a.userId)return;
      const en=root.DartArenaI18n?.getLanguage?.()==='en',tr=(no,yes)=>en?yes:no;
-     section.innerHTML='<div class="heading"><div><small>OWNER · BETA</small><h2>Autoscoring · Unicorn SEER</h2></div></div><form id="seerAccountForm"><label class="field">Board ID<input id="seerAccountBoard" type="password" autocomplete="off" maxlength="128" spellcheck="false"></label><label class="field"><strong id="seerAccountDefaultLabel"></strong><select id="seerAccountDefault" aria-describedby="seerAccountDefaultHint"></select></label><p class="muted compact" id="seerAccountDefaultHint"></p><p class="muted compact" id="seerAccountHint"></p><button type="submit" class="primary" id="seerAccountSave"></button><button type="button" class="outline" id="seerAccountShow"></button><p role="status" id="seerAccountStatus"></p></form>';
+     section.innerHTML='<div class="heading"><div><small>OWNER · BETA</small><h2>Autoscoring · Unicorn SEER</h2></div></div><form id="seerAccountForm"><label class="field">Board ID<input id="seerAccountBoard" type="password" autocomplete="off" maxlength="128" spellcheck="false"></label><fieldset class="seer-profile-modes" aria-describedby="seerAccountDefaultHint"><legend id="seerAccountDefaultLabel"></legend><select id="seerAccountDefault" hidden aria-hidden="true" tabindex="-1"></select><div class="seer-profile-choices" id="seerAccountChoices"></div></fieldset><p class="muted compact" id="seerAccountDefaultHint"></p><p class="muted compact" id="seerAccountHint"></p><button type="submit" class="primary" id="seerAccountSave"></button><button type="button" class="outline" id="seerAccountShow"></button><p role="status" id="seerAccountStatus"></p></form>';
      const $=id=>section.querySelector('#'+id),field=$('seerAccountBoard'),preferred=$('seerAccountDefault');
      field.value=a.board;
      for(const [value,no,enText] of [['manual','Kun kamera','Camera only'],['seer','SEER + kamera','SEER + camera'],['digital','SEER + digital skive','SEER + digital board']]){
        const option=document.createElement('option');option.value=value;option.textContent=tr(no,enText);preferred.append(option);
+       const label=document.createElement('label');label.className='seer-profile-choice';
+       const radio=document.createElement('input');radio.type='radio';radio.name='seerAccountMode';radio.value=value;
+       const title=document.createElement('span');title.textContent=option.textContent;
+       radio.addEventListener('change',()=>{if(radio.checked){preferred.value=value;preferred.dispatchEvent(new Event('change',{bubbles:true}))}});
+       label.append(radio,title);$('seerAccountChoices').append(label);
      }
      preferred.value=a.mediaMode;
      $('seerAccountDefaultLabel').textContent=tr('Standard spilloppsett','Default match setup');
      $('seerAccountDefaultHint').textContent=tr('Gjelder nye støttede kamper. Digital skive bruker mikrofon, ikke fysisk kamera.','Applies to new supported matches. Digital board uses a microphone, not a physical camera.');
-     const refreshDefault=()=>{preferred.disabled=!valid(field.value.trim());if(preferred.disabled)preferred.value='manual'};
+     const radios=Array.from($('seerAccountChoices').querySelectorAll('input[type=radio]'));
+     const syncChoices=()=>{for(const radio of radios){radio.disabled=preferred.disabled;radio.checked=radio.value===preferred.value}};
+     preferred.addEventListener('change',syncChoices);
+     const refreshDefault=()=>{preferred.disabled=!valid(field.value.trim());if(preferred.disabled)preferred.value='manual';syncChoices()};
      field.addEventListener('input',refreshDefault);refreshDefault();
      $('seerAccountHint').textContent=tr('Privat kontoinnstilling. Brukes automatisk i støttede spill. Tøm feltet for å fjerne ID.','Private account setting. Used automatically in supported games. Clear to remove.');
      $('seerAccountSave').textContent=tr('Lagre SEER','Save SEER');$('seerAccountShow').textContent=tr('Vis/skjul','Show/hide');
      $('seerAccountShow').onclick=()=>{field.type=field.type==='password'?'text':'password'};
      let epoch=0;
-     a.db.auth.onAuthStateChange((event,session)=>{if(event==='SIGNED_OUT'||event==='SIGNED_IN'&&session?.user?.id!==a.userId){epoch++;field.value='';preferred.value='manual';section.hidden=true}});
+     a.db.auth.onAuthStateChange((event,session)=>{if(event==='SIGNED_OUT'||event==='SIGNED_IN'&&session?.user?.id!==a.userId){epoch++;field.value='';preferred.value='manual';syncChoices();section.hidden=true}});
      $('seerAccountForm').onsubmit=async e=>{e.preventDefault();const ticket=++epoch;$('seerAccountSave').disabled=true;try{const v=await save(a,field.value,preferred.value);if(ticket!==epoch)return;field.value=v;field.type='password';refreshDefault();$('seerAccountStatus').textContent=tr('Lagret.','Saved.')}catch{$('seerAccountStatus').textContent=tr('Kunne ikke lagre. Kontroller ID og innlogging.','Could not save. Check ID and login.')}finally{if(ticket===epoch)$('seerAccountSave').disabled=false}};
      section.hidden=false;
    }catch{/* ordinary profile remains available */}
