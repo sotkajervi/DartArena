@@ -119,7 +119,12 @@
        return {state:token,rest,player,opening:needsOpening(row,rest),stage:(isTournament?'tournament_':'online_')+initialStage};
      }
      function layout(enabled,pendingSocket=false){
-       if(root.DartArenaSeerDigital?.requested(m,me))root.DartArenaSeerDigital.connection(enabled===true&&!pendingSocket);
+       if(root.DartArenaSeerDigital?.requested(m,me)){
+         // Native helper reports socket presence even after connecting. Do not
+         // overwrite the live status on every sync; preview proves live capture.
+         if(!enabled&&!pendingSocket)root.DartArenaSeerDigital.connection(false);
+         else if(enabled&&!pendingSocket)root.DartArenaSeerDigital.connection(true);
+       }
        const next=!closed&&!terminal&&(!!enabled||!!pendingSocket);
        if(next!==locked){
          locked=next;
