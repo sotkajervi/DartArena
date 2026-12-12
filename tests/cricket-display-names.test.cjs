@@ -75,10 +75,10 @@ test('X01 names are resolved for both players in scoreboard, title and cameras',
  for(const path of ['match.html','room.html','tournament-match-room.html']){
   const html=fs.readFileSync(path,'utf8');
   assert.ok(html.includes('profile-name-link.js'));assert.equal((html.match(/profile-name-link\.js/g)||[]).length,1);
-  if(path==='match.html')assert.ok(html.indexOf('profile-name-link.js')<html.indexOf('match.js?v=20261212-source1'));
+  if(path==='match.html')assert.ok(html.indexOf('profile-name-link.js')<html.indexOf('match.js?v=20261212-source2'));
  }
- assert.match(fs.readFileSync('challenge-same-page-handoff-dev.js','utf8'),/match\.js\?v=20261212-source1/);
- assert.match(fs.readFileSync('tournament-same-page-handoff-dev.js','utf8'),/match\.js\?v=20261211-displaynames1/);
+ assert.match(fs.readFileSync('challenge-same-page-handoff-dev.js','utf8'),/match\.js\?v=20261212-source2/);
+ assert.match(fs.readFileSync('tournament-same-page-handoff-dev.js','utf8'),/match\.js\?v=20261212-source2/);
 });
 
  test('Tournament waiting room respects preferred names on both sides, cameras and ready labels',async()=>{
