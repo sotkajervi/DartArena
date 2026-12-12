@@ -116,7 +116,7 @@ async function startCamera(){
       audio=(raw?.getAudioTracks()||[]).filter(t=>t.readyState==='live');
       if(!audio.length){const mic=await navigator.mediaDevices.getUserMedia({video:false,audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});audio=mic.getAudioTracks()}
       if(leaving){audio.forEach(t=>t.stop());raw?.getVideoTracks().forEach(t=>t.stop());return}
-      digitalSession=digital.create(audio,raw?.getVideoTracks()||[],[ownership?.zoomSession,ownership?.pictureSession]);
+      digitalSession=ownership?.digitalSession||digital.create(audio,raw?.getVideoTracks()||[],[ownership?.zoomSession,ownership?.pictureSession]);
       stream=digitalSession.stream;
       const v=$('localVideo');v.srcObject=stream;v.muted=true;await v.play().catch(()=>{});
       digitalSession.mount(v,sendDigitalView);

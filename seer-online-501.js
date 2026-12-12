@@ -71,8 +71,8 @@
      copy.append(title,hint);label.append(copy,check);game.closest('label').after(label);
      roomChoice=check;const key=roomKey(challenge,a.userId);
      const stored=read(key);
-     check.value=['seer','manual','digital'].includes(stored)?stored:a.defaultEnabled?'seer':'manual';
-     const refresh=()=>{const option=check.querySelector('option[value="digital"]');option.disabled=game.value!=='501'||!root.DartArenaSeerDigital;if(option.disabled&&check.value==='digital')check.value='seer';if(!write(key,check.value))check.value='manual'};
+     check.value=['seer','manual','digital'].includes(stored)?stored:a.mediaMode||(a.defaultEnabled?'seer':'manual');
+     const refresh=()=>{const option=check.querySelector('option[value="digital"]');const inDigitalRoom=state.digitalSource?.()===true;option.disabled=!inDigitalRoom&&(game.value!=='501'||!root.DartArenaSeerDigital);if(inDigitalRoom){check.value='digital';check.disabled=true;hint.textContent=tr('Digital skive valgt i profilen. Bytt spilloppsett i profilen før neste venterom.','Digital board selected in profile. Change match setup in profile before the next waiting room.')}else if(option.disabled&&check.value==='digital')check.value='seer';if(!write(key,check.value))check.value='manual'};
      refresh();check.addEventListener('change',refresh);game.addEventListener('change',refresh);
      a.db.auth.onAuthStateChange((event,session)=>{
        if(event==='SIGNED_OUT'||event==='USER_UPDATED'||event==='SIGNED_IN'&&session?.user?.id!==a.userId){roomAccount=null;check.value='manual';label.hidden=true;remove(key)}

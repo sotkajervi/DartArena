@@ -104,6 +104,16 @@
      timer=root.setTimeout(hide,15000);return true;
    },stop:hide};
  }
+ // Shared microphone-only capture. No permission request for a physical camera.
+ async function capture(mediaDevices=root.navigator?.mediaDevices,audioConstraints={echoCancellation:true,noiseSuppression:true,autoGainControl:true}){
+   if(!mediaDevices?.getUserMedia)throw Error('Microphone unavailable');
+   const raw=await mediaDevices.getUserMedia({video:false,audio:audioConstraints});
+   try{
+     const audio=raw.getAudioTracks().filter(t=>t.readyState==='live');
+     if(!audio.length)throw Error('Microphone unavailable');
+     return create(audio);
+   }catch(error){raw.getTracks().forEach(t=>t.stop());throw error}
+ }
  let lastEpoch=0;
  function create(audio,oldVideo=[],sessions=[]){
    if(active)active.stop();latest=['','',''];status='waiting';
@@ -128,6 +138,6 @@
    }};
    active=handle;draw();timer=root.setInterval(()=>{if(track.readyState==='ended')handle.stop();else{if(inherited?.video.length&&!root.DartArenaChallengeRoomState?.stream?.())releaseInherited();draw()}},200);return handle;
  }
- const api={parse,marker,darkenOutside,normalizeSnapshot,newer,ordinary,set,requested,create,remoteView,update,connection,releaseInherited};
+ const api={parse,marker,darkenOutside,normalizeSnapshot,newer,ordinary,set,requested,create,capture,remoteView,update,connection,releaseInherited};
  if(typeof module==='object'&&module.exports)module.exports=api;else root.DartArenaSeerDigital=Object.freeze(api);
 })(typeof window!=='undefined'?window:globalThis);

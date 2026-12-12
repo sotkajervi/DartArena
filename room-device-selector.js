@@ -116,7 +116,7 @@
         select.appendChild(option);
       }
     }
-    select.disabled = switching || !roomStreamReady();
+    select.disabled = switching || !roomStreamReady() || (select===cameraSelect&&window.DartArenaChallengeRoomState?.digitalSource?.());
     if (select===cameraSelect&&zoomSession)select.value=Z.ZOOM_VALUE;
     else if(wanted)select.value=wanted;
   }
@@ -179,6 +179,7 @@
 
   async function replaceDevice(kind, deviceId, save = true) {
     if (!deviceId || switching || !navigator.mediaDevices?.getUserMedia || !roomStreamReady()) return;
+    if(kind==='video'&&window.DartArenaChallengeRoomState?.digitalSource?.())return;
     if(kind==='video'&&deviceId===Z?.ZOOM_VALUE){
       if(!Z||zoomSession)return;
       const config=Z.loadConfig(localStorage),sourceTrack=sourceVideo();
@@ -287,7 +288,7 @@
       }, 2500);
     } finally {
       switching = false;
-      cameraSelect.disabled = !roomStreamReady() || !cameraSelect.options.length;
+      cameraSelect.disabled = !roomStreamReady() || !cameraSelect.options.length || !!window.DartArenaChallengeRoomState?.digitalSource?.();
       micSelect.disabled = !roomStreamReady() || !micSelect.options.length;
     }
   }
