@@ -10,23 +10,44 @@
    const angle=order.indexOf(d.number)*Math.PI/10+(index-(count-1)/2)*.045;
    const radius={S:.80,D:.976,T:.606}[d.field];return {u:Math.sin(angle)*radius,v:-Math.cos(angle)*radius};
  }
+ // Remove only light neutral pixels connected to the image perimeter.
+ // Preserve the sisal, numbers and wires inside the board.
+ function darkenOutside(data,w,h){
+   const seen=new Uint8Array(w*h),queue=new Int32Array(w*h);let head=0,tail=0;
+   function visit(i){
+     if(seen[i])return;seen[i]=1;
+     const k=i*4,r=data[k],g=data[k+1],b=data[k+2];
+     if(data[k+3]!==0&&(Math.min(r,g,b)<155||Math.max(r,g,b)-Math.min(r,g,b)>35))return;
+     queue[tail++]=i;
+   }
+   for(let x=0;x<w;x++){visit(x);visit((h-1)*w+x)}
+   for(let y=0;y<h;y++){visit(y*w);visit(y*w+w-1)}
+   while(head<tail){
+     const i=queue[head++],k=i*4,x=i%w,y=Math.floor(i/w);
+     data[k]=7;data[k+1]=16;data[k+2]=18;data[k+3]=255;
+     if(x>0)visit(i-1);if(x<w-1)visit(i+1);
+     if(y>0)visit(i-w);if(y<h-1)visit(i+w);
+   }
+ }
  function set(id,user,value){try{if(value)root.sessionStorage.setItem(key(id,user),'1');else root.sessionStorage.removeItem(key(id,user));return true}catch{return false}}
  function requested(match,user){try{return !!user&&match?.game_variant==='x01'&&Number(match.game)===501&&!match.game_config?.chicago&&root.sessionStorage.getItem(key(match.id,user))==='1'}catch{return false}}
  let active=null,latest=[],status='waiting',inherited=null;
  function releaseInherited(){const old=inherited;inherited=null;if(!old)return;old.video.forEach(t=>t.stop());for(const s of old.sessions){s?.stop?.();s?.sourceTrack?.stop?.()}}
- function update(hits){if(!Array.isArray(hits))return;latest=Array.from({length:3},(_,i)=>parse(hits[i])?.hit||'');active?.draw()}
+ function update(hits){if(!Array.isArray(hits))return;status='connected';latest=Array.from({length:3},(_,i)=>parse(hits[i])?.hit||'');active?.draw()}
  function connection(connected){status=connected?'connected':'waiting';active?.draw()}
  function create(audio,oldVideo=[],sessions=[]){
    if(active)active.stop();latest=[];status='waiting';
    const canvas=root.document.createElement('canvas');canvas.width=1280;canvas.height=720;const c=canvas.getContext('2d');
    if(!c||typeof canvas.captureStream!=='function')throw Error('Digital board video unavailable');
    const board=new root.Image(),x=70,y=24,size=672,cx=x+size*.496,cy=y+size*.493,R=size*.362;
+   const cleaned=root.document.createElement('canvas');cleaned.width=cleaned.height=size;
+   const bc=cleaned.getContext('2d',{willReadFrequently:true});
    let ready=false,ended=false,track,timer;
    const en=()=>root.DartArenaI18n?.getLanguage?.()==='en';
    function txt(v,x,y,font,color='#eaf1f1',align='left'){c.font=font;c.fillStyle=color;c.textAlign=align;c.fillText(v,x,y)}
    function draw(){
      if(ended)return;c.fillStyle='#071012';c.fillRect(0,0,1280,720);
-     if(ready)c.drawImage(board,x,y,size,size);
+     if(ready)c.drawImage(cleaned,x,y,size,size);
      else{c.fillStyle='#17262b';c.fillRect(x,y,size,size);txt(en()?'Loading board…':'Laster skive…',cx,cy,'32px Arial','#9aabad','center')}
      if(ready)latest.forEach((hit,i)=>{
        const same=latest.filter(h=>h===hit).length,prior=latest.slice(0,i).filter(h=>h===hit).length,p=marker(hit,prior,same);if(!p)return;
@@ -41,14 +62,19 @@
      });
      txt(en()?'VISIT TOTAL':'RUNDETOTAL',790,550,'24px Arial','#a3b6bd');
      txt(String(latest.reduce((n,h)=>n+(parse(h)?.points||0),0)),790,620,'bold 64px Arial','#00e5e9');
-     txt(en()?'Approximate segment markers':'Markører viser treffelt',790,665,'21px Arial','#a3b6bd');
    }
-   board.onload=()=>{ready=true;draw()};board.src='./assets/dartarena-heatmap-board.png?v=20261023-heatmap3';
+   board.onload=()=>{
+     if(ended||!bc)return;
+     bc.imageSmoothingQuality='high';bc.drawImage(board,0,0,size,size);
+     const pixels=bc.getImageData(0,0,size,size);darkenOutside(pixels.data,size,size);bc.putImageData(pixels,0,0);
+     ready=true;draw();
+   };
+   board.onerror=()=>{if(!ended){c.fillStyle='#071012';c.fillRect(x,y,size,size);txt(en()?'Board unavailable':'Skive ikke tilgjengelig',cx,cy,'32px Arial','#9aabad','center')}};board.src='./assets/dartarena-heatmap-board.png?v=20261023-heatmap3';
    draw();const video=canvas.captureStream(5);track=video.getVideoTracks()[0];if(!track)throw Error('Digital video track unavailable');
    const media=new root.MediaStream([track,...audio]);inherited={video:oldVideo,sessions};
    const handle={stream:media,draw,stop(){if(ended)return;ended=true;root.clearInterval(timer);track.stop();releaseInherited();if(active===handle)active=null}};
    active=handle;timer=root.setInterval(()=>{if(track.readyState==='ended')handle.stop();else{if(inherited?.video.length&&!root.DartArenaChallengeRoomState?.stream?.())releaseInherited();draw()}},200);return handle;
  }
- const api={parse,marker,set,requested,create,update,connection,releaseInherited};
+ const api={parse,marker,darkenOutside,set,requested,create,update,connection,releaseInherited};
  if(typeof module==='object'&&module.exports)module.exports=api;else root.DartArenaSeerDigital=Object.freeze(api);
 })(typeof window!=='undefined'?window:globalThis);
