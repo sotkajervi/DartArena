@@ -2,7 +2,7 @@ const {test}=require('node:test'),a=require('node:assert/strict'),fs=require('no
 const matchId='11111111-1111-4111-8111-111111111111',challengeId='22222222-2222-4222-8222-222222222222';
 const key='dartarena-seer-online-match:'+matchId+':me';
 const mime={js:'application/javascript',css:'text/css'};
-function fixture({owner=true,room=true,opted=false,game=501,tournament=false,gameConfig={},defaultEnabled=false,manual=false,firstTurn='me'}={}){
+function fixture({owner=true,room=true,opted=false,game=501,tournament=false,gameConfig={},defaultEnabled=false,mediaMode=null,manual=false,firstTurn='me'}={}){
  const setup=`
  window.calls=[];window.authChecks=0;window.visits=0;window.checkoutPrompts=0;window.holdRpc=false;
  const id=${JSON.stringify(matchId)},challenge=${JSON.stringify(challengeId)},owner=${owner};
@@ -11,7 +11,7 @@ function fixture({owner=true,room=true,opted=false,game=501,tournament=false,gam
  window.turnBack=rest=>{server={...server,turn_player_id:'me',player1_score:rest,updated_at:'v'+(++stamp)};apply(server)};
  window.DartArenaCheckout={possibleDarts:()=>[1,2,3],askDarts:async()=>{window.checkoutPrompts++;return 1}};
  const db={
-   auth:{getUser:async()=>({data:{user:{id:'me',user_metadata:{seer_board_id:'test-board',seer_default_enabled:${defaultEnabled}}}}}),onAuthStateChange:()=>{}},
+   auth:{getUser:async()=>({data:{user:{id:'me',user_metadata:{seer_board_id:'test-board',seer_default_enabled:${defaultEnabled},seer_media_mode:${JSON.stringify(mediaMode)}}}}}),getSession:async()=>({data:{session:{user:{id:'me',user_metadata:{seer_board_id:'test-board',seer_default_enabled:${defaultEnabled},seer_media_mode:${JSON.stringify(mediaMode)}}}}}}),onAuthStateChange:()=>{}},
    from(){return {select(){return this},eq(){return this},abortSignal(){return this},async maybeSingle(){return {data:{...server}}},async single(){return {data:{...server}}}}},
    rpc(name,p){
      if(name==='is_owner'){window.authChecks++;return Promise.resolve({data:owner})}
@@ -92,6 +92,14 @@ test('Online 501: explicit Owner choice, checked score revision, pending lock, o
   for(const opts of [{owner:true,room:false,opted:false},{owner:true,room:false,opted:true,game:601},{owner:true,room:false,opted:true,tournament:true,game:601}]){
    const {page:p,errors}=await open(opts);await p.waitForFunction(()=>!!window.DartArenaX01AutoScore);await p.waitForTimeout(150);
    a.equal(await p.locator('#seerOnlineMount').count(),0);a.equal(await p.evaluate(()=>window.authChecks),0);a.deepEqual(errors,[]);await p.close();
+  }
+  // Explicit account choice must still pass the Owner authorization check.
+  for(const owner of [true,false]){
+   const {page:p,errors}=await open({owner,room:false,mediaMode:'digital'});
+   await p.waitForFunction(()=>window.authChecks>0);
+   if(owner){await p.locator('#seerOnlineMount').waitFor();await ready(p)}
+   else{await p.waitForTimeout(150);a.equal(await p.locator('#seerOnlineMount').count(),0);a.equal(await p.evaluate(()=>window.socketCount||0),0)}
+   a.deepEqual(errors,[]);await p.close();
   }
   // Newly supported formats use the same guarded submission and require explicit activation.
   for(const game of [170,301,1001,2001]){

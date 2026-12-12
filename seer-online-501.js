@@ -104,10 +104,16 @@
    attemptedId=id;booting=true;
    let mount=null,preview=null,locked=false,token=null,terminal=false,unconfirmed=false;
    try{
+     const sharedMode=root.DartArenaSeerDigital?.mode(m,me);
+     // Session metadata is a UX hint; account() still verifies authorization.
+     if(!['seer','manual'].includes(stored)&&!sharedMode&&!isTournament&&!flag(m.game_config?.chicago)){
+       const session=await state.client?.()?.auth?.getSession?.();
+       const metadata=session?.data?.session?.user?.user_metadata;
+       if(!['seer','digital'].includes(metadata?.seer_media_mode))return;
+     }
      const a=await account();
      if(closed||!a?.board||a.userId!==me||state.match()?.id!==id||!supported(state.match())||!entry.isConnected)return;
-     if(!['seer','manual'].includes(stored)&&!isTournament&&!flag(m.game_config?.chicago)&&a.mediaMode!=='digital')return;
-     const sharedMode=root.DartArenaSeerDigital?.mode(m,me);
+     if(!['seer','manual'].includes(stored)&&!sharedMode&&!isTournament&&!flag(m.game_config?.chicago)&&!['seer','digital'].includes(a.mediaMode))return;
      const mode=read(key)??(sharedMode?sharedMode==='manual'?'manual':'seer':a.defaultEnabled===true?'seer':'manual');
      if(!['seer','manual'].includes(mode))return;
      await load('./seer-core.js?v=20261211-terminal1',()=>!!root.DartArenaSeerCore);
