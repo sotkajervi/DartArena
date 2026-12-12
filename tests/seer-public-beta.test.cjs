@@ -2,12 +2,12 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const src=fs.readFileSync('seer-account.js','utf8');
 function fixture({owner=false,beta=false,authenticated=true,fail=false,metadata={}}={}){
- const calls=[];
- const db={auth:{getUser:async()=>({data:{user:authenticated?{id:'player',user_metadata:metadata}:null}})},rpc:async name=>{
+ const calls=[],updates=[];
+ const db={auth:{getUser:async()=>({data:{user:authenticated?{id:'player',user_metadata:metadata}:null}}),updateUser:async value=>{updates.push(value);return {data:{user:{id:'player'}}}}},rpc:async name=>{
  calls.push(name);if(name==='is_owner')return {data:owner};if(name==='seer_player_access'){if(fail)throw Error('missing RPC');return {data:beta}}throw Error('unexpected RPC');
  }};
  const window={DartArenaSupabaseClient:db};vm.runInNewContext(src,{window,document:{readyState:'loading',addEventListener(){}}});
- return {api:window.DartArenaSeerAccount,calls};
+ return {api:window.DartArenaSeerAccount,calls,updates};
 }
 test('Owner tools stay private even when SEER Public Beta is enabled',async()=>{
  const {api}=fixture({beta:true,metadata:{seer_board_id:'test-board',seer_media_mode:'digital',is_owner:true}});
@@ -35,4 +35,13 @@ test('Staged migration remains closed and preserves existing scoring guards',()=
  const expected=old.replaceAll("auth.uid() is null or not public.is_owner() then raise exception 'Owner required'","auth.uid() is null or not public.seer_player_access() then raise exception 'SEER access required'");
  assert.ok(sql.includes(expected),file+' must preserve all existing scoring checks and grants');
  }
+});
+
+test('Authorized public player can save only their own SEER preference',async()=>{
+ const {api,updates}=fixture({beta:true});const account=await api.loadPlayer();
+ assert.equal(await api.save(account,'test-board','digital'),'test-board');
+ assert.equal(updates[0].data.seer_media_mode,'digital');assert.equal(updates[0].data.seer_board_id,'test-board');
+ await assert.rejects(api.save({...account,userId:'other'},'test-board','seer'));
+ assert.equal(updates.length,1);
+ const closed=fixture({beta:false});await assert.rejects(closed.api.save({userId:'player'},'test-board','seer'));assert.equal(closed.updates.length,0);
 });

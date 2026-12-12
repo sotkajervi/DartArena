@@ -1123,12 +1123,15 @@
    const special=Object.freeze({'dartarena-seer-online-cricket':'online-cricket','dartarena-seer-online-half-it-standard':'online-half-it-standard','dartarena-seer-online-half-it-dartcounter':'online-half-it-dartcounter','dartarena-seer-online-pentathlon':'online-pentathlon'});
    if(typeof prefix!=='string')return null;
    if(tournament){
-     const x=/^dartarena-seer-tournament-x01_(170|301|501|1001)$/.exec(prefix);
+     const x=/^dartarena-seer-tournament-x01_(170|301|501|1001|2001)$/.exec(prefix);
      if(x)return 'tournament'+(x[1]==='501'?'':'-'+x[1]);
      const chicago=/^dartarena-seer-tournament-chicago_([13])$/.exec(prefix);
      if(chicago)return 'tournament-chicago-'+chicago[1];
      if(prefix==='dartarena-seer-online-cricket')return 'tournament-chicago-cricket';
      if(prefix==='dartarena-seer-tournament-rival')return 'tournament-rival';
+     if(Object.hasOwn(special,prefix))return 'tournament-'+special[prefix].slice(7);
+     if(prefix==='dartarena-seer-online-61')return 'tournament-61';
+     if(prefix==='dartarena-seer-online-jdc')return 'tournament-jdc';
      return null;
    }
    if(Object.hasOwn(special,prefix))return special[prefix];
