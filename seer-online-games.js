@@ -52,6 +52,8 @@
      await load('./seer-account.js?v=20261205-x01all1',()=>!!window.DartArenaSeerAccount);
      const a=await window.DartArenaSeerAccount.load();
      if(a?.userId!==userId||!a.board||!anchor.isConnected){release();return null}
+     const sharedMode=window.DartArenaSeerDigital?.mode({id:matchId},userId);
+     if((sharedMode||a.mediaMode)==='manual'){release();return null}
      await load('./seer-core.js?v=20261211-terminal1',()=>!!window.DartArenaSeerCore);
      if(prepare)await prepare(load);
      if(!anchor.isConnected){release();return null}

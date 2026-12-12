@@ -105,6 +105,8 @@
    let mount=null,preview=null,locked=false,token=null,terminal=false,unconfirmed=false;
    try{
      const sharedMode=root.DartArenaSeerDigital?.mode(m,me);
+     // Camera-only is a source preference, not a recoverable SEER disconnect.
+     if(sharedMode==='manual')return;
      // Session metadata is a UX hint; account() still verifies authorization.
      if(!['seer','manual'].includes(stored)&&!sharedMode&&!isTournament&&!flag(m.game_config?.chicago)){
        const session=await state.client?.()?.auth?.getSession?.();
@@ -114,7 +116,8 @@
      const a=await account();
      if(closed||!a?.board||a.userId!==me||state.match()?.id!==id||!supported(state.match())||!entry.isConnected)return;
      if(!['seer','manual'].includes(stored)&&!sharedMode&&!isTournament&&!flag(m.game_config?.chicago)&&!['seer','digital'].includes(a.mediaMode))return;
-     const mode=read(key)??(sharedMode?sharedMode==='manual'?'manual':'seer':a.defaultEnabled===true?'seer':'manual');
+     if(!sharedMode&&read(key)===null&&a.mediaMode==='manual')return;
+     const mode=read(key)??(sharedMode?'seer':a.defaultEnabled===true?'seer':'manual');
      if(!['seer','manual'].includes(mode))return;
      await load('./seer-core.js?v=20261211-terminal1',()=>!!root.DartArenaSeerCore);
      await load('./seer-live-501.js?v=20261210-prevreport1',()=>!!root.DartArenaSeerLive501);

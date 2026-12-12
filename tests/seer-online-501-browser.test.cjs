@@ -43,10 +43,10 @@ function fixture({owner=true,room=true,opted=false,game=501,tournament=false,gam
   '<script>'+setup+'</script><script src="/challenge-x01-transition.js"></script><script src="/set-engine.js"></script><script src="/seer-digital-board.js"></script><script src="/seer-online-501.js"></script></body></html>';
 }
 test('Tournament entrypoints load the shared adapter and current checked X01 controller',()=>{
- a.match(fs.readFileSync('tournament-match-room.html','utf8'),/seer-online-501\.js\?v=20261212-source5/);
+ a.match(fs.readFileSync('tournament-match-room.html','utf8'),/seer-online-501\.js\?v=20261212-cameraonly1/);
  a.match(fs.readFileSync('tournament-match-room.html','utf8'),/tournament-same-page-handoff-dev\.js\?v=[\w-]+/);
  a.match(fs.readFileSync('tournament-same-page-handoff-dev.js','utf8'),/set-engine\.js\?v=20261210-errorqueue1/);
- a.match(fs.readFileSync('match.html','utf8'),/seer-online-501\.js\?v=20261212-source5/);
+ a.match(fs.readFileSync('match.html','utf8'),/seer-online-501\.js\?v=20261212-cameraonly1/);
 });
 test('Online 501: explicit Owner choice, checked score revision, pending lock, opposite turn, bust and checkout',async()=>{
  const browser=await chromium.launch({headless:true});
@@ -137,7 +137,7 @@ test('Online 501: explicit Owner choice, checked score revision, pending lock, o
   }
   for(const tournament of [true,'fallback']){
    const samePage=tournament===true;
-   const {page:p,errors}=await open({owner:true,room:samePage,tournament});
+   const {page:p,errors}=await open({owner:true,room:samePage,tournament,manual:true});
    if(samePage){
      await p.waitForTimeout(200);
      a.equal(await p.locator('#seerOnlineMount').count(),0);
@@ -362,14 +362,18 @@ test('Online 501: explicit Owner choice, checked score revision, pending lock, o
      const d=window.DartArenaSeerDigital,source=d.create([]);
      const local=document.createElement('video'),remote=document.createElement('video'),wrap=document.createElement('div');
      wrap.append(local,remote);document.body.append(wrap);
-     const view=d.remoteView(remote);let last;
+     const view=d.remoteView(remote);let last;const originalVisibility=remote.style.visibility;
+     const originalTimeout=window.setTimeout;let expireView;
+     window.setTimeout=(fn,ms,...args)=>ms===15000?(expireView=fn,0):originalTimeout.call(window,fn,ms,...args);
      source.mount(local,state=>{last=state;view.accept(state)});
      d.update(['T20','S20','T19']);
      const video=source.stream.getVideoTracks()[0];
-     const result={kind:video.kind,live:video.readyState==='live',width:video.getSettings().width,direct:wrap.querySelectorAll('canvas.seer-digital-direct').length,hits:last.hits,sharp:[...wrap.querySelectorAll('canvas')].every(c=>c.width===1920),staleRejected:!view.accept({...last,seq:last.seq-1})};
-     source.stop();const remaining=wrap.querySelectorAll('canvas').length;view.stop();wrap.remove();return {...result,remaining,ended:video.readyState==='ended'};
+     const result={kind:video.kind,live:video.readyState==='live',width:video.getSettings().width,direct:wrap.querySelectorAll('canvas.seer-digital-direct').length,hits:last.hits,sharp:[...wrap.querySelectorAll('canvas')].every(c=>c.width===1920),staleRejected:!view.accept({...last,seq:last.seq-1}),remoteVideoHidden:remote.style.visibility==='hidden',localVideoUnchanged:local.style.visibility===''};
+     window.setTimeout=originalTimeout;expireView?.();
+     const staleStillSharp=remote.style.visibility==='hidden'&&remote.nextElementSibling?.classList.contains('seer-digital-direct')&&remote.nextElementSibling.style.display==='block';
+     source.stop();const remaining=wrap.querySelectorAll('canvas').length;view.stop();wrap.remove();return {...result,remaining,ended:video.readyState==='ended',remoteRestored:remote.style.visibility===originalVisibility,staleStillSharp};
    });
-   a.equal(rendered.kind,'video');a.equal(rendered.live,true);a.equal(rendered.ended,true);a.equal(rendered.direct,2);a.equal(rendered.sharp,true);a.equal(rendered.staleRejected,true);a.deepEqual(rendered.hits,['T20','S20','T19']);a.equal(rendered.remaining,0);
+   a.equal(rendered.kind,'video');a.equal(rendered.live,true);a.equal(rendered.ended,true);a.equal(rendered.direct,2);a.equal(rendered.sharp,true);a.equal(rendered.staleRejected,true);a.equal(rendered.remoteVideoHidden,true);a.equal(rendered.localVideoUnchanged,true);a.equal(rendered.remoteRestored,true);a.equal(rendered.staleStillSharp,true);a.deepEqual(rendered.hits,['T20','S20','T19']);a.equal(rendered.remaining,0);
    a.deepEqual(errors,[]);await p.close();
   }
   // Owner default applies to fresh rooms, but explicit manual overrides it.
@@ -378,8 +382,16 @@ test('Online 501: explicit Owner choice, checked score revision, pending lock, o
    const toggle=p.locator('#seerOnlineRoomToggle');await toggle.waitFor();a.equal(await toggle.inputValue(),'seer');
    await toggle.selectOption('manual');
    await p.evaluate(id=>window.DartArenaChallengeStart.open(id,'x01'),matchId);
-   await p.locator('#seerOnlineMount').waitFor();a.equal(await p.evaluate(k=>sessionStorage.getItem(k),key),'manual');
-   a.equal(await p.evaluate(()=>window.socketCount||0),0);a.deepEqual(errors,[]);await p.close();
+   await p.waitForFunction(()=>window.DartArenaMatchEngineState.match()?.id=== '11111111-1111-4111-8111-111111111111');
+   await p.waitForTimeout(300);a.equal(await p.locator('#seerOnlineMount').count(),0);a.equal(await p.evaluate(k=>sessionStorage.getItem(k),key),'manual');
+   a.equal(await p.locator('#matchScoreInput').isDisabled(),false);a.equal(await p.evaluate(()=>window.socketCount||0),0);a.deepEqual(errors,[]);await p.close();
+  }
+  // Fresh camera-only profile must not mount SEER in tournament or direct X01.
+  for(const tournament of [false,true,'fallback']){
+   const {page:p,errors}=await open({owner:true,room:false,tournament,mediaMode:'manual'});
+   await p.waitForFunction(()=>!!window.DartArenaX01AutoScore);
+   await p.waitForTimeout(300);a.equal(await p.locator('#seerOnlineMount').count(),0);
+   a.equal(await p.locator('#matchScoreInput').isDisabled(),false);a.equal(await p.evaluate(()=>window.socketCount||0),0);a.deepEqual(errors,[]);await p.close();
   }
   // Tournament default survives fresh match and does not bypass manual recovery.
   for(const tournament of [true,'fallback']){

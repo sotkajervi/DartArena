@@ -72,13 +72,18 @@ test('X01 names are resolved for both players in scoreboard, title and cameras',
   assert.equal($('matchName1').dataset.userId,ids[0]);assert.equal($('matchName2').dataset.userId,ids[1]);
  }
  assert.match(src,/names\[m\.turn_player_id\]/);
+ const matchHtml=fs.readFileSync('match.html','utf8');
+ const matchScript=matchHtml.match(/<script\b[^>]*\bsrc=["'](?:\.\/)?(match\.js\?v=[\w-]+)["']/i);
+ assert.ok(matchScript,'Versioned X01 script must exist');
  for(const path of ['match.html','room.html','tournament-match-room.html']){
   const html=fs.readFileSync(path,'utf8');
   assert.ok(html.includes('profile-name-link.js'));assert.equal((html.match(/profile-name-link\.js/g)||[]).length,1);
-  if(path==='match.html')assert.ok(html.indexOf('profile-name-link.js')<html.indexOf('match.js?v=20261212-source2'));
+  if(path==='match.html')assert.ok(html.indexOf('profile-name-link.js')<matchScript.index);
  }
- assert.match(fs.readFileSync('challenge-same-page-handoff-dev.js','utf8'),/match\.js\?v=20261212-source2/);
- assert.match(fs.readFileSync('tournament-same-page-handoff-dev.js','utf8'),/match\.js\?v=20261212-source2/);
+ for(const path of ['challenge-same-page-handoff-dev.js','tournament-same-page-handoff-dev.js']){
+  const handoff=fs.readFileSync(path,'utf8');
+  assert.equal(handoff.match(/\bscript\(['"](match\.js\?v=[\w-]+)['"]/i)?.[1],matchScript[1],path+' must load the same X01 version');
+ }
 });
 
  test('Tournament waiting room respects preferred names on both sides, cameras and ready labels',async()=>{
