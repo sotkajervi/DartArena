@@ -24,3 +24,11 @@ test('Dark background removes perimeter-connected white only, preserves enclosed
  a.deepEqual([...data.slice(12*4,13*4)],[255,255,255,255]);
  a.deepEqual([...data.slice(6*4,7*4)],[35,30,20,255]);
 });
+
+test('Display snapshots are bounded, validated and cannot roll back within a source epoch',()=>{
+ const v={version:1,epoch:1,seq:4,visible:true,connected:true,hits:['T20','S25','']};
+ a.deepEqual(D.normalizeSnapshot(v),v);
+ for(const bad of [{...v,hits:['T20','T25','']},{...v,hits:['T20']},{...v,seq:-1},{...v,visible:'true'},{...v,epoch:NaN}])a.equal(D.normalizeSnapshot(bad),null);
+ a.equal(D.newer({...v,seq:3},v),false);a.equal(D.newer({...v,seq:4},v),true);a.equal(D.newer({...v,epoch:2,seq:0},v),true);
+ a.equal(D.ordinary({game_variant:'x01',game:501}),true);a.equal(D.ordinary({game_variant:'x01',game:501,game_config:{chicago:true}}),false);
+});
