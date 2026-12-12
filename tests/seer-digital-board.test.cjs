@@ -5,12 +5,12 @@ test('Digital board uses valid segment markers, not raw camera coordinates',()=>
  a.ok(Math.hypot(...Object.values(D.marker('D20')))>.9);a.ok(Math.hypot(...Object.values(D.marker('D25')))<.038);
  a.notDeepEqual(D.marker('T20',0,2),D.marker('T20',1,2));
 });
-test('Digital source is explicit and limited to ordinary X01 501',()=>{
+test('Digital source preference is match-scoped for X01 variants',()=>{
  const values=new Map();global.sessionStorage={getItem:k=>values.get(k)||null,setItem:(k,v)=>values.set(k,v),removeItem:k=>values.delete(k)};
  const m={id:'match',game_variant:'x01',game:501};
  a.equal(D.requested(m,'me'),false);a.equal(D.set(m.id,'me',true),true);a.equal(D.requested(m,'me'),true);
- a.equal(D.requested(m,'other'),false);a.equal(D.requested({...m,game:301},'me'),false);a.equal(D.requested({...m,game_config:{chicago:true}},'me'),false);
- D.set(m.id,'me',false);a.equal(D.requested(m,'me'),false);delete global.sessionStorage;
+ a.equal(D.requested(m,'other'),false);a.equal(D.requested({...m,game:301},'me'),true);a.equal(D.requested({...m,game_config:{chicago:true}},'me'),true);a.equal(D.requested({...m,game_variant:'cricket'},'me'),false);
+ D.set(m.id,'me',false);a.equal(D.requested(m,'me'),false);a.equal(D.choice(m,'me'),false);delete global.sessionStorage;
 });
 
 test('Dark background removes perimeter-connected white only, preserves enclosed light areas',()=>{

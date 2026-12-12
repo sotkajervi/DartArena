@@ -29,8 +29,19 @@
      if(y>0)visit(i-w);if(y<h-1)visit(i+w);
    }
  }
- function set(id,user,value){try{if(value)root.sessionStorage.setItem(key(id,user),'1');else root.sessionStorage.removeItem(key(id,user));return true}catch{return false}}
- function requested(match,user){try{return !!user&&match?.game_variant==='x01'&&Number(match.game)===501&&!match.game_config?.chicago&&root.sessionStorage.getItem(key(match.id,user))==='1'}catch{return false}}
+ function set(id,user,value){try{root.sessionStorage.setItem(key(id,user),value?'1':'0');return true}catch{return false}}
+ function supportedMedia(match){return match?.game_variant==='x01'&&[170,301,501,1001,2001].includes(Number(match.game))}
+ function choice(match,user){try{const stored=root.sessionStorage.getItem(key(match.id,user));return stored==='1'?true:stored==='0'?false:null}catch{return null}}
+ function requested(match,user){return !!user&&supportedMedia(match)&&choice(match,user)===true}
+ async function resolve(match,user,db){
+   if(!user||!supportedMedia(match))return false;
+   const saved=choice(match,user);if(saved!==null)return saved;
+   const A=root.DartArenaSeerAccount;if(!A)return false;
+   const {data:{session}}=await db.auth.getSession();
+   if(A.preferredMode(session?.user?.user_metadata)!=='digital')return false;
+   const a=await A.load();if(a?.userId!==user||!a.board||a.mediaMode!=='digital')throw Error('Digital SEER source not authorized');
+   set(match.id,user,true);return true;
+ }
  let active=null,latest=[],status='waiting',inherited=null;
  function releaseInherited(){const old=inherited;inherited=null;if(!old)return;old.video.forEach(t=>t.stop());for(const s of old.sessions){s?.stop?.();s?.sourceTrack?.stop?.()}}
  function update(hits){if(!Array.isArray(hits))return;status='connected';latest=Array.from({length:3},(_,i)=>parse(hits[i])?.hit||'');active?.draw()}
@@ -138,6 +149,6 @@
    }};
    active=handle;draw();timer=root.setInterval(()=>{if(track.readyState==='ended')handle.stop();else{if(inherited?.video.length&&!root.DartArenaChallengeRoomState?.stream?.())releaseInherited();draw()}},200);return handle;
  }
- const api={parse,marker,darkenOutside,normalizeSnapshot,newer,ordinary,set,requested,create,capture,remoteView,update,connection,releaseInherited};
+ const api={parse,marker,darkenOutside,normalizeSnapshot,newer,ordinary,supportedMedia,choice,resolve,set,requested,create,capture,remoteView,update,connection,releaseInherited};
  if(typeof module==='object'&&module.exports)module.exports=api;else root.DartArenaSeerDigital=Object.freeze(api);
 })(typeof window!=='undefined'?window:globalThis);

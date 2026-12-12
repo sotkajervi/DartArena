@@ -49,7 +49,7 @@
    const preference=read(roomKey(roomChallenge,user));
    if(roomChoice&&['seer','manual','digital'].includes(preference)){
      write(key,preference==='digital'?'seer':preference);
-     root.DartArenaSeerDigital?.set(match.id,user,preference==='digital'&&Number(match.game)===501&&!flag(match.game_config?.chicago));
+     root.DartArenaSeerDigital?.set(match.id,user,preference==='digital');
    }
  }
  root.DartArenaSeerOnline=Object.freeze({rememberMatch,supported,needsOpening,stageKey});
@@ -67,12 +67,12 @@
      for(const [value,no,en] of [['manual','Kun cam','Camera only'],['seer','SEER + cam','SEER + camera'],['digital','SEER · digital skive','SEER · digital board']]){const option=document.createElement('option');option.value=value;option.textContent=tr(no,en);check.append(option)}
      const copy=document.createElement('span'),title=document.createElement('strong'),hint=document.createElement('small');
      title.textContent='SEER · X01 (Owner beta)';
-     hint.textContent=tr('Digital skive testes i vanlig online 501. Venterommet bruker fortsatt kamera.','Digital board pilot for ordinary online 501. Waiting room still uses a camera.');
+     hint.textContent=tr('Digital skive støttes i X01. Velg digital skive i profilen for å unngå fysisk kamera i venterommet.','Digital board supports X01. Select digital board in your profile to avoid physical camera in the waiting room.');
      copy.append(title,hint);label.append(copy,check);game.closest('label').after(label);
      roomChoice=check;const key=roomKey(challenge,a.userId);
      const stored=read(key);
      check.value=['seer','manual','digital'].includes(stored)?stored:a.mediaMode||(a.defaultEnabled?'seer':'manual');
-     const refresh=()=>{const option=check.querySelector('option[value="digital"]');const inDigitalRoom=state.digitalSource?.()===true;option.disabled=!inDigitalRoom&&(game.value!=='501'||!root.DartArenaSeerDigital);if(inDigitalRoom){check.value='digital';check.disabled=true;hint.textContent=tr('Digital skive valgt i profilen. Bytt spilloppsett i profilen før neste venterom.','Digital board selected in profile. Change match setup in profile before the next waiting room.')}else if(option.disabled&&check.value==='digital')check.value='seer';if(!write(key,check.value))check.value='manual'};
+     const refresh=()=>{const option=check.querySelector('option[value="digital"]');const inDigitalRoom=state.digitalSource?.()===true;option.disabled=!inDigitalRoom&&(!['170','301','501','1001','2001','chicago'].includes(game.value)||!root.DartArenaSeerDigital);if(inDigitalRoom){check.value='digital';check.disabled=true;hint.textContent=tr('Digital skive valgt i profilen. Bytt spilloppsett i profilen før neste venterom.','Digital board selected in profile. Change match setup in profile before the next waiting room.')}else if(option.disabled&&check.value==='digital')check.value='seer';if(!write(key,check.value))check.value='manual'};
      refresh();check.addEventListener('change',refresh);game.addEventListener('change',refresh);root.addEventListener('dartarena-room-source-ready',refresh);
      a.db.auth.onAuthStateChange((event,session)=>{
        if(event==='SIGNED_OUT'||event==='USER_UPDATED'||event==='SIGNED_IN'&&session?.user?.id!==a.userId){roomAccount=null;check.value='manual';label.hidden=true;remove(key)}
@@ -91,12 +91,13 @@
    // Fresh tournament matches inherit the verified account preference.
    // An explicit per-match choice (including recovery/manual) always wins.
    const id=m.id,key=matchKey(m,me),initialStage=stageKey(m),stored=read(key);
-   if(!['seer','manual'].includes(stored)&&!isTournament&&!flag(m.game_config?.chicago)||attemptedId===id)return;
+   if(attemptedId===id)return;
    attemptedId=id;booting=true;
    let mount=null,preview=null,locked=false,token=null,terminal=false,unconfirmed=false;
    try{
      const a=await account();
      if(closed||!a?.board||a.userId!==me||state.match()?.id!==id||!supported(state.match())||!entry.isConnected)return;
+     if(!['seer','manual'].includes(stored)&&!isTournament&&!flag(m.game_config?.chicago)&&a.mediaMode!=='digital')return;
      const mode=read(key)??(a.defaultEnabled===true?'seer':'manual');
      if(!['seer','manual'].includes(mode))return;
      await load('./seer-core.js?v=20261211-terminal1',()=>!!root.DartArenaSeerCore);
@@ -119,7 +120,7 @@
        return {state:token,rest,player,opening:needsOpening(row,rest),stage:(isTournament?'tournament_':'online_')+initialStage};
      }
      function layout(enabled,pendingSocket=false){
-       if(root.DartArenaSeerDigital?.requested(m,me)){
+       if(root.DartArenaSeerDigital?.requested(m,me)||a.mediaMode==='digital'&&root.DartArenaSeerDigital?.choice(m,me)!==false){
          // Native helper reports socket presence even after connecting. Do not
          // overwrite the live status on every sync; preview proves live capture.
          if(!enabled&&!pendingSocket)root.DartArenaSeerDigital.connection(false);
@@ -135,7 +136,7 @@
        document.body.classList.toggle('seer-online-active',next);
      }
      function renderPreview(frame){
-       if(frame&&root.DartArenaSeerDigital?.requested(m,me))root.DartArenaSeerDigital.update(frame.hits);
+       if(frame&&(root.DartArenaSeerDigital?.requested(m,me)||a.mediaMode==='digital'&&root.DartArenaSeerDigital?.choice(m,me)!==false))root.DartArenaSeerDigital.update(frame.hits);
        if(!frame||!frame.hits.some(Boolean)&&!frame.tracked.some(Boolean)){preview.hidden=true;return}
        const p=X01.previewVisit(frame.context.rest,frame.hits,frame.tracked,frame.context.opening);
        preview.hidden=false;preview.textContent=(frame.context.opening?tr('Double-in · Score: ','Double-in · Score: ')+p.total+' · ':'')+tr('Rest: ','Left: ')+(p.rest===null?'–':p.rest)+(p.kind==='bust'?' · BUST':p.kind==='checkout'?' · CHECKOUT':'');
