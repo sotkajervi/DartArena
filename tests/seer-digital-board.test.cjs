@@ -9,7 +9,7 @@ test('Digital source preference is match-scoped for X01 variants',()=>{
  const values=new Map();global.sessionStorage={getItem:k=>values.get(k)||null,setItem:(k,v)=>values.set(k,v),removeItem:k=>values.delete(k)};
  const m={id:'match',game_variant:'x01',game:501};
  a.equal(D.requested(m,'me'),false);a.equal(D.set(m.id,'me',true),true);a.equal(D.requested(m,'me'),true);
- a.equal(D.requested(m,'other'),false);a.equal(D.requested({...m,game:301},'me'),true);a.equal(D.requested({...m,game_config:{chicago:true}},'me'),true);a.equal(D.requested({...m,game_variant:'cricket'},'me'),false);
+ a.equal(D.requested(m,'other'),false);a.equal(D.requested({...m,game:301},'me'),true);a.equal(D.requested({...m,game_config:{chicago:true}},'me'),true);a.equal(D.requested({...m,game_variant:'cricket'},'me'),true);a.equal(D.requested({...m,game_variant:'unsupported'},'me'),false);
  D.set(m.id,'me',false);a.equal(D.requested(m,'me'),false);a.equal(D.choice(m,'me'),false);delete global.sessionStorage;
 });
 
@@ -47,4 +47,13 @@ test('Shared SEER account mode migrates old settings without silently disabling 
  const account=await A.load();a.equal(account.mediaMode,'seer');a.equal(account.defaultEnabled,true);
  await A.save(account,'board-1','digital');a.equal(updates.seer_media_mode,'digital');a.equal(updates.seer_default_enabled,true);
  await A.save(account,'',true);a.equal(updates.seer_media_mode,'manual');a.equal(updates.seer_default_enabled,false);
+});
+
+test('Digital display bridge rejects wrong match and sender and does not write score state',()=>{
+ const emitted=[],b=D.bridge({matchId:'a',other:'opponent',video:null,send:(event,payload)=>emitted.push({event,payload})});
+ const view={version:1,epoch:1,seq:1,visible:false,connected:false,hits:['','','']};
+ b.attach({mount(_video,send){send(view)},snapshot:()=>view},null);
+ b.heartbeat();a.equal(emitted.length,2);a.equal(emitted[0].event,'seer-digital-view');a.equal(emitted[0].payload.matchId,'a');
+ a.equal(b.accept({from:'wrong',matchId:'a',view}),false);a.equal(b.accept({from:'opponent',matchId:'wrong',view}),false);
+ a.equal(b.accept({from:'opponent',matchId:'a',view}),true);b.stop();b.heartbeat();a.equal(emitted.length,2);
 });

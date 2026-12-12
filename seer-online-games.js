@@ -60,10 +60,17 @@
      }
      element=document.createElement('div');element.className='seer-online-game-panel';element.hidden=true;anchor.before(element);
      // New game integrations are explicitly opt-in, including after reload.
-     panel=window.DartArenaSeerCore.mountVisitPanel({element,db:a.db,account:{...a,defaultEnabled:false},
+     panel=window.DartArenaSeerCore.mountVisitPanel({element,db:a.db,account:{...a,defaultEnabled:a.mediaMode==='digital'&&window.DartArenaSeerDigital?.isDigitalStream(document.getElementById('localVideo')?.srcObject)===true},
        context:()=>closed?null:context(),commit:(expected,hits)=>closed?false:commit(expected,hits),
-       layout:(connected,pending)=>layout(!closed&&(!!connected||!!pending)),resolveResult,
-       logPrefix,logFormat:logPrefix+'-v1',showTotal,renderPreview});
+       layout:(connected,pending)=>{
+         layout(!closed&&(!!connected||!!pending));
+         const D=window.DartArenaSeerDigital;if(D?.isDigitalStream(document.getElementById('localVideo')?.srcObject)){
+           if(!connected&&!pending)D.connection(false);else if(connected&&!pending)D.connection(true);
+         }
+       },resolveResult,
+       logPrefix,logFormat:logPrefix+'-v1',showTotal,renderPreview:frame=>{
+         window.DartArenaSeerDigital?.preview(frame);renderPreview?.(frame);
+       }});
      const details=element.querySelector('#saDetails');if(details)details.open=true;
      const stop=()=>{if(closed)return;closed=true;panel.stop();layout(false);element.hidden=true;release()};
      window.addEventListener('pagehide',stop,{once:true});
