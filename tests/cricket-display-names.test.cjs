@@ -94,7 +94,7 @@ test('X01 names are resolved for both players in scoreboard, title and cameras',
  for(const id of ['localVideoName','localReadyName']){assert.equal($(id).textContent,expected[self]);assert.equal($(id).dataset.userId,ids[self]);}
  for(const id of ['remoteVideoName','remoteReadyName']){assert.equal($(id).textContent,expected[1-self]);assert.equal($(id).dataset.userId,ids[1-self]);}
  }
- const html=fs.readFileSync('tournament-match-room.html','utf8');assert.ok(html.indexOf('profile-name-link.js')<html.indexOf('tournament-match-room.js?v=20261211-displaynames1'));
+ const html=fs.readFileSync('tournament-match-room.html','utf8');assert.ok(html.indexOf('profile-name-link.js')<html.indexOf('tournament-match-room.js?v=20261212-source5'));
  });
 
 for(const path of ['half-it.js','half-it-standard.js','sixty-one-match.js','jdc-match.js'])test(path+' resolves public name preferences',async()=>{
