@@ -23,8 +23,8 @@ test('both entry points load resolver ahead of current cricket scripts',()=>{
  const direct=fs.readFileSync('cricket.html','utf8'),room=fs.readFileSync('room.html','utf8'),handoff=fs.readFileSync('cricket-seamless-handoff.js','utf8');
  assert.ok(direct.indexOf('profile-name-link.js')<direct.indexOf('cricket.js?v=20261212-source4'));
  assert.ok(room.includes('profile-name-link.js'));
- assert.ok(room.includes('cricket-seamless-handoff.js?v=20261209-seerdialog1'));
- assert.ok(room.indexOf('profile-name-link.js')<room.indexOf('cricket-seamless-handoff.js?v=20261209-seerdialog1'));
+ assert.ok(room.includes('cricket-seamless-handoff.js?v=20261212-source4'));
+ assert.ok(room.indexOf('profile-name-link.js')<room.indexOf('cricket-seamless-handoff.js?v=20261212-source4'));
  assert.match(handoff,/cricket-seamless-bundle\.js\?v=20261212-source4/);
 });
 

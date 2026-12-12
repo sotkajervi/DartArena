@@ -11,6 +11,15 @@ window.DartArenaChallengeRoomState=Object.freeze({
   stream:()=>stream,
   pictureSession:()=>roomPictureSession,
   digitalSource:()=>roomSourceMode==='digital',
+  sourceMode:()=>roomSourceMode,
+  changeSource:mode=>{
+    if(leaving||c?.status!=='room'||roomCaptureStarting||window.DartArenaRoomMediaRouter?.isHandoffStarted?.())return false;
+    if(!['manual','seer','digital'].includes(mode)||!profile?.id)return false;
+    try{sessionStorage.setItem('dartarena-seer-online-room:'+challengeId+':'+profile.id,mode)}catch{return false}
+    // Reload the existing room, not a new challenge. This keeps the normal
+    // capture/transport lifecycle and avoids two concurrent publishers.
+    location.reload();return true;
+  },
   remoteStream:()=>remoteStream,
   isConnected:()=>!!(pc?.connectionState==='connected'),
   takeMediaOwnership:()=>{
@@ -151,7 +160,7 @@ async function startCamera(){const retry=$('retryCameraBtn');retry.classList.add
      const a=await A?.load();
      if(!a?.board||a.userId!==profile.id)throw Error('Digital SEER source not authorized');
      roomSourceMode=['manual','seer','digital'].includes(stored)?stored:a.mediaMode;
-   }else roomSourceMode='camera';
+   }else roomSourceMode=['manual','seer'].includes(stored)?stored:requested==='seer'?'seer':'manual';
  }
  if(leaving)return;
  if(roomSourceMode==='digital'){
