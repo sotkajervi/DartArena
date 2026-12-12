@@ -10,14 +10,22 @@
    return ['manual','seer','digital'].includes(mode)?mode:metadata?.[defaultKey]===true?'seer':'manual';
  }
  function client(){return root.DartArenaSupabaseClient||(root.DartArenaSupabaseClient=root.supabase?.createClient('https://jqpxlbhwvskhjbqrbidk.supabase.co','sb_publishable_aqx1Q36C3cznImJ5KMDk3w_I1uUTHQK'))}
- async function load(){
+ async function loadAccount(playerAccess=false){
    const db=client();if(!db)return null;
    const {data,error}=await db.auth.getUser();if(error||!data?.user)return null;
-   const role=await db.rpc('is_owner');if(role.error||role.data!==true)return null;
+   const role=await db.rpc('is_owner');if(role.error)return null;
+   const isOwner=role.data===true;
+   if(!isOwner){
+     if(!playerAccess)return null;
+     // Fail closed until the server-side Public Beta gate is deployed and enabled.
+     try{const access=await db.rpc('seer_player_access');if(access.error||access.data!==true)return null}catch{return null}
+   }
    const board=data.user.user_metadata?.[key];
    const mediaMode=preferredMode(data.user.user_metadata);
-   return {db,userId:data.user.id,board:valid(board)?board:'',defaultEnabled:mediaMode!=='manual',mediaMode};
+   return {db,isOwner,userId:data.user.id,board:valid(board)?board:'',defaultEnabled:mediaMode!=='manual',mediaMode};
  }
+ // Keep load() Owner-only: existing diagnostic pages depend on this contract.
+ const load=()=>loadAccount(false),loadPlayer=()=>loadAccount(true);
  async function save(account,value,preference=false){
    const v=value.trim();if(v&&!valid(v))throw Error('Ugyldig Board ID / Invalid board ID');
    const current=await load();if(!current||current.userId!==account.userId)throw Error('Owner required');
@@ -60,6 +68,6 @@
      section.hidden=false;
    }catch{/* ordinary profile remains available */}
  }
- root.DartArenaSeerAccount=Object.freeze({load,save,valid,preferredMode});
+ root.DartArenaSeerAccount=Object.freeze({load,loadPlayer,save,valid,preferredMode});
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',profile,{once:true});else profile();
 })(window);
