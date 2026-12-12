@@ -108,16 +108,25 @@
    video.insertAdjacentElement('afterend',canvas);return true;
  }
  function remoteView(video){
-   let renderer=null,previous=null,timer=null;
-   function hide(){renderer?.stop();renderer=null;root.clearTimeout(timer);timer=null}
+   let renderer=null,previous=null,timer=null,originalVisibility=null;
+   function hide(){
+     renderer?.stop();renderer=null;root.clearTimeout(timer);timer=null;
+     if(video?.style&&originalVisibility!==null){video.style.visibility=originalVisibility;originalVisibility=null}
+   }
+   function show(){
+     if(!renderer){renderer=makeRenderer(1920);if(!mount(video,renderer)){hide();return false}}
+     if(originalVisibility===null){originalVisibility=video.style.visibility;video.style.visibility='hidden'}
+     renderer.canvas.style.display='block';return true;
+   }
    return {accept(raw){
      const next=normalizeSnapshot(raw);if(!next||!newer(next,previous))return false;
      if(previous&&next.epoch===previous.epoch&&next.seq===previous.seq&&JSON.stringify(next)!==JSON.stringify(previous))return false;
      previous=next;root.clearTimeout(timer);
      if(!next.visible){hide();return true}
-     if(!renderer){renderer=makeRenderer(1920);if(!mount(video,renderer)){hide();return false}}
-     renderer.draw(next);renderer.canvas.style.display='block';
-     timer=root.setTimeout(hide,15000);return true;
+     if(!show())return false;
+     renderer.draw(next);
+     // Do not reveal compressed synthetic video if the display heartbeat stalls.
+     timer=root.setTimeout(()=>renderer?.draw({...next,connected:false,hits:['','','']}),15000);return true;
    },stop:hide};
  }
  // Shared microphone-only capture. No permission request for a physical camera.
