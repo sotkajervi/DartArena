@@ -172,11 +172,12 @@ test('SEER lobby status distinguishes device readiness, response and real signal
  assert.deepEqual(L.pingInfo({rpi_code_version:'1.4.2',signal_level:'-60 dBm',signal_level_description:'Good',download_speed:'40 Mbps',upload_speed:'10 Mbps',last_calibration_time:1756631401,current_ssid:'private'}),{firmware:'1.4.2',signal:'-60 dBm · Good',download:'40 Mbps',upload:'10 Mbps',throughput:null,lastCalibrationAt:1756631401000});
  const js=read('seer-lobby-status.js'),html=read('index.html');
  assert.match(js,/!visible\(match\)&&!visible\(waiting\)&&!doc.hidden/);
- assert.match(js,/DartArenaSeerAccount.load\(\)/);
+ assert.match(js,/DartArenaSeerAccount\.loadPlayer\(\)/);
+ assert.doesNotMatch(js,/DartArenaSeerAccount\.load\(\)/);
  assert.match(js,/s\.removeAllListeners\(\);s\.disconnect\(\)/);
  assert.doesNotMatch(js,/\.on\(['"]score['"]/);
  assert.match(html,/id="seerLobbyInfo" class="card" hidden/);
- assert.match(html,/seer-lobby-status\.js\?v=20261212-publicbeta1/);
+ assert.match(html,/seer-lobby-status\.js\?v=20261212-playerlobby1/);
 });
 
 test('SEER Cricket maps physical darts, preserves order and stops on an actual winning dart',()=>{

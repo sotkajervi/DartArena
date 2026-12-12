@@ -1,4 +1,4 @@
-// Read-only owner SEER monitor. No score listener, scoring controller or device commands.
+// Read-only SEER monitor for entitled players. No score listener, scoring controller or device commands.
 (function(root,factory){
  const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;
  else api.boot(root);
@@ -144,7 +144,7 @@
      const ticket=++epoch;loading=true;
      try{
        await load('./seer-account.js?v=20261212-publicbeta1',()=>!!root.DartArenaSeerAccount);
-       const a=await root.DartArenaSeerAccount.load();
+       const a=await root.DartArenaSeerAccount.loadPlayer();
        if(ticket!==epoch||!allowed())return;
        account=a;
        if(!a?.board){hide();return}
