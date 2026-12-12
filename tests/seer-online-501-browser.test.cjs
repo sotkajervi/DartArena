@@ -46,7 +46,7 @@ test('Tournament entrypoints load the shared adapter and current checked X01 con
  a.match(fs.readFileSync('tournament-match-room.html','utf8'),/seer-online-501\.js\?v=20261211-autostart1/);
  a.match(fs.readFileSync('tournament-match-room.html','utf8'),/tournament-same-page-handoff-dev\.js\?v=[\w-]+/);
  a.match(fs.readFileSync('tournament-same-page-handoff-dev.js','utf8'),/set-engine\.js\?v=20261210-errorqueue1/);
- a.match(fs.readFileSync('match.html','utf8'),/seer-online-501\.js\?v=20261211-autostart1/);
+ a.match(fs.readFileSync('match.html','utf8'),/seer-online-501\.js\?v=20261212-digital1/);
 });
 test('Online 501: explicit Owner choice, checked score revision, pending lock, opposite turn, bust and checkout',async()=>{
  const browser=await chromium.launch({headless:true});
@@ -332,6 +332,25 @@ test('Online 501: explicit Owner choice, checked score revision, pending lock, o
    a.deepEqual(errors,[]);await p.close();
   }
 
+  // Digital selection is scoped to this match and doesn't change scoring.
+  {
+   const {page:p,errors}=await open({owner:true,room:true});
+   const toggle=p.locator('#seerOnlineRoomToggle');await toggle.waitFor();
+   await toggle.selectOption('digital');
+   await p.evaluate(id=>window.DartArenaChallengeStart.open(id,'x01'),matchId);
+   await start(p);
+   a.equal(await p.evaluate(k=>sessionStorage.getItem(k),key),'seer');
+   a.equal(await p.evaluate(()=>window.DartArenaSeerDigital.requested(window.DartArenaMatchEngineState.match(),'me')),true);
+   const rendered=await p.evaluate(()=>{
+     const d=window.DartArenaSeerDigital,source=d.create([]);
+     d.update(['T20','S20','T19']);
+     const video=source.stream.getVideoTracks()[0];
+     const result={kind:video.kind,live:video.readyState==='live',width:video.getSettings().width};
+     source.stop();return {...result,ended:video.readyState==='ended'};
+   });
+   a.equal(rendered.kind,'video');a.equal(rendered.live,true);a.equal(rendered.ended,true);
+   a.deepEqual(errors,[]);await p.close();
+  }
   // Owner default applies to fresh rooms, but explicit manual overrides it.
   {
    const {page:p,errors}=await open({owner:true,room:true,defaultEnabled:true});

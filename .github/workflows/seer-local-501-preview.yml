@@ -21,6 +21,8 @@ on:
       - 'seer-pentathlon.js'
       - 'seer-local-special.js'
       - 'seer-online-501.js'
+      - 'seer-digital-board.js'
+      - 'match.js'
       - 'set-engine.js'
       - 'match.html'
       - 'room.html'
@@ -61,7 +63,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test tests/seer-native-helper.test.cjs tests/seer-tracking-v2.test.cjs tests/seer-visit.test.cjs tests/seer-x01-preview.test.cjs tests/seer-turn-guard.test.cjs tests/seer-local-room.test.cjs tests/seer-pentathlon.test.cjs tests/seer-live-501.test.cjs tests/seer-local-special.test.cjs tests/seer-solo.test.cjs tests/x01-score-recovery.test.cjs
+      - run: node --test tests/seer-digital-board.test.cjs tests/seer-native-helper.test.cjs tests/seer-tracking-v2.test.cjs tests/seer-visit.test.cjs tests/seer-x01-preview.test.cjs tests/seer-turn-guard.test.cjs tests/seer-local-room.test.cjs tests/seer-pentathlon.test.cjs tests/seer-live-501.test.cjs tests/seer-local-special.test.cjs tests/seer-solo.test.cjs tests/x01-score-recovery.test.cjs
       - run: npm install --prefix "$RUNNER_TEMP/da-seer" --no-audit --no-fund playwright@1.58.2
       - run: '"$RUNNER_TEMP/da-seer/node_modules/.bin/playwright" install --with-deps chromium'
       - name: Owner and ordinary room isolation in browser
