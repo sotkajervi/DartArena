@@ -180,7 +180,7 @@
          const r=X01.removedVisit(c.rest,hits,tracked,missOnly,c.opening);
          return r?.p?.kind==='bust'?{...r,p:{...r.p,score:0}}:r;
        },
-       commit,layout,renderPreview,logFormat:'dartarena-seer-online-501-v1',logPrefix:'dartarena-seer-'+(isTournament?'tournament-':'online-')+initialStage,showTotal:()=>true});
+       commit,layout,renderPreview,logIdentity:()=>({matchId:id,game:initialStage.startsWith('x01_')?initialStage.slice(4):initialStage,opponent:$('remoteVideoName')?.textContent?.trim()}),logFormat:'dartarena-seer-online-501-v1',logPrefix:'dartarena-seer-'+(isTournament?'tournament-':'online-')+initialStage,showTotal:()=>true});
      // A manual preference or recovery must remain available without auto-connect.
      if(mode==='manual')mount.querySelector('#saDetails').open=true;
      // Presentation only: group the existing live tiles, rest and footer without
