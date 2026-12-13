@@ -8,6 +8,7 @@
    if(typeof input==='string'){try{input=JSON.parse(input)}catch{return null}}
    return input&&typeof input==='object'&&!Array.isArray(input)?input:null;
  }
+ function summarize(row){if(!row?.samples?.length)return null;const avg=k=>{const a=row.samples.map(s=>s[k]).filter(Number.isFinite);return a.length?a.reduce((x,y)=>x+y,0)/a.length:null};const totals=row.samples.map(s=>s.total).filter(Number.isFinite);return {...row,upload:avg('upload'),analysis:avg('analysis'),total:avg('total'),browser:avg('browser'),max:totals.length?Math.max(...totals):null}}
  const time=v=>Number.isFinite(v)&&v>0?v:null;
  const number=v=>typeof v==='number'&&Number.isFinite(v)?v:null;
  const short=v=>typeof v==='string'&&v.trim()&&v.length<=120?v.trim():null;
@@ -31,7 +32,7 @@
    const value=v=>short(v)??number(v);
    const level=value(p.signal_level)??value(wifi.signal_level)??signal;
    const description=short(p.signal_level_description)??short(wifi.signal_level_description);
-   return {firmware:short(p.rpi_code_version)??short(p.firmware_version),signal:level!=null&&description&&String(level)!==description?String(level)+' · '+description:level??description??null,
+   return {connectionType:short(p.connection_type),firmware:short(p.rpi_code_version)??short(p.firmware_version),signal:level!=null&&description&&String(level)!==description?String(level)+' · '+description:level??description??null,
      download:value(p.download_speed)??value(wifi.download_speed),upload:value(p.upload_speed)??value(wifi.upload_speed),
      throughput:number(wifi.throughput_mbps)??number(wifi.bitrate_mbps)??null,
      lastCalibrationAt:time(p.last_calibration_time)&&p.last_calibration_time<1e11?p.last_calibration_time*1000:null};
@@ -78,7 +79,7 @@
    if(!box||!lobby||!db)return;
    const $=id=>doc.getElementById(id),tr=(no,en)=>root.DartArenaI18n?.getLanguage?.()==='en'?en:no;
    const labels={sleeping:['Hvilemodus · Venter på aktivitet','Sleep mode · Waiting for activity'],ready:['Tilkoblet · Klar','Connected · Ready'],slow:['Tilkoblet · Treg','Connected · Slow'],very_slow:['Tilkoblet · Svært treg','Connected · Very slow'],connecting:['Kobler til …','Connecting …'],waiting:['Venter på enhetsstatus','Waiting for board status'],offline:['Frakoblet','Disconnected'],stale:['Ingen fersk respons','No recent response'],error:['Enhets-/tilkoblingsfeil','Device / connection error']};
-   let account=null,lobbyReady=false,epoch=0,socket=null,connecting=false,connected=false,health=null,ping=null,fault='',lastPingAt=null,pingSeen=false,timer=null,loading=false;
+   let account=null,lobbyReady=false,epoch=0,socket=null,connecting=false,connected=false,health=null,ping=null,fault='',lastPingAt=null,pingSeen=false,timer=null,loading=false,test=null,testTimer=null;
    const idle=idleController({setTimer:(fn,ms)=>root.setTimeout(fn,ms),clearTimer:id=>root.clearTimeout(id),onSleep:()=>stop(),onWake:()=>{if(allowed())void refresh()}});
    const scripts=new Map();
    function load(src,ready){
@@ -91,7 +92,16 @@
    const visible=el=>!!el&&!el.hidden&&!el.classList.contains('hidden');
    const allowed=()=>lobbyReady&&visible(lobby)&&!visible(match)&&!visible(waiting)&&!doc.hidden;
    const date=v=>v?new Date(v).toLocaleString(root.DartArenaI18n?.getLanguage?.()==='en'?'en-GB':'nb-NO'):'–';
-   const show=(id,value)=>{const el=$(id),text=String(value??'–');if(el.textContent!==text)el.textContent=text};
+   const show=(id,value)=>{const el=$(id),text=String(value??'–');if(el&&el.textContent!==text)el.textContent=text};
+   const ms=v=>Number.isFinite(v)?(v>=1000?(v/1000).toLocaleString(tr('nb-NO','en-GB'),{maximumFractionDigits:2})+' s':v.toLocaleString(tr('nb-NO','en-GB'),{maximumFractionDigits:1})+' ms'):'–';
+   function testMessage(){
+     if(!test)return '';
+     const relay=test.relay?tr('Relay OK','Relay OK'):tr('Relay: venter','Relay: waiting');
+     const board=test.board?tr('SEER på nett','SEER online'):tr('Enhet: ikke bekreftet','Device: unconfirmed');
+     const heartbeat=test.heartbeat?tr('Fersk heartbeat OK','Fresh heartbeat OK'):tr('Heartbeat: venter','Heartbeat: waiting');
+     return [relay,board,heartbeat,test.done?(test.relay&&test.board&&test.heartbeat?tr('Test bestått. API-tid krever et ekte kast.','Test passed. API timing requires a real throw.'):tr('Test avsluttet – ikke alle ledd bekreftet.','Test ended – some checks unconfirmed.')):tr('Tester tilkobling …','Testing connection …')].join(' · ');
+   }
+   function endTest(){if(testTimer!==null){root.clearTimeout(testTimer);testTimer=null}if(test)test.done=true;}
    function render(){
      const state=view({connected,connecting,health,fault,lastPingAt,sleeping:idle.sleeping()});
      box.dataset.state=state;
@@ -107,31 +117,42 @@
      show('seerLobbyApps',health?.appCount);
      show('seerLobbyProblems',health?.problems?.length?health.problems.join(' · '):health?.problems?.length===0?tr('Ingen rapportert','None reported'):'–');
      show('seerLobbyDetail',idle.sleeping()?tr('SEER er frakoblet for å spare ressurser. Beveg musen, trykk på siden eller koble til på nytt.','SEER disconnected to save resources. Move the mouse, interact with the page or reconnect.'):health?.calibrationMessage|| (fault?tr('Kontroller SEER og nettverket.','Check SEER and the network.'):''));
+     let metrics=null;try{if(account?.userId)metrics=summarize(root.DartArenaSeerCore?.readLobbyMetrics?.(account.userId,root.localStorage))}catch{}
+     show('seerLobbyMeasured',ms(metrics?.total));
+     show('seerLobbyMetricSource',metrics?tr('Siste økt · ','Latest session · ')+metrics.samples.length+tr(' siste målinger · ',' recent samples · ')+date(metrics.at):tr('Ingen lokale målinger ennå. Spill en SEER-kamp.','No local measurements yet. Play a SEER match.'));
+     for(const [id,key] of [['seerLobbyUpload','upload'],['seerLobbyAnalysis','analysis'],['seerLobbyBrowser','browser'],['seerLobbyMax','max']])show(id,ms(metrics?.[key]));
+     show('seerLobbySlowCount',metrics?.slow);show('seerLobbyDisconnects',metrics?.disconnects);
+     show('seerLobbyConnectionType',ping?.connectionType);
+     show('seerLobbyPingAge',lastPingAt?Math.max(0,Math.floor((Date.now()-lastPingAt)/1000))+' s':'–');
+     show('seerLobbyExplanation',health?.slow?tr('SEER rapporterer forsinkelse. God signalstyrke alene utelukker ikke treg opplasting.','SEER reports latency. Good signal alone does not rule out slow upload.'):tr('Målinger fra siste spilløkt, ikke en live hastighetstest.','Measurements from the latest session, not a live speed test.'));
+     const graph=$('seerLobbyGraph');if(graph&&typeof graph.replaceChildren==='function'){const a=metrics?.samples.map(s=>s.total).filter(Number.isFinite)||[],max=Math.max(1,...a);const key=a.join(',');if(graph.dataset.values!==key){graph.dataset.values=key;graph.replaceChildren(...a.map(v=>{const b=doc.createElement('i');b.style.height=Math.max(3,v/max*100)+'%';b.title=ms(v);return b}));}}
+     show('seerLobbyTestResult',testMessage());
+     if($('seerLobbyTest'))$('seerLobbyTest').disabled=!!test&&!test.done;
      $('seerLobbyReconnect').disabled=connecting;
    }
    function stop(){
-     epoch++;connecting=false;loading=false;connected=false;
+     endTest();epoch++;connecting=false;loading=false;connected=false;
      if(socket){const s=socket;socket=null;s.removeAllListeners();s.disconnect()}
      if(timer!==null){root.clearInterval(timer);timer=null}
      health=null;ping=null;lastPingAt=null;pingSeen=false;fault='';render();
    }
-   function hide(){idle.disable();box.hidden=true;if(socket||connecting||loading||timer!==null||health||ping||fault)stop()}
+   function hide(){endTest();test=null;idle.disable();box.hidden=true;if(socket||connecting||loading||timer!==null||health||ping||fault)stop()}
    async function start(){
      if(!allowed()||idle.sleeping()||!account?.board||socket||connecting)return;
      const ticket=++epoch;connecting=true;fault='';render();
      try{
-       await load('./seer-core.js?v=20261212-publicbeta1',()=>!!root.DartArenaSeerCore);
+       await load('./seer-core.js?v=20261213-diagnostics1',()=>!!root.DartArenaSeerCore);
        await load('https://cdn.jsdelivr.net/npm/socket.io-client@4.8.1/dist/socket.io.min.js',()=>typeof root.io==='function');
        if(ticket!==epoch||!allowed()||idle.sleeping())return;
        const Core=root.DartArenaSeerCore,s=Core.createSocket();socket=s;
        const current=()=>socket===s&&ticket===epoch&&allowed()&&!idle.sleeping();
-       s.on('connect',()=>{if(!current())return;connecting=false;connected=true;health=null;ping=null;lastPingAt=null;pingSeen=false;fault='';Core.join(s,account.board);render()});
-       s.on('board_status',input=>{if(!current())return;const h=boardInfo(Core,input);if(!h)return;health=h;fault=h.fault;if(h.lastPingAt)lastPingAt=Math.max(lastPingAt||0,h.lastPingAt);render()});
-       s.on('ping',input=>{if(!current())return;const p=pingInfo(input);if(p){ping={...p,firmware:p.firmware??ping?.firmware,lastCalibrationAt:p.lastCalibrationAt??ping?.lastCalibrationAt};}if(pingSeen)lastPingAt=Date.now();pingSeen=true;render()});
+       s.on('connect',()=>{if(!current())return;connecting=false;connected=true;health=null;ping=null;lastPingAt=null;pingSeen=false;fault='';if(test&&!test.done){test.relay=true;test.board=false;test.heartbeat=false}Core.join(s,account.board);render()});
+       s.on('board_status',input=>{if(!current())return;const h=boardInfo(Core,input);if(!h)return;health=h;fault=h.fault;if(test&&!test.done){test.board=h.connected===true;if(test.board&&test.heartbeat&&test.relay)endTest()}if(h.lastPingAt)lastPingAt=Math.max(lastPingAt||0,h.lastPingAt);render()});
+       s.on('ping',input=>{if(!current())return;const p=pingInfo(input);if(p){ping={...p,firmware:p.firmware??ping?.firmware,lastCalibrationAt:p.lastCalibrationAt??ping?.lastCalibrationAt};}if(pingSeen){lastPingAt=Date.now();if(test&&!test.done){test.heartbeat=true;if(test.board&&test.relay)endTest()}}pingSeen=true;render()});
        for(const event of ['calibration-failed','board-calibration-error'])s.on(event,()=>{if(current()){fault='calibration_error';render()}});
        s.on('calibration-successfully',()=>{if(current()&&fault==='calibration_error'){fault='';render()}});
        s.on('join_refused',()=>{if(current()){stop();fault='join_refused';render()}});
-       s.on('disconnect',()=>{if(current()){connected=false;connecting=true;health=null;ping=null;lastPingAt=null;pingSeen=false;render()}});
+       s.on('disconnect',()=>{if(current()){if(test&&!test.done){test.relay=false;test.board=false;test.heartbeat=false}connected=false;connecting=true;health=null;ping=null;lastPingAt=null;pingSeen=false;render()}});
        s.on('connect_error',()=>{if(current()){stop();fault='connect_error';render()}});
        timer=root.setInterval(()=>{if(!allowed())hide();else render()},5000);
        s.connect();
@@ -153,6 +174,7 @@
    }
    function revoke(){account=null;hide()}
    $('seerLobbyReconnect').onclick=()=>{if(idle.sleeping()){idle.activity();return}idle.activity();stop();void refresh()};
+   if($('seerLobbyTest'))$('seerLobbyTest').onclick=()=>{if(!allowed()||!account?.board||test&&!test.done)return;stop();test={relay:false,board:false,heartbeat:false,done:false};idle.activity();testTimer=root.setTimeout(()=>{endTest();render()},25000);render();void refresh()};
    const activity=event=>{if(event.isTrusted!==false&&allowed()&&account?.board)idle.activity()};
    for(const event of ['pointermove','pointerdown','keydown','touchstart','wheel'])doc.addEventListener(event,activity,{passive:true,capture:true});
    root.addEventListener('dartarena:lobby-ready',()=>{lobbyReady=true;void refresh()});
@@ -165,5 +187,5 @@
    for(const el of [lobby,match,waiting].filter(Boolean))observer.observe(el,{attributes:true,attributeFilter:['class','hidden']});
    db.auth.onAuthStateChange((event,session)=>{if(event==='SIGNED_OUT'||event==='USER_UPDATED'||event==='SIGNED_IN'&&account&&session?.user?.id!==account.userId){revoke();if(event!=='SIGNED_OUT')root.setTimeout(refresh,0)}});
  }
- return Object.freeze({boardInfo,pingInfo,view,idleController,boot});
+ return Object.freeze({boardInfo,pingInfo,view,idleController,summarize,boot});
 });

@@ -166,10 +166,10 @@ test('SEER lobby status distinguishes device readiness, response and real signal
  assert.equal(L.view({...state,health:L.boardInfo(C,{...raw,status:'very_slow_event'})}),'very_slow');
  assert.equal(L.view({...state,health:L.boardInfo(C,{...raw,board_connected:false})}),'error');
  assert.equal(L.view({...state,health:L.boardInfo(C,{...raw,board_connected:null})}),'waiting');
- assert.deepEqual(L.pingInfo(JSON.stringify({rpi_code_version:'1.4.2',wifi:{signal_dbm:-65,throughput_mbps:24,ssid:'private'}})),{firmware:'1.4.2',signal:'-65 dBm',download:null,upload:null,throughput:24,lastCalibrationAt:null});
+ assert.deepEqual(L.pingInfo(JSON.stringify({rpi_code_version:'1.4.2',wifi:{signal_dbm:-65,throughput_mbps:24,ssid:'private'}})),{connectionType:null,firmware:'1.4.2',signal:'-65 dBm',download:null,upload:null,throughput:24,lastCalibrationAt:null});
  assert.equal(L.pingInfo({}).signal,null);assert.equal(L.pingInfo('invalid'),null);
  assert.equal(L.pingInfo({signal_strength:42}).signal,42);
- assert.deepEqual(L.pingInfo({rpi_code_version:'1.4.2',signal_level:'-60 dBm',signal_level_description:'Good',download_speed:'40 Mbps',upload_speed:'10 Mbps',last_calibration_time:1756631401,current_ssid:'private'}),{firmware:'1.4.2',signal:'-60 dBm · Good',download:'40 Mbps',upload:'10 Mbps',throughput:null,lastCalibrationAt:1756631401000});
+ assert.deepEqual(L.pingInfo({rpi_code_version:'1.4.2',signal_level:'-60 dBm',signal_level_description:'Good',download_speed:'40 Mbps',upload_speed:'10 Mbps',last_calibration_time:1756631401,current_ssid:'private'}),{connectionType:null,firmware:'1.4.2',signal:'-60 dBm · Good',download:'40 Mbps',upload:'10 Mbps',throughput:null,lastCalibrationAt:1756631401000});
  const js=read('seer-lobby-status.js'),html=read('index.html');
  assert.match(js,/!visible\(match\)&&!visible\(waiting\)&&!doc.hidden/);
  assert.match(js,/DartArenaSeerAccount\.loadPlayer\(\)/);
@@ -177,7 +177,7 @@ test('SEER lobby status distinguishes device readiness, response and real signal
  assert.match(js,/s\.removeAllListeners\(\);s\.disconnect\(\)/);
  assert.doesNotMatch(js,/\.on\(['"]score['"]/);
  assert.match(html,/id="seerLobbyInfo" class="card" hidden/);
- assert.match(html,/seer-lobby-status\.js\?v=20261212-playerlobby1/);
+ assert.match(html,/seer-lobby-status\.js\?v=20261213-diagnostics2/);
 });
 
 test('SEER Cricket maps physical darts, preserves order and stops on an actual winning dart',()=>{
@@ -351,14 +351,14 @@ test('SEER lobby idle timer uses actual activity, one timeout and a single wake'
  idle.enable();advance(1300000);assert.equal(sleeps,2);
 });
 test('SEER lobby disconnects real socket on idle and never wakes from heartbeat or DOM refresh',async()=>{
- const nodes=new Map(),el=id=>{if(!nodes.has(id))nodes.set(id,{hidden:['seerLobbyInfo','activeMatchCard','activeWaitingRoomCard'].includes(id),dataset:{},classList:{contains(){return false}},querySelectorAll(){return []},textContent:''});return nodes.get(id)};
+ const nodes=new Map(),el=id=>{if(!nodes.has(id))nodes.set(id,{hidden:['seerLobbyInfo','activeMatchCard','activeWaitingRoomCard'].includes(id),dataset:{},classList:{contains(){return false}},querySelectorAll(){return []},replaceChildren(...children){this.children=children},textContent:''});return nodes.get(id)};
  const events=new Map(),docEvents=new Map(),timers=new Map(),intervals=new Map(),sockets=[];let now=0,seq=0,observer,auth,joins=0,entitled=true;
  const add=(map,k,f)=>{if(!map.has(k))map.set(k,[]);map.get(k).push(f)};
  const emit=(map,k,e={})=>{for(const f of map.get(k)||[])f(e)};
  const doc={hidden:false,getElementById:el,addEventListener:(k,f)=>add(docEvents,k,f)};
  const root={document:doc,addEventListener:(k,f)=>add(events,k,f),DartArenaSupabaseClient:{auth:{onAuthStateChange(f){auth=f}}},
   DartArenaSeerAccount:{async load(){throw Error('Owner-only loader must not be used')},async loadPlayer(){return entitled?{userId:'me',board:'test-board',isOwner:false}:null}},io(){},
-  DartArenaSeerCore:{createSocket(){const handlers=new Map();const s={on(k,f){handlers.set(k,f)},connect(){handlers.get('connect')?.()},removeAllListeners(){handlers.clear()},disconnect(){s.disconnected=true},emit(k,v){handlers.get(k)?.(v)}};sockets.push(s);return s},join(){joins++}},
+  DartArenaSeerCore:{readBoardStatus(raw){return {status:raw.status,ready:true,connected:raw.board_connected}},createSocket(){const handlers=new Map();const s={on(k,f){handlers.set(k,f)},connect(){handlers.get('connect')?.()},removeAllListeners(){handlers.clear()},disconnect(){s.disconnected=true},emit(k,v){handlers.get(k)?.(v)}};sockets.push(s);return s},join(){joins++}},
   setTimeout(fn,ms){const id=++seq;timers.set(id,{fn,at:now+ms});return id},clearTimeout:id=>timers.delete(id),
   setInterval(fn,ms){const id=++seq;intervals.set(id,{fn,ms});return id},clearInterval:id=>intervals.delete(id)
  };
@@ -380,4 +380,14 @@ test('SEER lobby disconnects real socket on idle and never wakes from heartbeat 
  doc.hidden=false;emit(docEvents,'visibilitychange');await flush();assert.equal(sockets.length,4);
  auth('SIGNED_OUT',null);assert.equal(sockets[3].disconnected,true);assert.equal(intervals.size,0);assert.equal(timers.size,0);
  entitled=false;emit(events,'dartarena:lobby-ready');await flush();assert.equal(sockets.length,4);assert.equal(el('seerLobbyInfo').hidden,true);assert.equal(intervals.size,0);
+});
+
+// Reuse the real boot path and assert the test cannot count the replayed ping as fresh.
+test('SEER connection test requires a fresh heartbeat and cancels on lobby leave',async()=>{
+ const C=require('../seer-core'),L=require('../seer-lobby-status'),nodes=new Map(),events=new Map(),sockets=[],timers=new Map();let seq=0;
+ const el=id=>{if(!nodes.has(id))nodes.set(id,{hidden:['seerLobbyInfo','activeMatchCard','activeWaitingRoomCard'].includes(id),dataset:{},classList:{contains(){return false}},querySelectorAll(){return []},replaceChildren(){},textContent:''});return nodes.get(id)};
+ const root={document:{hidden:false,getElementById:el,addEventListener(){}},addEventListener(k,f){events.set(k,f)},DartArenaSupabaseClient:{auth:{onAuthStateChange(){}}},DartArenaSeerAccount:{async loadPlayer(){return {userId:'me',board:'test-board'}}},io(){},DartArenaSeerCore:{...C,join(){},createSocket(){const h=new Map(),s={on(k,f){h.set(k,f)},connect(){h.get('connect')?.()},removeAllListeners(){h.clear()},disconnect(){},emit(k,v){h.get(k)?.(v)}};sockets.push(s);return s}},setTimeout(f,ms){const id=++seq;timers.set(id,{f,ms});return id},clearTimeout(id){timers.delete(id)},setInterval(){return ++seq},clearInterval(){}};
+ const ctx={module:{exports:{}},Date,MutationObserver:class{observe(){}}};vm.runInNewContext(read('seer-lobby-status.js'),ctx);ctx.module.exports.boot(root);const flush=async()=>{for(let i=0;i<12;i++)await Promise.resolve()};
+ events.get('dartarena:lobby-ready')();await flush();el('seerLobbyTest').onclick();await flush();assert.equal(sockets.length,2);const s=sockets[1];s.emit('board_status',{status:'idle',board_connected:true,problems:[]});s.emit('ping',{});assert.equal(el('seerLobbyTest').disabled,true);s.emit('ping',{});assert.equal(el('seerLobbyTest').disabled,false);assert.match(el('seerLobbyTestResult').textContent,/Test bestått/);
+ el('seerLobbyTest').onclick();await flush();const timeout=[...timers.values()].find(t=>t.ms===25000);assert.ok(timeout);timeout.f();assert.match(el('seerLobbyTestResult').textContent,/ikke alle ledd/);el('seerLobbyTest').onclick();await flush();events.get('dartarena:lobby-left')();assert.equal(timers.size,0);assert.equal(el('seerLobbyInfo').hidden,true);
 });

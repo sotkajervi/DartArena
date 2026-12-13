@@ -1,0 +1,17 @@
+name: SEER lobby diagnostics
+on:
+  pull_request:
+    paths: ['seer-core.js','seer-lobby-status.js','index.html','tests/seer-lobby-diagnostics.test.cjs','.github/workflows/seer-lobby-diagnostics.yml']
+  push:
+    branches: [main]
+    paths: ['seer-core.js','seer-lobby-status.js','index.html','tests/seer-lobby-diagnostics.test.cjs','.github/workflows/seer-lobby-diagnostics.yml']
+jobs:
+  diagnostics:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --check seer-core.js && node --check seer-lobby-status.js
+      - run: node --test tests/seer-lobby-diagnostics.test.cjs

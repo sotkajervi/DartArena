@@ -150,6 +150,30 @@
 
  // Owner-only passive telemetry. Browser-local, hourly aggregates; never send data,
  // keep raw capture IDs, board IDs, images, or change the scoring decisions.
+
+ // Latest-session diagnostics: bounded, numeric-only, browser-local, per account.
+ const lobbyMetricsKey=user=>'dartarena-seer-lobby-metrics-v1:'+user;
+ function readLobbyMetrics(user,storage,now=Date.now()){
+   try{const r=JSON.parse(storage.getItem(lobbyMetricsKey(user)));if(!r||!Number.isFinite(r.at)||r.at>now+60000||!Array.isArray(r.samples))return null;
+     if(now-r.at>7*86400000){storage.removeItem?.(lobbyMetricsKey(user));return null}
+     const safe=n=>typeof n==='number'&&Number.isFinite(n)&&n>=0&&n<=3600000?n:null;
+     return {at:r.at,mode:typeof r.mode==='string'?r.mode.slice(0,64):'SEER',slow:Number.isSafeInteger(r.slow)&&r.slow>=0?r.slow:0,disconnects:Number.isSafeInteger(r.disconnects)&&r.disconnects>=0?r.disconnects:0,
+       samples:r.samples.slice(-50).map(s=>({upload:safe(s?.upload),analysis:safe(s?.analysis),total:safe(s?.total),browser:safe(s?.browser)})).filter(s=>s.upload!==null||s.analysis!==null||s.total!==null||s.browser!==null)};
+   }catch{return null}
+ }
+ function createLobbyMetrics(user,mode,options={}){
+   const noop={sample(){},status(){},disconnect(){},flush(){},close(){}};
+   try{const storage=options.storage??window.localStorage,now=options.now||Date.now,schedule=options.schedule||setTimeout,cancel=options.cancel||clearTimeout;
+     if(!user||!storage)return noop;
+     let row={at:now(),mode:String(mode||'SEER').slice(0,64),slow:0,disconnects:0,samples:[]},timer=null,closed=false;
+     function flush(){if(timer!==null){cancel(timer);timer=null}if(!row.samples.length)return;try{const old=readLobbyMetrics(user,storage,now());if(!old||old.at<=row.at)storage.setItem(lobbyMetricsKey(user),JSON.stringify(row))}catch{}}
+     function dirty(){row.at=now();if(!options.manualFlush&&timer===null)timer=schedule(flush,5000)}
+     const ms=n=>typeof n==='number'&&Number.isFinite(n)&&n>=0&&n<=3600e9?n/1e6:null;
+     return {sample(t,browser=null){if(closed||t?.unit!=='ns')return;try{const s={upload:ms(t.rpi_to_api_duration),analysis:ms(t.api_duration),total:ms(t.total_duration),browser:typeof browser==='number'&&Number.isFinite(browser)&&browser>=0?browser:null};if(s.upload===null&&s.analysis===null&&s.total===null)return;row.samples.push(s);if(row.samples.length>50)row.samples.shift();dirty()}catch{}},
+       status(status){if(!closed&&['slow_event','very_slow_event'].includes(status)){row.slow++;dirty()}},
+       disconnect(){if(!closed){row.disconnects++;dirty()}},flush,close(){flush();closed=true}};
+   }catch{return noop}
+ }
  const performanceFields=['captures','occupied','empty','duplicates','outOfOrder','calibrationErrors','calibrationEvents','visits','darts','corrected','unresolved','assumed','postEdits','handEvents','disconnects','uploadN','uploadSum','analysisN','analysisSum','pipelineN','pipelineSum','totalN','totalSum'];
  const performanceKey=user=>'dartarena-seer-performance-v1:'+user+':';
  const hour=3600000,retention=30*24*hour;
@@ -181,14 +205,14 @@
      if(!user||!storage)return noop;
      const session=options.session||now().toString(36)+'-'+Math.random().toString(36).slice(2);
      const prefix=performanceKey(user);let row=null,timer=null,closed=false,lastCapture=-Infinity;
-     const seen=new Set();
+     const seen=new Set(),lobbyMetrics=createLobbyMetrics(user,mode,{...options,manualFlush:true});
      // Bound disk usage and lifetime. Do this only at connection setup, not per frame.
      const old=readPerformance(user,storage,now());
      if(old.length>1000){
        const cutoff=old.slice(0,old.length-1000);
        for(const r of cutoff)try{storage.removeItem(prefix+r.session+':'+r.at)}catch{}
      }
-     function flush(){if(timer!==null){cancel(timer);timer=null}if(!row)return;
+     function flush(){if(timer!==null){cancel(timer);timer=null}lobbyMetrics.flush();if(!row)return;
        try{storage.setItem(prefix+session+':'+row.at,JSON.stringify(row))}catch{}}
      function bucket(){
        const at=Math.floor(now()/hour)*hour;
@@ -213,6 +237,7 @@
          if(Number.isFinite(stamp)&&stamp>0){if(stamp<lastCapture)c.outOfOrder++;lastCapture=Math.max(lastCapture,stamp)}
          // Measure all nonempty captures, not individual darts or camera latency.
          if(!occupied||score.calibrationError)return;
+         lobbyMetrics.sample(t);
          const validTiming=n=>Number.isFinite(n)&&n>=0&&n<=3600e9;
          if(validTiming(t.rpi_to_api_duration)&&validTiming(t.api_duration)){c.pipelineN++;c.pipelineSum+=(t.rpi_to_api_duration+t.api_duration)/1e6}
          for(const [field,prefix] of [['rpi_to_api_duration','upload'],['api_duration','analysis'],['total_duration','total']]){
@@ -223,6 +248,8 @@
      function event(name,extra={}){
        if(closed)return;
        try{
+         if(name==='board_status'){lobbyMetrics.status(extra.status);return}
+         if(['disconnected','heartbeat_timeout','connect_error','join_refused'].includes(name))lobbyMetrics.disconnect();
          if(!['visit_confirmed','correction','visit_corrected','hand_detected','calibration-successfully','calibration-failed','board-calibration-error','calibration_error','calibration_changed','calibration_id_changed','disconnected','heartbeat_timeout','connect_error','join_refused'].includes(name))return;
          const b=bucket(),c=b.counts;
          if(name==='visit_confirmed'){
@@ -240,7 +267,7 @@
          else c.disconnects++;
        }catch{}
      }
-     return {capture,event,flush,close(){flush();closed=true}};
+     return {capture,event,flush,close(){flush();lobbyMetrics.close();closed=true}};
    }catch{return noop}
  }
 
@@ -1148,7 +1175,7 @@
    return null;
  }
 
- return Object.freeze({buildScoreFeedback,feedbackCandidates,createDebugTrace,nativeHelperMode,createLogArchive,createPersistentLogArchive,recoverUnresolvedDuringRemoval,createCaptureGuard,createCaptureOrder,handTiming,emptyCameraCount,createPerformance,readPerformance,summarizePerformance,mountVisitPanel,timing,points,missEvidence,createTracker,select,earlyResolvedVisit,resolveVisit,cleanScore,aliaser,hasBoardDart,completeEmptySnapshot,hasEmptyEvidence,hasRemovalEvidence,createSingleDartRecovery,createRemovalDiagnostic,createHitEvidenceDiagnostic,mergeVerifiedRecovery,tryStartupRearm,createStartupWatch,createRemovalWatch,loadDependencies,confirmDialog,createSocket,closeSocket,join,hasScoreData,confirmAdditionalEmpty,invalidateEmpty,readBoardStatus,connectionFault,renderConnectionStatus,buildCompactPanel});
+ return Object.freeze({buildScoreFeedback,feedbackCandidates,createDebugTrace,nativeHelperMode,createLogArchive,createPersistentLogArchive,recoverUnresolvedDuringRemoval,createCaptureGuard,createCaptureOrder,handTiming,emptyCameraCount,createPerformance,readPerformance,summarizePerformance,createLobbyMetrics,readLobbyMetrics,mountVisitPanel,timing,points,missEvidence,createTracker,select,earlyResolvedVisit,resolveVisit,cleanScore,aliaser,hasBoardDart,completeEmptySnapshot,hasEmptyEvidence,hasRemovalEvidence,createSingleDartRecovery,createRemovalDiagnostic,createHitEvidenceDiagnostic,mergeVerifiedRecovery,tryStartupRearm,createStartupWatch,createRemovalWatch,loadDependencies,confirmDialog,createSocket,closeSocket,join,hasScoreData,confirmAdditionalEmpty,invalidateEmpty,readBoardStatus,connectionFault,renderConnectionStatus,buildCompactPanel});
 });
 
 
@@ -1246,7 +1273,7 @@ function makePanel(Core,args){
  // Browser-local timings use a monotonic clock, independent of the SEER/API clock.
  const clock=()=>root.performance?.now?.()??Date.now();
  const roundMs=n=>Math.round(Math.max(0,n)*100)/100;
- let perf=null;
+ let perf=null,lobbyMetrics=null;
  function measured(key,fn){const sample=perf;if(!sample)return fn();const start=clock();try{return fn()}finally{sample[key]=(sample[key]||0)+clock()-start}}
  const record=(event,extra={})=>measured('logMs',()=>{const entry={at:new Date().toISOString(),event,...extra};if(account.isOwner===false&&log.length>=500)log.shift();log.push(entry);const stored=!!(archiveEnabled&&archive&&measured('archiveMs',()=>archive.append(archiveId,log.length,entry)));if(archiveEnabled&&!stored)archiveFailure();return stored});
  function finishPerf(sample){
@@ -1259,6 +1286,7 @@ function makePanel(Core,args){
      ...(sample.domAt!=null?{receiveToDomMs:roundMs(sample.domAt-sample.start)}:{})};
    // Write the timing record outside the measured interval. No new waits in scoring.
    record('score_perf',metrics);
+   if(sample.occupied&&!sample.invalidTiming&&sample.decision!=='duplicate')lobbyMetrics?.sample(sample.timing,handlerMs);
  }
  const normal=document.createElement('button');normal.type='button';normal.className='outline';normal.textContent=tr('Vanlig SEER','Standard SEER');$('saManual').before(normal);
  normal.onclick=()=>{if(stopped||socket||connecting||busy)return;if(choose(account,'legacy'))root.location.reload()};
@@ -1318,7 +1346,7 @@ function makePanel(Core,args){
    record('bust_locked',{rest:c.rest,hits:r.hits.slice(),reason:'terminal_bust'});
  }
  function scheduleAuto(){if(!online||busy||picker||phase!=='review'||!valid()||!autoReview||!boardReady||collecting||!resolved(context())){cancelAuto();return}if(autoTimer!==null)return;const expected=turn,n=ticket;autoTimer=setTimeout(()=>{autoTimer=null;if(ticket===n&&turn===expected&&valid()&&autoReview&&boardReady&&!collecting&&!picker)void submit('auto_reset')},0)}
- function stop(reason='stopped'){clearReconnect();autoAttempted=true;fault=Core.connectionFault(reason,tr)||(['manual_disconnect','match_reset','page_left'].includes(reason)?'':tr('SEER stoppet: ','SEER stopped: ')+reason);ticket++;const old=socket;socket=null;connecting=false;online=false;clearTurn();if(old)Core.closeSocket(old);layout(false);renderPreview?.(null);record(reason);sync()}
+ function stop(reason='stopped'){clearReconnect();autoAttempted=true;fault=Core.connectionFault(reason,tr)||(['manual_disconnect','match_reset','page_left'].includes(reason)?'':tr('SEER stoppet: ','SEER stopped: ')+reason);ticket++;const old=socket;socket=null;connecting=false;online=false;if(['disconnect','connect_error','heartbeat_timeout','join_refused'].includes(reason))lobbyMetrics?.disconnect();lobbyMetrics?.close();lobbyMetrics=null;clearTurn();if(old)Core.closeSocket(old);layout(false);renderPreview?.(null);record(reason);sync()}
  function review(t,manual=false){if(!valid())return;manual=manual||terminalEdited;closePicker();pending=t.darts.map(label);
    feedbackEvidence=t.darts.map(d=>({hit:label(d),captureId:d?.payload?.[0]?.id||null}));
    // A verified reset ends the visit. Unobserved slots are presumed misses
@@ -1373,14 +1401,15 @@ function makePanel(Core,args){
    const A=root.DartArenaSeerAccount;const a=await (A.loadPlayer||A.load)();if(n!==ticket||stopped)return;if(!a?.board||a.userId!==account.userId)throw Error('SEER access required');
    await Core.loadDependencies();if(n!==ticket||stopped)return;
    vendor=await loadVendor();if(n!==ticket||stopped)return;showDebug();
+   lobbyMetrics?.close();lobbyMetrics=Core.createLobbyMetrics(account.userId,mode);
    board=new vendor.AutoscoringBoard();seen=new Set();cal=null;retiredCal=new Set();lastCapture=null;recoverAfter=null;lastSubmitted=null;const s=Core.createSocket();socket=s;
    s.on('connect',()=>{if(s!==socket)return;clearReconnect();online=true;connecting=false;lastPing=Date.now();clearTurn();details.open=false;Core.join(s,a.board);record('connected');sync()});
    s.on('ping',()=>{if(s===socket)lastPing=Date.now()});
-   s.on('board_status',input=>{if(s!==socket)return;const st=Core.readBoardStatus(input);if(st){record('board_status',{status:st.status,fault:st.fault,connected:st.connected,slow:st.slow,lastCalibrationAt:st.lastCalibrationAt});if(st.fault)stop(st.fault)}});
+   s.on('board_status',input=>{if(s!==socket)return;const st=Core.readBoardStatus(input);if(st){lobbyMetrics?.status(st.status);record('board_status',{status:st.status,fault:st.fault,connected:st.connected,slow:st.slow,lastCalibrationAt:st.lastCalibrationAt});if(st.fault)stop(st.fault)}});
    // Rejoin only when no uncommitted visit is at risk.
    s.on('disconnect',()=>{if(s!==socket)return;
      if(busy||phase==='review'||phase==='capture'&&(collecting||board.getTurn().dartsDetected>0||overrides.some(Boolean))){stop('disconnect');return}
-     online=false;connecting=true;clearTurn();record('reconnecting');sync();
+     lobbyMetrics?.disconnect();online=false;connecting=true;clearTurn();record('reconnecting');sync();
      clearReconnect();reconnectTimer=setTimeout(()=>{if(s===socket&&!online)stop('connect_error')},35000);
      if(!s.active)s.connect();
    });
@@ -1408,7 +1437,7 @@ function makePanel(Core,args){
    });
    s.on('score',input=>{if(s!==socket||!online)return;const sample={start:clock(),receivedAt:new Date().toISOString(),debug:debugEnabled,decision:'error'};perf=sample;lastPing=Date.now();let trace=null;try{
      const p=measured('parseMs',()=>typeof input==='string'?vendor.parsePayload(input):structuredClone(input));if(!Array.isArray(p)||!p[0]?.id||!p[1]?.time)throw Error('Invalid payload');const raw=measured('parseMs',()=>structuredClone(p));const throwId=p[0].id;
-     sample.throwId=throwId;sample.apiEndNs=nsStamp(p[1].time.api_end_time)?.toString();
+     sample.throwId=throwId;sample.timing=p[1].time;sample.occupied=p.slice(2).some(o=>o?.dx||o?.dy);sample.invalidTiming=p[1].has_calibration_error===true;sample.apiEndNs=nsStamp(p[1].time.api_end_time)?.toString();
      if(seen.has(throwId)){sample.decision='duplicate';return}seen.add(throwId);if(seen.size>2048)seen.delete(seen.values().next().value);
      const meta=p[1],stamp=captureStamp(p),nextCal=meta.calibration_id;
      if(measured('helperMs',()=>board.isOutdated(p))||nextCal!=null&&retiredCal.has(nextCal)){

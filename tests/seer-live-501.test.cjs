@@ -436,7 +436,8 @@ test('passive SEER performance measures captures not darts and isolates owner ac
  a.doesNotMatch(JSON.stringify(rows),/secret-capture|id-1/);
  a.equal(Core.readPerformance('another',storage,now).length,0);
  perf.close();perf.event('visit_corrected');a.equal(Core.summarizePerformance(Core.readPerformance('owner',storage,now)).counts.postEdits,1);
- now+=31*24*3600000;a.equal(Core.readPerformance('owner',storage,now).length,0);a.equal(storage.length,0);
+ const latest=Core.readLobbyMetrics('owner',storage,now);a.equal(latest.samples.length,3);a.equal(latest.samples[0].upload,350);a.equal(latest.samples[2].upload,null);
+ now+=31*24*3600000;a.equal(Core.readPerformance('owner',storage,now).length,0);a.equal(Core.readLobbyMetrics('owner',storage,now),null);a.equal(storage.length,0);
 });
 test('performance errors or missing timestamps never affect scoring',()=>{
  const Core=require('../seer-core'),bad={get length(){throw Error('blocked')},setItem(){throw Error('quota')}};
