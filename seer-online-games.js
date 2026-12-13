@@ -70,7 +70,7 @@
            if(!connected&&!pending)D.connection(false);else if(connected&&!pending)D.connection(true);
          }
        },resolveResult,
-       logPrefix,logFormat:logPrefix+'-v1',showTotal,renderPreview:frame=>{
+       logPrefix,logFormat:logPrefix+'-v1',logIdentity:()=>({matchId,game:logPrefix.replace(/^dartarena-seer-(?:online-|tournament-)?/,''),opponent:document.getElementById('remoteVideoName')?.textContent?.trim()}),showTotal,renderPreview:frame=>{
          window.DartArenaSeerDigital?.preview(frame);renderPreview?.(frame);
        }});
      const details=element.querySelector('#saDetails');if(details)details.open=true;
