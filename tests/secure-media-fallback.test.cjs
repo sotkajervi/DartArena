@@ -145,3 +145,23 @@ test('tournament critical script failure recovers same live and tournament match
  a.ok(h.calls.includes('discard'));a.ok(!h.calls.includes('release'));
  a.ok(!h.loads.some(src=>src.startsWith('spectator-presence.js')));
 });
+
+// Regression: a missing result module must not restart either X01 room.
+for(const kind of ['challenge','tournament']){
+ for(const failed of ['none','online-heatmap-result.js','heatmap-storage.js','online-heatmap-chart.js','autozoom/heatmap-math.js']){
+  test('heatmap handoff '+kind+' '+failed+' preserves match media',async()=>{
+   const h=kind==='challenge'?handoffFixture(failed):tournamentHandoffFixture(failed);
+   a.equal(await (kind==='challenge'?h.root.DartArenaChallengeSamePageHandoff.enter({liveMatchId:h.id}):h.enter()),true);
+   await new Promise(resolve=>setImmediate(resolve));
+   a.equal(h.navigations.length,0);a.ok(h.calls.includes('release'));a.ok(!h.calls.includes('discard'));
+   a.ok(h.marks.some(m=>m.name==='HANDOFF_SUCCESS'));
+   a.ok(!h.marks.some(m=>m.name==='HANDOFF_FAILED'));
+   a.ok(h.loads.some(s=>s.startsWith('match-spectator-broadcast.js')));
+   const sequence=['autozoom/heatmap-math.js?v=20261023-final2','online-heatmap-chart.js?v=20261125-weighted1','heatmap-storage.js?v=20261125-persistent2','online-heatmap-result.js?v=20261125-persistent2'];
+   const attempted=failed==='none'?sequence:sequence.slice(0,sequence.findIndex(s=>s.startsWith(failed))+1);
+   a.deepEqual(h.loads.filter(s=>sequence.some(x=>x.split('?')[0]===s.split('?')[0])),attempted);
+   if(failed!=='none')a.ok(h.marks.some(m=>m.name==='HANDOFF_OPTIONAL_MODULE_FAILED'&&m.detail.src.startsWith(failed)));
+   if(kind==='tournament')a.ok(h.calls.indexOf('release')<h.calls.indexOf('autozoom/heatmap-math.js'));
+  });
+ }
+}
