@@ -1075,6 +1075,7 @@
          const s=req.result||{owner:userId,id,mode:m[2],started:Number(m[1]),count:0,last:0,partial:false};
          if(seq!==s.last+1)s.partial=true;
          if(seq>s.last){s.last=seq;s.count++}
+         if(event.event==='match_context'&&typeof event.opponent==='string'&&typeof event.game==='string'){s.opponent=event.opponent.slice(0,100);s.game=event.game.slice(0,40)}
          sessions.put(s);
          tx.objectStore('events').put({owner:userId,id,seq,value});
        };
@@ -1086,7 +1087,7 @@
    async function settle(){await ready;await Promise.all([...pending])}
    async function list(){
      await settle();await prune();
-     const old=legacy.list(),current=(await storedSessions()).map(s=>({id:s.id,mode:s.mode,started:s.started,count:s.count,last:s.last,partial:s.partial||incomplete(s.id)}));
+     const old=legacy.list(),current=(await storedSessions()).map(s=>({id:s.id,mode:s.mode,started:s.started,count:s.count,last:s.last,partial:s.partial||incomplete(s.id),...(s.opponent&&s.game?{opponent:s.opponent,game:s.game}:{})}));
      return [...old,...current].sort((a,b)=>b.started-a.started||b.id.localeCompare(a.id));
    }
    async function read(id){
@@ -1287,7 +1288,7 @@ function makePanel(Core,args){
    sync();
  }
  function boardRecovered(){if(!boardRecovery||busy)return;clearBoardRecovery();clearReconnect();online=true;connecting=false;lastPing=Date.now();fault='';board=new vendor.AutoscoringBoard();cal=null;retiredCal=new Set();lastCapture=null;clearTurn();recoveryArm=true;record('board_recovered_requires_start');sync()}
- function recordIdentity(){if(identityLogged||typeof args.logIdentity!=='function')return;try{const info=args.logIdentity();if(!info?.opponent||!info?.game)return;identityLogged=true;record('match_context',{opponent:String(info.opponent).slice(0,100),game:String(info.game).slice(0,40),matchId:String(info.matchId||'').slice(0,64),mode:mode.startsWith('tournament')?'tournament':'online'})}catch{}}
+ function recordIdentity(){if(identityLogged||typeof args.logIdentity!=='function')return;try{const info=args.logIdentity();if(!info?.opponent||!info?.game||/^(motstander|opponent|spiller(?: [12])?|player(?: [12])?|venter|waiting)$/i.test(String(info.opponent).trim()))return;identityLogged=true;record('match_context',{opponent:String(info.opponent).slice(0,100),game:String(info.game).slice(0,40),matchId:String(info.matchId||'').slice(0,64),mode:mode.startsWith('tournament')?'tournament':'online'})}catch{}}
  const archiveNotice=document.createElement('p');archiveNotice.setAttribute('role','status');archiveNotice.hidden=true;details.querySelector('.seer-compact-content').append(archiveNotice);
  let archive=null,archiveId=null,archiveEnabled=account.isOwner!==false,autoAttempted=false;
  function archiveFailure(){archiveNotice.hidden=false;archiveNotice.textContent=tr('Automatisk logglagring er ikke tilgjengelig. Bruk Lagre logg før du forlater kampen.','Automatic log saving unavailable. Use Save log before leaving the match.')}
