@@ -154,7 +154,8 @@
  // Latest-session diagnostics: bounded, numeric-only, browser-local, per account.
  const lobbyMetricsKey=user=>'dartarena-seer-lobby-metrics-v1:'+user;
  function readLobbyMetrics(user,storage,now=Date.now()){
-   try{const r=JSON.parse(storage.getItem(lobbyMetricsKey(user)));if(!r||!Number.isFinite(r.at)||r.at>now+60000||now-r.at>7*86400000||!Array.isArray(r.samples))return null;
+   try{const r=JSON.parse(storage.getItem(lobbyMetricsKey(user)));if(!r||!Number.isFinite(r.at)||r.at>now+60000||!Array.isArray(r.samples))return null;
+     if(now-r.at>7*86400000){storage.removeItem?.(lobbyMetricsKey(user));return null}
      const safe=n=>typeof n==='number'&&Number.isFinite(n)&&n>=0&&n<=3600000?n:null;
      return {at:r.at,mode:typeof r.mode==='string'?r.mode.slice(0,64):'SEER',slow:Number.isSafeInteger(r.slow)&&r.slow>=0?r.slow:0,disconnects:Number.isSafeInteger(r.disconnects)&&r.disconnects>=0?r.disconnects:0,
        samples:r.samples.slice(-50).map(s=>({upload:safe(s?.upload),analysis:safe(s?.analysis),total:safe(s?.total),browser:safe(s?.browser)})).filter(s=>s.upload!==null||s.analysis!==null||s.total!==null||s.browser!==null)};
@@ -166,7 +167,7 @@
      if(!user||!storage)return noop;
      let row={at:now(),mode:String(mode||'SEER').slice(0,64),slow:0,disconnects:0,samples:[]},timer=null,closed=false;
      function flush(){if(timer!==null){cancel(timer);timer=null}if(!row.samples.length)return;try{const old=readLobbyMetrics(user,storage,now());if(!old||old.at<=row.at)storage.setItem(lobbyMetricsKey(user),JSON.stringify(row))}catch{}}
-     function dirty(){row.at=now();if(timer===null)timer=schedule(flush,5000)}
+     function dirty(){row.at=now();if(!options.manualFlush&&timer===null)timer=schedule(flush,5000)}
      const ms=n=>typeof n==='number'&&Number.isFinite(n)&&n>=0&&n<=3600e9?n/1e6:null;
      return {sample(t,browser=null){if(closed||t?.unit!=='ns')return;try{const s={upload:ms(t.rpi_to_api_duration),analysis:ms(t.api_duration),total:ms(t.total_duration),browser:typeof browser==='number'&&Number.isFinite(browser)&&browser>=0?browser:null};if(s.upload===null&&s.analysis===null&&s.total===null)return;row.samples.push(s);if(row.samples.length>50)row.samples.shift();dirty()}catch{}},
        status(status){if(!closed&&['slow_event','very_slow_event'].includes(status)){row.slow++;dirty()}},
@@ -204,14 +205,14 @@
      if(!user||!storage)return noop;
      const session=options.session||now().toString(36)+'-'+Math.random().toString(36).slice(2);
      const prefix=performanceKey(user);let row=null,timer=null,closed=false,lastCapture=-Infinity;
-     const seen=new Set(),lobbyMetrics=createLobbyMetrics(user,mode,options);
+     const seen=new Set(),lobbyMetrics=createLobbyMetrics(user,mode,{...options,manualFlush:true});
      // Bound disk usage and lifetime. Do this only at connection setup, not per frame.
      const old=readPerformance(user,storage,now());
      if(old.length>1000){
        const cutoff=old.slice(0,old.length-1000);
        for(const r of cutoff)try{storage.removeItem(prefix+r.session+':'+r.at)}catch{}
      }
-     function flush(){if(timer!==null){cancel(timer);timer=null}if(!row)return;
+     function flush(){if(timer!==null){cancel(timer);timer=null}lobbyMetrics.flush();if(!row)return;
        try{storage.setItem(prefix+session+':'+row.at,JSON.stringify(row))}catch{}}
      function bucket(){
        const at=Math.floor(now()/hour)*hour;

@@ -117,7 +117,7 @@
      show('seerLobbyApps',health?.appCount);
      show('seerLobbyProblems',health?.problems?.length?health.problems.join(' · '):health?.problems?.length===0?tr('Ingen rapportert','None reported'):'–');
      show('seerLobbyDetail',idle.sleeping()?tr('SEER er frakoblet for å spare ressurser. Beveg musen, trykk på siden eller koble til på nytt.','SEER disconnected to save resources. Move the mouse, interact with the page or reconnect.'):health?.calibrationMessage|| (fault?tr('Kontroller SEER og nettverket.','Check SEER and the network.'):''));
-     const metrics=account?.userId? summarize(root.DartArenaSeerCore?.readLobbyMetrics?.(account.userId,root.localStorage)):null;
+     let metrics=null;try{if(account?.userId)metrics=summarize(root.DartArenaSeerCore?.readLobbyMetrics?.(account.userId,root.localStorage))}catch{}
      show('seerLobbyMeasured',ms(metrics?.total));
      show('seerLobbyMetricSource',metrics?tr('Siste økt · ','Latest session · ')+metrics.samples.length+tr(' siste målinger · ',' recent samples · ')+date(metrics.at):tr('Ingen lokale målinger ennå. Spill en SEER-kamp.','No local measurements yet. Play a SEER match.'));
      for(const [id,key] of [['seerLobbyUpload','upload'],['seerLobbyAnalysis','analysis'],['seerLobbyBrowser','browser'],['seerLobbyMax','max']])show(id,ms(metrics?.[key]));
@@ -125,7 +125,7 @@
      show('seerLobbyConnectionType',ping?.connectionType);
      show('seerLobbyPingAge',lastPingAt?Math.max(0,Math.floor((Date.now()-lastPingAt)/1000))+' s':'–');
      show('seerLobbyExplanation',health?.slow?tr('SEER rapporterer forsinkelse. God signalstyrke alene utelukker ikke treg opplasting.','SEER reports latency. Good signal alone does not rule out slow upload.'):tr('Målinger fra siste spilløkt, ikke en live hastighetstest.','Measurements from the latest session, not a live speed test.'));
-     const graph=$('seerLobbyGraph');if(graph){const a=metrics?.samples.map(s=>s.total).filter(Number.isFinite)||[],max=Math.max(1,...a);const key=a.join(',');if(graph.dataset.values!==key){graph.dataset.values=key;graph.replaceChildren(...a.map(v=>{const b=doc.createElement('i');b.style.height=Math.max(3,v/max*100)+'%';b.title=ms(v);return b}));}}
+     const graph=$('seerLobbyGraph');if(graph&&typeof graph.replaceChildren==='function'){const a=metrics?.samples.map(s=>s.total).filter(Number.isFinite)||[],max=Math.max(1,...a);const key=a.join(',');if(graph.dataset.values!==key){graph.dataset.values=key;graph.replaceChildren(...a.map(v=>{const b=doc.createElement('i');b.style.height=Math.max(3,v/max*100)+'%';b.title=ms(v);return b}));}}
      show('seerLobbyTestResult',testMessage());
      if($('seerLobbyTest'))$('seerLobbyTest').disabled=!!test&&!test.done;
      $('seerLobbyReconnect').disabled=connecting;
@@ -146,13 +146,13 @@
        if(ticket!==epoch||!allowed()||idle.sleeping())return;
        const Core=root.DartArenaSeerCore,s=Core.createSocket();socket=s;
        const current=()=>socket===s&&ticket===epoch&&allowed()&&!idle.sleeping();
-       s.on('connect',()=>{if(!current())return;connecting=false;connected=true;health=null;ping=null;lastPingAt=null;pingSeen=false;fault='';Core.join(s,account.board);if(test&&!test.done)test.relay=true;render()});
+       s.on('connect',()=>{if(!current())return;connecting=false;connected=true;health=null;ping=null;lastPingAt=null;pingSeen=false;fault='';if(test&&!test.done){test.relay=true;test.board=false;test.heartbeat=false}Core.join(s,account.board);render()});
        s.on('board_status',input=>{if(!current())return;const h=boardInfo(Core,input);if(!h)return;health=h;fault=h.fault;if(test&&!test.done){test.board=h.connected===true;if(test.board&&test.heartbeat&&test.relay)endTest()}if(h.lastPingAt)lastPingAt=Math.max(lastPingAt||0,h.lastPingAt);render()});
        s.on('ping',input=>{if(!current())return;const p=pingInfo(input);if(p){ping={...p,firmware:p.firmware??ping?.firmware,lastCalibrationAt:p.lastCalibrationAt??ping?.lastCalibrationAt};}if(pingSeen){lastPingAt=Date.now();if(test&&!test.done){test.heartbeat=true;if(test.board&&test.relay)endTest()}}pingSeen=true;render()});
        for(const event of ['calibration-failed','board-calibration-error'])s.on(event,()=>{if(current()){fault='calibration_error';render()}});
        s.on('calibration-successfully',()=>{if(current()&&fault==='calibration_error'){fault='';render()}});
        s.on('join_refused',()=>{if(current()){stop();fault='join_refused';render()}});
-       s.on('disconnect',()=>{if(current()){connected=false;connecting=true;health=null;ping=null;lastPingAt=null;pingSeen=false;render()}});
+       s.on('disconnect',()=>{if(current()){if(test&&!test.done){test.relay=false;test.board=false;test.heartbeat=false}connected=false;connecting=true;health=null;ping=null;lastPingAt=null;pingSeen=false;render()}});
        s.on('connect_error',()=>{if(current()){stop();fault='connect_error';render()}});
        timer=root.setInterval(()=>{if(!allowed())hide();else render()},5000);
        s.connect();
@@ -174,7 +174,7 @@
    }
    function revoke(){account=null;hide()}
    $('seerLobbyReconnect').onclick=()=>{if(idle.sleeping()){idle.activity();return}idle.activity();stop();void refresh()};
-   if($('seerLobbyTest'))$('seerLobbyTest').onclick=()=>{if(!allowed()||!account?.board||test&&!test.done)return;idle.activity();stop();test={relay:false,board:false,heartbeat:false,done:false};testTimer=root.setTimeout(()=>{endTest();render()},25000);render();void refresh()};
+   if($('seerLobbyTest'))$('seerLobbyTest').onclick=()=>{if(!allowed()||!account?.board||test&&!test.done)return;stop();test={relay:false,board:false,heartbeat:false,done:false};idle.activity();testTimer=root.setTimeout(()=>{endTest();render()},25000);render();void refresh()};
    const activity=event=>{if(event.isTrusted!==false&&allowed()&&account?.board)idle.activity()};
    for(const event of ['pointermove','pointerdown','keydown','touchstart','wheel'])doc.addEventListener(event,activity,{passive:true,capture:true});
    root.addEventListener('dartarena:lobby-ready',()=>{lobbyReady=true;void refresh()});
