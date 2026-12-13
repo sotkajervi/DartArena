@@ -18,7 +18,7 @@ async function authorize(){
    return {a,archive,n};
  }catch{if(n===serial){hide();status.textContent=tr('Krever Owner-tilgang og tilgjengelig lokal lagring.','Owner access and available local storage required.')}return null}
 }
-function save(id,data){const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='seer-helper-'+id+'.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+function save(id,data){const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download=window.DartArenaSeerCore.logFilename?.(data,'seer-helper-'+id+'.json')||'seer-helper-'+id+'.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 // Owner explicitly reviews the committed correction, outside the game flow.
 function showFeedback(data,access,sessionId){
  const candidates=data?.partial?[]:window.DartArenaSeerCore.feedbackCandidates(data?.events);
