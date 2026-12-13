@@ -1,0 +1,29 @@
+name: Heatmap handoff regression
+on:
+  pull_request:
+    paths:
+      - '*handoff-dev.js'
+      - 'room.html'
+      - 'tournament-match-room.html'
+      - 'tests/secure-media-fallback.test.cjs'
+      - '.github/workflows/heatmap-handoff-regression.yml'
+  push:
+    branches: [main]
+    paths:
+      - '*handoff-dev.js'
+      - 'tests/secure-media-fallback.test.cjs'
+      - '.github/workflows/heatmap-handoff-regression.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          node --check challenge-same-page-handoff-dev.js
+          node --check tournament-same-page-handoff-dev.js
+          node --test --test-name-pattern='heatmap handoff|spectator module network failure|critical match load failure|tournament optional failure|tournament critical script failure' tests/secure-media-fallback.test.cjs

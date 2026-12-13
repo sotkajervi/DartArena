@@ -69,9 +69,6 @@
        const modules=[
          'fx-live.js?v=20261125-score-roll1',
          'fx-match-bridge.js?v=20261125-score-roll1',
-         'autozoom/heatmap-math.js?v=20261023-final2',
-         'online-heatmap-chart.js?v=20261023-shareheat1',
-         'online-heatmap-result.js?v=20261102-live-id-fix3',
          'match-media-router.js?v=20261210-handoff1',
          'match-controls.js?v=20261201-mic-sidebar1',
          'match-microphone.js?v=20261201-mic-sidebar1',
@@ -126,6 +123,18 @@
        // Supplementary spectator services must not block or restart a
        // playable tournament match. Both players' media is already ready.
        void (async()=>{
+         // Heatmaps are optional: keep the match and media alive even if a
+         // dependency fails to load. Use the same versions as match.html.
+         try{
+           for(const src of ['autozoom/heatmap-math.js?v=20261023-final2','online-heatmap-chart.js?v=20261125-weighted1','heatmap-storage.js?v=20261125-persistent2','online-heatmap-result.js?v=20261125-persistent2']){
+             const path=src.split('?')[0];
+             if([...document.scripts].some(el=>el.src&&new URL(el.src).pathname.endsWith('/'+path)))continue;
+             try{await script(src)}catch(error){
+               window.DartArenaMediaTrace?.mark('HANDOFF_OPTIONAL_MODULE_FAILED',{src,message:error?.message||String(error)});
+               throw error;
+             }
+           }
+         }catch(error){console.warn('[match heatmap module]',error)}
          for(const src of ['spectator-presence.js?v=20261102-live-id-fix3','match-spectator-broadcast.js?v=20261127-secureonly1']){
            const path=src.split('?')[0];
            if([...document.scripts].some(el=>el.src&&new URL(el.src).pathname.endsWith('/'+path)))continue;
