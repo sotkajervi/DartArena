@@ -1175,7 +1175,15 @@
    return null;
  }
 
- return Object.freeze({buildScoreFeedback,feedbackCandidates,createDebugTrace,nativeHelperMode,createLogArchive,createPersistentLogArchive,recoverUnresolvedDuringRemoval,createCaptureGuard,createCaptureOrder,handTiming,emptyCameraCount,createPerformance,readPerformance,summarizePerformance,createLobbyMetrics,readLobbyMetrics,mountVisitPanel,timing,points,missEvidence,createTracker,select,earlyResolvedVisit,resolveVisit,cleanScore,aliaser,hasBoardDart,completeEmptySnapshot,hasEmptyEvidence,hasRemovalEvidence,createSingleDartRecovery,createRemovalDiagnostic,createHitEvidenceDiagnostic,mergeVerifiedRecovery,tryStartupRearm,createStartupWatch,createRemovalWatch,loadDependencies,confirmDialog,createSocket,closeSocket,join,hasScoreData,confirmAdditionalEmpty,invalidateEmpty,readBoardStatus,connectionFault,renderConnectionStatus,buildCompactPanel});
+ function logFilename(data,fallback){
+   const ctx=(data?.events||[]).find(e=>e.event==='match_context'&&e.opponent&&e.game);
+   if(!ctx)return fallback;
+   const clean=v=>String(v||'').normalize('NFKC').replace(/[^\p{L}\p{N}-]+/gu,'-').replace(/^-+|-+$/g,'').slice(0,60);
+   const name=clean(ctx.opponent),game=clean(ctx.game),stamp=clean(ctx.at),mode=clean(ctx.mode);
+   if(!name||!game||!stamp)return fallback;
+   return ['seer-helper',mode,game,name,stamp,clean(ctx.matchId).slice(0,8)].filter(Boolean).join('-')+'.json';
+ }
+ return Object.freeze({logFilename,buildScoreFeedback,feedbackCandidates,createDebugTrace,nativeHelperMode,createLogArchive,createPersistentLogArchive,recoverUnresolvedDuringRemoval,createCaptureGuard,createCaptureOrder,handTiming,emptyCameraCount,createPerformance,readPerformance,summarizePerformance,createLobbyMetrics,readLobbyMetrics,mountVisitPanel,timing,points,missEvidence,createTracker,select,earlyResolvedVisit,resolveVisit,cleanScore,aliaser,hasBoardDart,completeEmptySnapshot,hasEmptyEvidence,hasRemovalEvidence,createSingleDartRecovery,createRemovalDiagnostic,createHitEvidenceDiagnostic,mergeVerifiedRecovery,tryStartupRearm,createStartupWatch,createRemovalWatch,loadDependencies,confirmDialog,createSocket,closeSocket,join,hasScoreData,confirmAdditionalEmpty,invalidateEmpty,readBoardStatus,connectionFault,renderConnectionStatus,buildCompactPanel});
 });
 
 
@@ -1216,6 +1224,7 @@ function makePanel(Core,args){
  const log=[];let vendor=null,stopped=false,socket=null,connecting=false,online=false,board=null,turn=null,phase='idle',collecting=false,pending=null,cal=null,seen=new Set(),lastPing=0,ticket=0,busy=false,picker=null,overrides=['','',''],fault='',boardReady=false,lastSubmitted=null,autoTimer=null,autoReview=false;
  // The game owns visit identity; the vendor owns physical board history.
  let retiredCal=new Set(),calBoundary=false,recoverReady=false,candidate=null,candidateTimer=null,lastCapture=null,recoverAfter=null,reconnectTimer=null;
+ let boardRecovery=false,recoveryTimer=null,recoveryArm=false,identityLogged=false;
  let handCutoff=null,handUncertain=false,resetHold=null,resetTimer=null,calPrior=null,checkoutLock=null,bustLock=null,terminalEdited=false;
  let feedbackEvidence=null,feedbackExplicit=[false,false,false];
  const feedbackVisits=new Map(); // Actual provenance remains private to this mounted Owner session.
@@ -1266,6 +1275,19 @@ function makePanel(Core,args){
    candidate=null;
  }
  function clearReconnect(){if(reconnectTimer!==null){clearTimeout(reconnectTimer);reconnectTimer=null}}
+ function clearBoardRecovery(){if(recoveryTimer!==null){clearTimeout(recoveryTimer);recoveryTimer=null}boardRecovery=false}
+ function visitAtRisk(){return busy||phase==='review'||phase==='capture'&&(collecting||board?.getTurn()?.dartsDetected>0||overrides.some(Boolean))}
+ function boardFault(reason){
+   // Never resume a partially observed or committing visit automatically.
+   if(!boardRecovery&&visitAtRisk()){stop(reason);return}
+   fault=Core.connectionFault(reason,tr)||reason;
+   if(!boardRecovery){boardRecovery=true;recoveryArm=true;online=false;connecting=false;clearTurn();layout(false,false);renderPreview?.(null);record('board_recovery_wait',{reason});
+     recoveryTimer=setTimeout(()=>{if(boardRecovery)stop('board_recovery_timeout')},120000);
+   }else record('board_recovery_status',{reason});
+   sync();
+ }
+ function boardRecovered(){if(!boardRecovery||busy)return;clearBoardRecovery();clearReconnect();online=true;connecting=false;lastPing=Date.now();fault='';board=new vendor.AutoscoringBoard();cal=null;retiredCal=new Set();lastCapture=null;clearTurn();recoveryArm=true;record('board_recovered_requires_start');sync()}
+ function recordIdentity(){if(identityLogged||typeof args.logIdentity!=='function')return;try{const info=args.logIdentity();if(!info?.opponent||!info?.game)return;identityLogged=true;record('match_context',{opponent:String(info.opponent).slice(0,100),game:String(info.game).slice(0,40),matchId:String(info.matchId||'').slice(0,64),mode:mode.startsWith('tournament')?'tournament':'online'})}catch{}}
  const archiveNotice=document.createElement('p');archiveNotice.setAttribute('role','status');archiveNotice.hidden=true;details.querySelector('.seer-compact-content').append(archiveNotice);
  let archive=null,archiveId=null,archiveEnabled=account.isOwner!==false,autoAttempted=false;
  function archiveFailure(){archiveNotice.hidden=false;archiveNotice.textContent=tr('Automatisk logglagring er ikke tilgjengelig. Bruk Lagre logg før du forlater kampen.','Automatic log saving unavailable. Use Save log before leaving the match.')}
@@ -1308,9 +1330,9 @@ function makePanel(Core,args){
  // START itself is the player's empty-board confirmation. Keep all state
  // guards, but do not require a second confirmation for the same action.
  arm.textContent=tr('Start!','Start!');arm.title=tr('Start når skiven er helt tom.','Start when the board is completely empty.');
- arm.onclick=()=>{const c=context(),n=ticket,canArm=()=>online&&!busy&&!confirmationPending&&phase==='waiting'&&!!c&&context()?.state===c.state&&c.state!==lastSubmitted&&!collecting&&ticket===n&&!boardReady;
+ arm.onclick=()=>{const c=context(),n=ticket,canArm=()=>online&&!busy&&!confirmationPending&&phase==='waiting'&&!!c&&context()?.state===c.state&&c.state!==lastSubmitted&&!collecting&&ticket===n&&(!boardReady||recoveryArm);
    if(!canArm())return;
-   cancelCandidate(true);recoverReady=false;calBoundary=false;board.clear({keepLastReset:true});boardReady=true;armTurn(c,'manual');sync()
+   recoveryArm=false;cancelCandidate(true);recoverReady=false;calBoundary=false;board.clear({keepLastReset:true});boardReady=true;armTurn(c,'manual');sync()
  };
  finish.textContent=tr('Avslutt runden manuelt','End visit manually');finish.onclick=()=>{const n=ticket,expected=turn,signature=JSON.stringify(shown()),canFinish=()=>phase==='capture'&&valid()&&!busy&&!collecting&&!picker&&ticket===n&&turn===expected&&signature===JSON.stringify(shown());
    if(!canFinish())return;void confirmAction(tr('Er alle pilene tatt ut?','Are all darts removed?'),tr('Avslutte runden?','End visit?'),canFinish,()=>review(board.getTurn(),true))};
@@ -1322,7 +1344,7 @@ function makePanel(Core,args){
  function closePicker(){picker=null;if(dialog.open)dialog.close()}
  for(let i=0;i<3;i++)$('saTile'+i).onclick=()=>{if(!valid()||busy||!['capture','review'].includes(phase)||collecting&&phase==='capture')return;cancelAuto();picker={i,turn};$('saPickerTitle').textContent=tr('Korriger pil ','Correct dart ')+(i+1);for(const b of dialog.querySelectorAll('[data-hit]'))b.setAttribute('aria-pressed',String(b.dataset.hit===shown()[i]));dialog.showModal()};
  $('saPickerClose').onclick=closePicker;dialog.addEventListener('cancel',e=>{e.preventDefault();closePicker()});dialog.addEventListener('close',()=>{picker=null;sync()});dialog.addEventListener('click',e=>{const b=e.target.closest('[data-hit]');if(!b||!picker)return;if(valid()&&picker.turn===turn&&!busy&&['capture','review'].includes(phase)){if((checkoutLock===turn||bustLock===turn)&&b.dataset.hit!==shown()[picker.i]){terminalEdited=true;handUncertain=true;autoReview=false;record('terminal_lock_edited',{dart:picker.i+1,hit:b.dataset.hit})}overrides[picker.i]=b.dataset.hit;feedbackExplicit[picker.i]=true;record('correction_selected',{dart:picker.i+1,hit:b.dataset.hit});}closePicker();sync()});
- function downloadLog(){if(stopped||!log.length)return;const a=document.createElement('a');const url=URL.createObjectURL(new Blob([JSON.stringify({format:'dartarena-seer-helper-'+mode+'-native-v1',vendorVersion:'0.1.3',vendorCommit:'4256da00aa0bafa38241a83f5cb6935450c7e533',events:log},null,2)],{type:'application/json'}));a.href=url;a.download='seer-helper-'+mode+'-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+ function downloadLog(){if(stopped||!log.length)return;recordIdentity();const a=document.createElement('a');const data={format:'dartarena-seer-helper-'+mode+'-native-v1',vendorVersion:'0.1.3',vendorCommit:'4256da00aa0bafa38241a83f5cb6935450c7e533',events:log};const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));a.href=url;a.download=Core.logFilename(data,'seer-helper-'+mode+'-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json');a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
  download.onclick=downloadLog;
  element.addEventListener('keydown',e=>e.stopPropagation());element.hidden=false;
  function valid(){return !!turn&&context()?.state===turn}
@@ -1346,7 +1368,7 @@ function makePanel(Core,args){
    record('bust_locked',{rest:c.rest,hits:r.hits.slice(),reason:'terminal_bust'});
  }
  function scheduleAuto(){if(!online||busy||picker||phase!=='review'||!valid()||!autoReview||!boardReady||collecting||!resolved(context())){cancelAuto();return}if(autoTimer!==null)return;const expected=turn,n=ticket;autoTimer=setTimeout(()=>{autoTimer=null;if(ticket===n&&turn===expected&&valid()&&autoReview&&boardReady&&!collecting&&!picker)void submit('auto_reset')},0)}
- function stop(reason='stopped'){clearReconnect();autoAttempted=true;fault=Core.connectionFault(reason,tr)||(['manual_disconnect','match_reset','page_left'].includes(reason)?'':tr('SEER stoppet: ','SEER stopped: ')+reason);ticket++;const old=socket;socket=null;connecting=false;online=false;if(['disconnect','connect_error','heartbeat_timeout','join_refused'].includes(reason))lobbyMetrics?.disconnect();lobbyMetrics?.close();lobbyMetrics=null;clearTurn();if(old)Core.closeSocket(old);layout(false);renderPreview?.(null);record(reason);sync()}
+ function stop(reason='stopped'){clearReconnect();clearBoardRecovery();recoveryArm=false;autoAttempted=true;fault=Core.connectionFault(reason,tr)||(['manual_disconnect','match_reset','page_left'].includes(reason)?'':tr('SEER stoppet: ','SEER stopped: ')+reason);ticket++;const old=socket;socket=null;connecting=false;online=false;if(['disconnect','connect_error','heartbeat_timeout','join_refused'].includes(reason))lobbyMetrics?.disconnect();lobbyMetrics?.close();lobbyMetrics=null;clearTurn();if(old)Core.closeSocket(old);layout(false);renderPreview?.(null);record(reason);sync()}
  function review(t,manual=false){if(!valid())return;manual=manual||terminalEdited;closePicker();pending=t.darts.map(label);
    feedbackEvidence=t.darts.map(d=>({hit:label(d),captureId:d?.payload?.[0]?.id||null}));
    // A verified reset ends the visit. Unobserved slots are presumed misses
@@ -1383,9 +1405,9 @@ function makePanel(Core,args){
   if(online&&!busy&&turn&&!valid()){record('turn_changed');const wasCollecting=collecting;clearTurn();collecting=wasCollecting}
   if(candidate&&context()?.state!==candidate.state)cancelCandidate(true);
   if(online&&Date.now()-lastPing>35000){stop('heartbeat_timeout');return}
-  const c=context();if(online&&!busy&&phase==='waiting'&&boardReady&&!collecting&&c&&c.state!==lastSubmitted){armTurn(c,'verified_reset');if(phase==='capture'&&board.getTurn().dartsDetected>0)boardReady=false;}const active=online&&valid()&&['capture','review'].includes(phase);layout(online||connecting,!!socket);
+  const c=context();if(online&&!recoveryArm&&!busy&&phase==='waiting'&&boardReady&&!collecting&&c&&c.state!==lastSubmitted){armTurn(c,'verified_reset');if(phase==='capture'&&board.getTurn().dartsDetected>0)boardReady=false;}const active=online&&valid()&&['capture','review'].includes(phase);layout(!boardRecovery&&(online||connecting),!boardRecovery&&!!socket);
   normal.hidden=account.isOwner===false||!!socket||connecting;normal.disabled=busy;start.hidden=!!socket||connecting;start.disabled=busy;disconnect.hidden=!socket&&!connecting;disconnect.disabled=busy;
-  arm.hidden=!online||phase!=='waiting'||!c||c.state===lastSubmitted||boardReady||collecting;arm.disabled=busy;finish.hidden=!active||phase!=='capture'||collecting;finish.disabled=busy||!!picker;send.hidden=!active||phase!=='review'||(autoReview&&boardReady&&!collecting&&!!resolved(c));send.disabled=busy||!!picker||calBoundary||!resolved(c);download.disabled=!log.length;
+  arm.hidden=!online||phase!=='waiting'||!c||c.state===lastSubmitted||(boardReady&&!recoveryArm)||collecting;arm.disabled=busy;finish.hidden=!active||phase!=='capture'||collecting;finish.disabled=busy||!!picker;send.hidden=!active||phase!=='review'||(autoReview&&boardReady&&!collecting&&!!resolved(c));send.disabled=busy||!!picker||calBoundary||!resolved(c);download.disabled=!log.length;
   zero.hidden=!canZero();zero.disabled=zeroPending;
   $('saFooter').classList.toggle('seer-initial-start',!arm.hidden);
   const h=shown().map(x=>x||null),names=h.map(v=>v==='D25'?'BULL':v==='S25'?'25':v==='MISS'?tr('BOM','MISS'):v||'–');
@@ -1393,7 +1415,7 @@ function makePanel(Core,args){
   for(let i=0;i<3;i++){$('saTileHit'+i).textContent=names[i];$('saTile'+i).disabled=!active||busy||collecting&&phase==='capture';$('saTile'+i).dataset.corrected=String(!!overrides[i]);selects[i].value=h[i]||''}
   measured('previewMs',()=>renderPreview?.(active?{context:c,hits:h,tracked:h.map(Boolean)}:null));
   Core.renderConnectionStatus($('saConnection'),tr,{connected:online,connecting,hasData:online,ready:active&&!collecting,fault});
-  status.textContent=busy?tr('Registrerer…','Saving…'):connecting?tr('Kobler til…','Connecting…'):!online?fault||tr('Manuell scoring aktiv.','Manual scoring active.'):!c?tr('Venter på din tur','Waiting for your turn'):phase==='waiting'?tr('Venter på tom skive','Waiting for empty board'):phase==='review'?(calBoundary?tr('SEER rekalibrert – ta ut pilene og kontroller runden.','SEER recalibrated – remove darts and review the visit.'):autoReview&&boardReady&&!collecting&&resolved(c)?tr('Registrerer runden automatisk …','Submitting visit automatically …'):tr('Kontroller uavklarte piler','Check unresolved darts')):collecting?tr('Piluttak – venter på reset','Collecting – waiting for reset'):tr('Klar for kast','Ready for throws');
+  status.textContent=busy?tr('Registrerer…','Saving…'):connecting?tr('Kobler til…','Connecting…'):!online?fault||tr('Manuell scoring aktiv.','Manual scoring active.'):!c?tr('Venter på din tur','Waiting for your turn'):phase==='waiting'?(recoveryArm?tr('SEER tilbake – tøm skiven og trykk Start!','SEER restored – clear the board and press Start!'):tr('Venter på tom skive','Waiting for empty board')):phase==='review'?(calBoundary?tr('SEER rekalibrert – ta ut pilene og kontroller runden.','SEER recalibrated – remove darts and review the visit.'):autoReview&&boardReady&&!collecting&&resolved(c)?tr('Registrerer runden automatisk …','Submitting visit automatically …'):tr('Kontroller uavklarte piler','Check unresolved darts')):collecting?tr('Piluttak – venter på reset','Collecting – waiting for reset'):tr('Klar for kast','Ready for throws');
   if(perf)perf.domAt=clock();
   scheduleAuto();
  }
@@ -1403,14 +1425,14 @@ function makePanel(Core,args){
    vendor=await loadVendor();if(n!==ticket||stopped)return;showDebug();
    lobbyMetrics?.close();lobbyMetrics=Core.createLobbyMetrics(account.userId,mode);
    board=new vendor.AutoscoringBoard();seen=new Set();cal=null;retiredCal=new Set();lastCapture=null;recoverAfter=null;lastSubmitted=null;const s=Core.createSocket();socket=s;
-   s.on('connect',()=>{if(s!==socket)return;clearReconnect();online=true;connecting=false;lastPing=Date.now();clearTurn();details.open=false;Core.join(s,a.board);record('connected');sync()});
+   s.on('connect',()=>{if(s!==socket)return;clearReconnect();online=!boardRecovery;connecting=false;lastPing=Date.now();clearTurn();details.open=false;Core.join(s,a.board);recordIdentity();record('connected');sync()});
    s.on('ping',()=>{if(s===socket)lastPing=Date.now()});
-   s.on('board_status',input=>{if(s!==socket)return;const st=Core.readBoardStatus(input);if(st){lobbyMetrics?.status(st.status);record('board_status',{status:st.status,fault:st.fault,connected:st.connected,slow:st.slow,lastCalibrationAt:st.lastCalibrationAt});if(st.fault)stop(st.fault)}});
+   s.on('board_status',input=>{if(s!==socket)return;const st=Core.readBoardStatus(input);if(st){lobbyMetrics?.status(st.status);record('board_status',{status:st.status,fault:st.fault,connected:st.connected,slow:st.slow,lastCalibrationAt:st.lastCalibrationAt});if(st.fault)boardFault(st.fault);else if(boardRecovery&&(st.ready||st.slow&&st.connected===true&&st.lastCalibrationAt!==null&&st.problemCount===0))boardRecovered()}});
    // Rejoin only when no uncommitted visit is at risk.
    s.on('disconnect',()=>{if(s!==socket)return;
-     if(busy||phase==='review'||phase==='capture'&&(collecting||board.getTurn().dartsDetected>0||overrides.some(Boolean))){stop('disconnect');return}
+     if(visitAtRisk()){stop('disconnect');return}
      lobbyMetrics?.disconnect();online=false;connecting=true;clearTurn();record('reconnecting');sync();
-     clearReconnect();reconnectTimer=setTimeout(()=>{if(s===socket&&!online)stop('connect_error')},35000);
+     clearReconnect();reconnectTimer=setTimeout(()=>{if(s===socket&&!online&&!boardRecovery)stop('connect_error')},35000);
      if(!s.active)s.connect();
    });
    s.on('connect_error',()=>{if(s===socket&&reconnectTimer===null)stop('connect_error')});
@@ -1423,7 +1445,8 @@ function makePanel(Core,args){
      // The success notification is diagnostic: only a score payload can switch
      // the scoring generation. The server may replay this event on join.
    });
-   for(const e of ['join_refused','calibration-failed','board-calibration-error'])s.on(e,()=>{if(s===socket)stop(e)});
+   s.on('join_refused',()=>{if(s===socket)stop('join_refused')});
+   for(const e of ['calibration-failed','board-calibration-error'])s.on(e,()=>{if(s===socket)boardFault(e)});
    s.on('hand_detected',input=>{
      if(s!==socket||!online)return;
      const stamp=handCapture(input),lastReset=nsStamp(board.lastResetTime);
