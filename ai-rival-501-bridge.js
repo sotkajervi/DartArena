@@ -50,13 +50,16 @@ async function loadRival(id,{autoStart=false}={}){
   if(pe||!player?.username)throw Error('Fant ikke spilleren.');
   if(meError)throw Error('Kunne ikke hente din profil.');
   if(ve)throw Error('Kunne ikke lese spillerens registrerte runder.');
-  const selectedFormat=Number($('localFormat').value)||requestedFormat;
+   const names=await window.DartArenaProfileLink.resolve(db,[player,{...me,id:session.user.id}]);
+  const rivalName=names[player.id]||player.username;
+  const humanName=names[session.user.id]||me?.username||'Spiller';
+ const selectedFormat=Number($('localFormat').value)||requestedFormat;
   const model=Model.build(visits||[],E,{format:selectedFormat,doubleIn:selectedFormat===301});
-  window.DartArenaRivalProfile={id,name:player.username};
+  window.DartArenaRivalProfile={id,name:rivalName};
   B.visit=(remaining,config={})=>model.visit(remaining,{needsDoubleIn:config.doubleInPending===true});
   try{localStorage.setItem('dartarena-ai-rival-501-selected-player',id)}catch{}
   window.dispatchEvent(new Event('dartarena:rival-ready'));
-  $('localName1').value=me?.username||'Spiller';
+  $('localName1').value=humanName;
   $('localOpponentType').value='bot';
   $('localOpponentType').dispatchEvent(new Event('change',{bubbles:true}));
   $('localBotMode').value='standard';
@@ -65,7 +68,7 @@ async function loadRival(id,{autoStart=false}={}){
   $('localMode').dispatchEvent(new Event('change',{bubbles:true}));
   const best=$('localBestOf');
   if(autoStart&&[...best.options].some(o=>Number(o.value)===requestedLegs))best.value=String(requestedLegs);
-  currentSummary={name:player.username,visits:model.historyVisits,avg:model.historyAverage,level:model.estimatedAverage,checkouts:model.historyCheckouts,format:selectedFormat};
+  currentSummary={name:rivalName,visits:model.historyVisits,avg:model.historyAverage,level:model.estimatedAverage,checkouts:model.historyCheckouts,format:selectedFormat};
   renderSummary();
   if(start)start.disabled=false;
   if(autoStart&&$('localGame')?.hidden)form.requestSubmit();
@@ -80,7 +83,10 @@ async function init(){
  const {data,error}=await db.from('profiles').select('id,username').order('username');
  if(error)throw error;
  const profiles=(data||[]).filter(p=>p.id&&p.username&&!["d32a4234-68fa-4c94-a0b0-2aff4831344a","049fdb78-ee46-41cb-a25f-a48d90a028e5"].includes(p.id));
- selector.replaceChildren(new Option('Velg AI Rival…',''),...profiles.map(p=>new Option(p.username+(p.id===session.user.id?' (deg selv)':''),p.id)));
+ const names=await window.DartArenaProfileLink.resolve(db,profiles);
+ const shown=p=>names[p.id]||p.username;
+ profiles.sort((a,b)=>shown(a).localeCompare(shown(b),'nb'));
+ selector.replaceChildren(new Option('Velg AI Rival…',''),...profiles.map(p=>new Option(shown(p)+(p.id===session.user.id?' (deg selv)':''),p.id)));
  let saved='';try{saved=localStorage.getItem('dartarena-ai-rival-501-selected-player')||''}catch{}
  const initial=[playerId,saved].find(id=>profiles.some(p=>p.id===id))||'';
  if(initial){selector.value=initial;await loadRival(initial,{autoStart:!!playerId})}
