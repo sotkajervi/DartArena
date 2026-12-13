@@ -379,3 +379,37 @@ test('Public player uses native SEER even with stale legacy preference, without 
  h.firstVisit();timedHand(h,4);h.score(payload(5,0));h.runTimer(0);await h.flush();
  a.deepEqual(h.commits,[['S19','T19','T7']]);a.equal(h.events.length,0,'no Owner archive writes');
 });
+
+
+test('Native named logs keep game, opponent, date and short match identifier; old exports retain fallback',()=>{
+ const {logFilename}=require('../seer-core.js');
+ const data={events:[{event:'match_context',mode:'tournament',game:'501',opponent:'Mikael / Test',at:'2026-12-13T21:10:00.000Z',matchId:'12345678-0000-0000-0000-000000000000'}]};
+ a.equal(logFilename(data,'old.json'),'seer-helper-tournament-501-Mikael-Test-2026-12-13T21-10-00-000Z-12345678.json');
+ a.equal(logFilename({events:[]},'old.json'),'old.json');
+});
+
+test('Native idle board fault waits for health, ignores fault-period scoring and requires empty board confirmation',async()=>{
+ const h=await nativeHarness();
+ h.socket.fire('board_status',{status:'no_ping',board_connected:false,problems:[]});
+ a.ok(h.events.some(e=>e.event==='board_recovery_wait'&&e.reason==='board_offline'));
+ h.score(payload(1,1));h.score(payload(2,0));h.runTimer(0);await h.flush();a.equal(h.commits.length,0);
+ h.socket.fire('board_status',{status:'error',board_connected:true,problems:['calibration_failed']});
+ a.ok(h.events.some(e=>e.event==='board_recovery_status'&&e.reason==='calibration_error'));
+ h.socket.fire('board_status',{status:'in_game',board_connected:true,last_calibration_at:123,problems:[]});
+ a.ok(h.events.some(e=>e.event==='board_recovered_requires_start'));
+ h.score(payload(3,0));h.score(payload(4,1));a.equal(h.preview(),null);a.equal(h.get('saRearm').hidden,false);
+ h.get('saRearm').onclick();h.score(payload(5,1));h.score(payload(6,2));h.score(payload(7,3));h.score(payload(8,0));h.runTimer(0);await h.flush();a.equal(h.commits.length,1);
+});
+
+test('Native board fault during an occupied visit falls back to manual, no auto-commit',async()=>{
+ const h=await nativeHarness();h.firstVisit();
+ h.socket.fire('board_status',{status:'no_ping',board_connected:false,problems:[]});
+ a.equal(h.events.at(-1).event,'board_offline');a.equal(h.commits.length,0);
+ h.socket.fire('board_status',{status:'in_game',board_connected:true,last_calibration_at:123,problems:[]});h.score(payload(5,0));h.runTimer(0);await h.flush();a.equal(h.commits.length,0);
+});
+
+test('Native board recovery is bounded and does not resume after timeout',async()=>{
+ const h=await nativeHarness();h.socket.fire('board_status',{status:'error',board_connected:true,problems:[]});
+ h.runTimer(120000);a.equal(h.events.at(-1).event,'board_recovery_timeout');
+ h.socket.fire('board_status',{status:'in_game',board_connected:true,last_calibration_at:123,problems:[]});a.ok(!h.events.some(e=>e.event==='board_recovered_requires_start'));
+});
