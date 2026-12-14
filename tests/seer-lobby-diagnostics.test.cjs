@@ -13,3 +13,30 @@ test('missing timing is not zero and invalid records do not overwrite latest ses
 test('lobby diagnostics use existing documented status and ping, never score or send test commands',()=>{
  const fs=require('node:fs'),src=fs.readFileSync('seer-lobby-status.js','utf8');assert.doesNotMatch(src,/\.on\(['"]score['"]|\.emit\(/);assert.match(src,/if\(pingSeen\)/);assert.match(src,/25000/);assert.equal(Lobby.pingInfo({connection_type:'WiFi'}).connectionType,'WiFi');
 });
+
+test('lobby response warning does not change confirmed connection state',()=>{
+ const base={connected:true,connecting:false,health:{connected:true,ready:true,status:'idle'},lastPingAt:100000,now:101000};
+ assert.deepEqual(Lobby.presentation(base),{connection:'ready',response:'normal'});
+ for(const [status,response] of [['slow_event','slow'],['very_slow_event','very_slow']]){
+   const health={connected:true,ready:false,status,slow:true};
+   assert.deepEqual(Lobby.presentation({...base,health}),{connection:'ready',response});
+   assert.deepEqual(Lobby.presentation({...base,health:{...health,connected:null}}),{connection:'waiting',response});
+   assert.deepEqual(Lobby.presentation({...base,health,now:140000}),{connection:'stale',response:'unknown'});
+   assert.deepEqual(Lobby.presentation({...base,health,connected:false}),{connection:'offline',response:'unknown'});
+   assert.deepEqual(Lobby.presentation({...base,health,connecting:true}),{connection:'connecting',response:'unknown'});
+   assert.deepEqual(Lobby.presentation({...base,health,sleeping:true}),{connection:'sleeping',response:'unknown'});
+   assert.deepEqual(Lobby.presentation({...base,health:{...health,connected:false,fault:'board_offline'}}),{connection:'offline',response:'unknown'});
+   assert.deepEqual(Lobby.presentation({...base,health,fault:'calibration_error'}),{connection:'error',response:'unknown'});
+ }
+ assert.deepEqual(Lobby.presentation({...base,health:null}),{connection:'waiting',response:'unknown'});
+});
+test('collapsed lobby separates response text and color from connection',()=>{
+ const fs=require('node:fs'),html=fs.readFileSync('index.html','utf8'),src=fs.readFileSync('seer-lobby-status.js','utf8');
+ assert.match(html,/id="seerLobbyState"[^>]*>[^<]*<\/span><span id="seerLobbyResponseSummary"/);
+ assert.match(html,/data-state=ready\] #seerLobbyState\{color:#70e3aa/);
+ assert.match(html,/data-response=slow\] :is\(#seerLobbyResponseSummary,#seerLobbyResponse\)/);
+ assert.doesNotMatch(html,/data-state=(?:slow|very_slow)\] #seerLobbyState/);
+ assert.match(html,/seer-lobby-status\.js\?v=20261214-response1/);
+ assert.match(src,/box\.dataset\.state=connection/);
+ assert.match(src,/box\.dataset\.response=response/);
+});
