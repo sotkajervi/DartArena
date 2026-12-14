@@ -49,6 +49,12 @@
    if(health.ready&&health.connected===true&&lastPingAt)return 'ready';
    return 'waiting';
  }
+ // Keep reported response latency separate from confirmed connectivity.
+ function presentation(input){
+   const state=view(input),slow=state==='slow'||state==='very_slow';
+   const connection=state==='error'&&(input.fault==='board_offline'||input.health?.fault==='board_offline')?'offline':slow?(input.health?.connected===true?'ready':'waiting'):state;
+   return {connection,response:slow?state:state==='ready'?'normal':'unknown'};
+ }
  // Only one timeout; pointer movement updates the deadline without creating
  // a timer per event. No socket heartbeat or DOM mutation counts as activity.
  function idleController({now=Date.now,setTimer,clearTimer,onSleep,onWake,delay=300000}){
@@ -78,7 +84,8 @@
    const match=doc.getElementById('activeMatchCard'),waiting=doc.getElementById('activeWaitingRoomCard');
    if(!box||!lobby||!db)return;
    const $=id=>doc.getElementById(id),tr=(no,en)=>root.DartArenaI18n?.getLanguage?.()==='en'?en:no;
-   const labels={sleeping:['Hvilemodus · Venter på aktivitet','Sleep mode · Waiting for activity'],ready:['Tilkoblet · Klar','Connected · Ready'],slow:['Tilkoblet · Treg','Connected · Slow'],very_slow:['Tilkoblet · Svært treg','Connected · Very slow'],connecting:['Kobler til …','Connecting …'],waiting:['Venter på enhetsstatus','Waiting for board status'],offline:['Frakoblet','Disconnected'],stale:['Ingen fersk respons','No recent response'],error:['Enhets-/tilkoblingsfeil','Device / connection error']};
+   const labels={sleeping:['Hvilemodus · Venter på aktivitet','Sleep mode · Waiting for activity'],ready:['Tilkoblet','Connected'],connecting:['Kobler til …','Connecting …'],waiting:['Venter på enhetsstatus','Waiting for board status'],offline:['Frakoblet','Disconnected'],stale:['Ingen fersk respons','No recent response'],error:['Enhets-/tilkoblingsfeil','Device / connection error']};
+   const responseLabels={normal:['Normal respons','Normal response'],slow:['Treg respons','Slow response'],very_slow:['Svært treg respons','Very slow response'],unknown:['','']};
    let account=null,lobbyReady=false,epoch=0,socket=null,connecting=false,connected=false,health=null,ping=null,fault='',lastPingAt=null,pingSeen=false,timer=null,loading=false,test=null,testTimer=null;
    const idle=idleController({setTimer:(fn,ms)=>root.setTimeout(fn,ms),clearTimer:id=>root.clearTimeout(id),onSleep:()=>stop(),onWake:()=>{if(allowed())void refresh()}});
    const scripts=new Map();
@@ -103,11 +110,14 @@
    }
    function endTest(){if(testTimer!==null){root.clearTimeout(testTimer);testTimer=null}if(test)test.done=true;}
    function render(){
-     const state=view({connected,connecting,health,fault,lastPingAt,sleeping:idle.sleeping()});
-     box.dataset.state=state;
-     show('seerLobbyState',tr(...labels[state]));
+     const {connection,response}=presentation({connected,connecting,health,fault,lastPingAt,sleeping:idle.sleeping()});
+     box.dataset.state=connection;
+     box.dataset.response=response;
+     show('seerLobbyState',tr(...labels[connection]));
+     const responseText=tr(...responseLabels[response]);
+     show('seerLobbyResponseSummary',responseText);
      for(const el of box.querySelectorAll('[data-seer-no]')){const text=tr(el.dataset.seerNo,el.dataset.seerEn);if(el.textContent!==text)el.textContent=text}
-     show('seerLobbyResponse',health?.slow?health.status==='very_slow_event'?tr('Svært treg','Very slow'):tr('Treg','Slow'):health?.ready&&state==='ready'?tr('Normal','Normal'):'–');
+     show('seerLobbyResponse',responseText||'–');
      show('seerLobbyBoard',health?.connected===true?tr('På nett','Online'):health?.connected===false?tr('Frakoblet','Offline'):'–');
      show('seerLobbyCalibration',health?.fault==='calibration_error'||fault==='calibration_error'?tr('Feil','Error'):health?.lastCalibrationAt?tr('Sist godkjent','Last successful'):'–');
      show('seerLobbyCalTime',date(health?.lastCalibrationAt??ping?.lastCalibrationAt));show('seerLobbyPing',date(lastPingAt));show('seerLobbyThrow',date(health?.lastThrowAt));
@@ -124,7 +134,7 @@
      show('seerLobbySlowCount',metrics?.slow);show('seerLobbyDisconnects',metrics?.disconnects);
      show('seerLobbyConnectionType',ping?.connectionType);
      show('seerLobbyPingAge',lastPingAt?Math.max(0,Math.floor((Date.now()-lastPingAt)/1000))+' s':'–');
-     show('seerLobbyExplanation',health?.slow?tr('SEER rapporterer forsinkelse. God signalstyrke alene utelukker ikke treg opplasting.','SEER reports latency. Good signal alone does not rule out slow upload.'):tr('Målinger fra siste spilløkt, ikke en live hastighetstest.','Measurements from the latest session, not a live speed test.'));
+     show('seerLobbyExplanation',['slow','very_slow'].includes(response)?tr('SEER rapporterer forsinkelse. God signalstyrke alene utelukker ikke treg opplasting.','SEER reports latency. Good signal alone does not rule out slow upload.'):tr('Målinger fra siste spilløkt, ikke en live hastighetstest.','Measurements from the latest session, not a live speed test.'));
      const graph=$('seerLobbyGraph');if(graph&&typeof graph.replaceChildren==='function'){const a=metrics?.samples.map(s=>s.total).filter(Number.isFinite)||[],max=Math.max(1,...a);const key=a.join(',');if(graph.dataset.values!==key){graph.dataset.values=key;graph.replaceChildren(...a.map(v=>{const b=doc.createElement('i');b.style.height=Math.max(3,v/max*100)+'%';b.title=ms(v);return b}));}}
      show('seerLobbyTestResult',testMessage());
      if($('seerLobbyTest'))$('seerLobbyTest').disabled=!!test&&!test.done;
@@ -187,5 +197,5 @@
    for(const el of [lobby,match,waiting].filter(Boolean))observer.observe(el,{attributes:true,attributeFilter:['class','hidden']});
    db.auth.onAuthStateChange((event,session)=>{if(event==='SIGNED_OUT'||event==='USER_UPDATED'||event==='SIGNED_IN'&&account&&session?.user?.id!==account.userId){revoke();if(event!=='SIGNED_OUT')root.setTimeout(refresh,0)}});
  }
- return Object.freeze({boardInfo,pingInfo,view,idleController,summarize,boot});
+ return Object.freeze({boardInfo,pingInfo,view,presentation,idleController,summarize,boot});
 });
