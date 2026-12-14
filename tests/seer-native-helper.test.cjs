@@ -96,26 +96,26 @@ test('Debug trace retains first and last decisions and bounds log size',()=>{
 // game tokens and deterministic timers. All payloads are synthetic.
 async function nativeHarness({initialRest=501,actualRules=false,publicPlayer=false}={}){
  const base=require('../seer-core.js'),events=[],commits=[],confirmations=[],timers=new Map(),nodes=new Map();
- let seq=0,token={},rest=initialRest,preview=null,available=true;const created=[];const account={board:'synthetic',userId:'owner',...(publicPlayer?{isOwner:false}:{})};
+ let seq=0,token={},rest=initialRest,preview=null,available=true,now=Date.now(),locked=false,connectCount=0,joinCount=0;const created=[];const account={board:'synthetic',userId:'owner',...(publicPlayer?{isOwner:false}:{})};
  const element=()=>({hidden:false,disabled:false,open:false,textContent:'',dataset:{},classList:{toggle(){}},
    setAttribute(){},addEventListener(n,fn){this['on'+n]=fn},querySelector(){return element()},querySelectorAll(){return []},
    append(){},before(){},after(){},close(){this.open=false},showModal(){this.open=true}});
  const get=id=>{if(!nodes.has(id))nodes.set(id,element());return nodes.get(id)};
  const handlers=new Map();
- const socket={active:true,on:(n,fn)=>handlers.set(n,fn),connect(){handlers.get('connect')?.()},fire(n,p){handlers.get(n)?.(p)}};
+ const socket={active:true,on:(n,fn)=>handlers.set(n,fn),connect(){connectCount++;handlers.get('connect')?.()},disconnect(){handlers.get('disconnect')?.()},fire(n,p){handlers.get(n)?.(p)}};
  const core={...base,mountVisitPanel(){throw Error('legacy should not be selected')},
    buildCompactPanel:()=>get,createLogArchive:()=>({newSession:()=> 'synthetic',append:(_id,_seq,e)=>{events.push(e);return true}}),
-   confirmDialog:async(message)=>{confirmations.push(message);return true},createSocket:()=>socket,closeSocket(){},join(){},loadDependencies:async()=>{},renderConnectionStatus(){}};
+   confirmDialog:async(message)=>{confirmations.push(message);return true},createSocket:()=>socket,closeSocket(){},join(){joinCount++},loadDependencies:async()=>{},renderConnectionStatus(){}};
  const document={currentScript:{src:'https://dartarena.test/seer-core.js'},createElement:()=>{const el=element();created.push(el);return el}};
  const location={href:'https://dartarena.test/local-head-to-head.html',pathname:'/local-head-to-head.html',search:''};
  const win={document,DartArenaSeerCore:core,DartArenaSeerPayloadHelper:w.DartArenaSeerPayloadHelper,
    DartArenaSeerAccount:{load:async()=>publicPlayer?null:account,loadPlayer:async()=>account},localStorage:{getItem:()=>publicPlayer?'legacy':'helper'},
    crypto:{getRandomValues:x=>x.fill(1)},addEventListener(){}};
  const adapter=fs.readFileSync('seer-core.js','utf8').split('// Owner-only native Payload Helper pilot. Legacy CommonJS API remains unchanged.')[1];
- vm.runInNewContext(adapter,{window:win,document,location,localStorage:win.localStorage,URL,URLSearchParams,structuredClone,queueMicrotask,
+ vm.runInNewContext(adapter,{window:win,document,location,localStorage:win.localStorage,URL,URLSearchParams,structuredClone,queueMicrotask,Date:class extends Date{static now(){return now}},
    setTimeout:(fn,delay)=>{timers.set(++seq,{fn,delay});return seq},clearTimeout:id=>timers.delete(id),setInterval:()=>0,clearInterval(){}});
  const panel=win.DartArenaSeerCore.mountVisitPanel({element:element(),account,logPrefix:'dartarena-seer-local-x01',
-   db:{auth:{onAuthStateChange(){}}},context:()=>available?{state:token,rest,stage:'local-x01-501'}:null,layout(){},
+   db:{auth:{onAuthStateChange(){}}},context:()=>available?{state:token,rest,stage:'local-x01-501'}:null,layout(active,pending){locked=!!(active||pending)},
    resolveResult:(c,h,tracked,missOnly)=>actualRules?require('../seer-live-501.js').removedVisit(c.rest,h,tracked,missOnly):h.every(Boolean)?{hits:h,assumed:[]}:null,
    renderPreview:p=>{preview=p},commit:async(expected,h)=>{a.equal(expected,token);commits.push(Array.from(h));rest-=h.reduce((n,v)=>n+base.points(v),0);token={};return true}});
  await panel.connect();
@@ -125,7 +125,7 @@ async function nativeHarness({initialRest=501,actualRules=false,publicPlayer=fal
  const firstVisit=()=>{score(payload(0,0));for(let i=1;i<=3;i++)score(payload(i,i))};
  const manualVisit=async()=>{firstVisit();get('saEnd').onclick();await flush();get('saSaveEdit').onclick();await flush();a.equal(commits.length,1)};
  const newDart=i=>{const p=payload(i,1);for(const d of p.slice(2))if(d.dx){d.dx+=350;d.dy+=250;d.bbx+=350;d.bby+=250}return p};
- return {events,commits,confirmations,get,score,socket,runTimer,flush,firstVisit,manualVisit,newDart,created,preview:()=>preview,changeContext(){token={}},setAvailable(v){available=v}};
+ return {events,commits,confirmations,get,score,socket,runTimer,flush,firstVisit,manualVisit,newDart,created,preview:()=>preview,changeContext(){token={}},setAvailable(v){available=v},locked:()=>locked,advance(ms){now+=ms;panel.sync()},counts:()=>({connectCount,joinCount}),pendingTimers:()=>[...timers.values()].map(t=>t.delay),stop:()=>panel.stop()};
 }
 
 test('Native completed visit survives silent calibration and auto-submits only after verified reset',async()=>{
@@ -198,8 +198,10 @@ test('Native pending recovery cannot cross an authoritative game token change',a
 
 test('Native idle disconnect can rejoin but occupied disconnect falls back to manual',async()=>{
  const h=await nativeHarness();h.socket.fire('disconnect');
- a.ok(h.events.some(e=>e.event==='reconnecting'));h.socket.fire('connect');h.firstVisit();
- h.socket.fire('disconnect');a.equal(h.events.at(-1).event,'disconnect');
+ a.ok(h.events.some(e=>e.event==='reconnecting'));a.equal(h.locked(),false);
+ h.socket.fire('connect');a.equal(h.locked(),false);h.socket.fire('board_status',{status:'in_game',board_connected:true,last_calibration_at:123,problems:[]});
+ h.get('saRearm').onclick();h.firstVisit();
+ h.socket.fire('disconnect');a.equal(h.events.at(-1).event,'disconnect');a.equal(h.locked(),false);
 });
 
 test('Native verified reset commits two detected darts plus a bounce-out without confirmation',async()=>{
@@ -412,4 +414,46 @@ test('Native board recovery is bounded and does not resume after timeout',async(
  const h=await nativeHarness();h.socket.fire('board_status',{status:'error',board_connected:true,problems:[]});
  h.runTimer(120000);a.equal(h.events.at(-1).event,'board_recovery_timeout');
  h.socket.fire('board_status',{status:'in_game',board_connected:true,last_calibration_at:123,problems:[]});a.ok(!h.events.some(e=>e.event==='board_recovered_requires_start'));
+});
+
+const healthyRecovery={status:'in_game',board_connected:true,last_calibration_at:123,problems:[]};
+test('Native transport recovery leaves manual scoring available until healthy board and explicit Start',async()=>{
+ const h=await nativeHarness();h.score(payload(0,0));h.socket.fire('disconnect');
+ a.equal(h.locked(),false);a.equal(h.pendingTimers().filter(n=>n===120000).length,1);
+ h.socket.fire('board_status',healthyRecovery);a.equal(h.get('saRearm').hidden,true,'stale health before transport join');
+ h.socket.fire('connect_error');h.socket.fire('connect');a.equal(h.locked(),false);
+ h.socket.fire('board_status',{...healthyRecovery,board_connected:undefined});a.equal(h.get('saRearm').hidden,true);
+ h.socket.fire('board_status',healthyRecovery);a.equal(h.get('saRearm').hidden,false);a.equal(h.locked(),false);
+ h.changeContext();h.score(payload(3,3));h.socket.fire('hand_detected');h.score(payload(4,0));
+ h.runTimer(0);await h.flush();a.equal(h.commits.length,0);a.equal(h.get('saRearm').hidden,false);
+ h.get('saRearm').onclick();a.equal(h.locked(),true);
+ h.score(payload(2,1));a.ok(h.events.some(e=>e.event==='score'&&e.decision==='recovery_outdated'));
+ h.score(payload(5,1));h.score(payload(6,2));h.score(payload(7,3));h.score(payload(8,0));h.runTimer(0);await h.flush();
+ a.equal(h.commits.length,1);
+});
+test('Native heartbeat timeout reopens transport once, remains manual until board is healthy',async()=>{
+ const h=await nativeHarness();h.advance(35001);
+ a.deepEqual(h.counts(),{connectCount:2,joinCount:2});a.equal(h.locked(),false);
+ a.ok(h.events.some(e=>e.event==='board_recovery_wait'&&e.reason==='heartbeat_timeout'));
+ h.advance(35001);a.deepEqual(h.counts(),{connectCount:2,joinCount:2});
+ h.socket.fire('board_status',healthyRecovery);a.equal(h.locked(),false);
+ h.get('saRearm').onclick();a.equal(h.locked(),true);
+});
+test('Native overlapping transport and calibration failures retain one bounded recovery deadline',async()=>{
+ const h=await nativeHarness();h.socket.fire('disconnect');h.socket.fire('connect');h.socket.fire('calibration-failed');
+ h.socket.fire('disconnect');h.socket.fire('connect_error');
+ a.equal(h.pendingTimers().filter(n=>n===120000).length,1);
+ h.runTimer(120000);a.equal(h.events.at(-1).event,'board_recovery_timeout');a.equal(h.locked(),false);
+ h.socket.fire('connect');h.socket.fire('board_status',healthyRecovery);a.equal(h.locked(),false);
+ a.ok(!h.events.some(e=>e.event==='board_recovered_requires_start'));
+});
+test('Native explicit disconnect cancels recovery and ignores late reconnect callbacks',async()=>{
+ const h=await nativeHarness();h.socket.fire('disconnect');h.get('saManual').onclick();
+ a.equal(h.pendingTimers().filter(n=>n===120000).length,0);h.socket.fire('connect');h.socket.fire('board_status',healthyRecovery);
+ a.equal(h.locked(),false);a.equal(h.events.at(-1).event,'manual_disconnect');
+});
+test('Native idle calibration fault in a score payload uses the same recovery guard',async()=>{
+ const h=await nativeHarness();const p=payload(1,0);p[1].has_calibration_error=true;h.score(p);
+ a.ok(h.events.some(e=>e.event==='board_recovery_wait'&&e.reason==='calibration_error'));a.equal(h.locked(),false);
+ h.socket.fire('board_status',healthyRecovery);a.equal(h.get('saRearm').hidden,false);a.equal(h.locked(),false);
 });
