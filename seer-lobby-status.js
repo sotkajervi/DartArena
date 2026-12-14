@@ -52,6 +52,7 @@
  // Keep reported response latency separate from confirmed connectivity.
  function presentation(input){
    const state=view(input),slow=state==='slow'||state==='very_slow';
+   if(slow&&input.health?.connected===false)return {connection:'offline',response:'unknown'};
    const connection=state==='error'&&(input.fault==='board_offline'||input.health?.fault==='board_offline')?'offline':slow?(input.health?.connected===true?'ready':'waiting'):state;
    return {connection,response:slow?state:state==='ready'?'normal':'unknown'};
  }
