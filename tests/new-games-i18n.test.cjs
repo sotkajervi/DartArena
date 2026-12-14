@@ -177,7 +177,7 @@ test('SEER lobby status distinguishes device readiness, response and real signal
  assert.match(js,/s\.removeAllListeners\(\);s\.disconnect\(\)/);
  assert.doesNotMatch(js,/\.on\(['"]score['"]/);
  assert.match(html,/id="seerLobbyInfo" class="card" hidden/);
- assert.match(html,/seer-lobby-status\.js\?v=20261213-diagnostics2/);
+ assert.match(html,/seer-lobby-status\.js\?v=20261214-response1/);
 });
 
 test('SEER Cricket maps physical darts, preserves order and stops on an actual winning dart',()=>{
