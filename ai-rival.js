@@ -88,7 +88,7 @@ async function loadModel(id){
   const format=Number($('rivalFormat').value);
   const trained=window.DartArenaRivalModel.build(data||[],window.DartArenaLocalH2HEngine,{format,doubleIn:format===301});
   model={...modelFrom(data||[]),count:trained.historyVisits,checkoutCount:trained.historyCheckouts,avg:trained.historyAverage};
-  modelSummary={username:modelPlayer.username,visits:trained.historyVisits,historyAverage:trained.historyAverage,format,estimatedAverage:trained.estimatedAverage,checkouts:trained.historyCheckouts};
+  modelSummary={username:modelPlayer.displayName,visits:trained.historyVisits,historyAverage:trained.historyAverage,format,estimatedAverage:trained.estimatedAverage,checkouts:trained.historyCheckouts};
   renderModelSummary();
  }catch(e){model=null;$('rivalModel').textContent=e.message||'Kunne ikke bygge AI-modellen.';return}
  $('rivalStart').disabled=false;
@@ -96,8 +96,8 @@ async function loadModel(id){
 function initPlayerPicker(){
  const root=$('rivalPicker'),sel=$('rivalPlayer'),trigger=$('rivalPickerTrigger'),pop=$('rivalPickerPop'),search=$('rivalPickerSearch'),list=$('rivalPickerList'),empty=$('rivalPickerEmpty');
  if(!root||!sel||!trigger||!pop||!search||!list||!empty||!profiles.length)return;
- const ordered=[...profiles].sort((a,b)=>Number(b.id===me)-Number(a.id===me)||a.username.localeCompare(b.username,inEnglish()?'en':'nb'));
- const name=p=>p.username+(p.id===me?(inEnglish()?' (yourself)':' (deg selv)'):'');
+ const ordered=[...profiles].sort((a,b)=>Number(b.id===me)-Number(a.id===me)||a.displayName.localeCompare(b.displayName,inEnglish()?'en':'nb'));
+ const name=p=>p.displayName+(p.id===me?(inEnglish()?' (yourself)':' (deg selv)'):'');
  const sync=()=>{$('rivalPickerValue').textContent=name(profiles.find(p=>p.id===sel.value)||ordered[0]);};
  function close(focus=false){pop.hidden=true;trigger.setAttribute('aria-expanded','false');if(focus)trigger.focus();}
  function renderRows(){
@@ -105,7 +105,7 @@ function initPlayerPicker(){
   const matches=ordered.filter(p=>name(p).toLocaleLowerCase().includes(q));
   list.replaceChildren(...matches.map(p=>{
    const row=document.createElement('button');row.type='button';row.className='rival-picker-row';row.setAttribute('aria-pressed',String(p.id===sel.value));
-   const initials=document.createElement('span');initials.className='rival-picker-initials';initials.setAttribute('aria-hidden','true');initials.textContent=p.username.trim().split(/\s+/).slice(0,2).map(s=>Array.from(s)[0]||'').join('').toUpperCase();
+   const initials=document.createElement('span');initials.className='rival-picker-initials';initials.setAttribute('aria-hidden','true');initials.textContent=p.displayName.trim().split(/\s+/).slice(0,2).map(s=>Array.from(s)[0]||'').join('').toUpperCase();
    const label=document.createElement('span');label.textContent=name(p);row.append(initials,label);
    row.addEventListener('click',()=>{const changed=sel.value!==p.id;sel.value=p.id;sync();close(true);if(changed)sel.dispatchEvent(new Event('change',{bubbles:true}));});return row;
   }));empty.hidden=matches.length!==0;
@@ -139,7 +139,9 @@ async function init(){
  const {data,error}=await db.from('profiles').select('id,username').order('username');
  if(error){notice('Kunne ikke hente spillere: '+error.message);return}
  profiles=(data||[]).filter(p=>p.username&&!["d32a4234-68fa-4c94-a0b0-2aff4831344a","049fdb78-ee46-41cb-a25f-a48d90a028e5"].includes(p.id));
- const sel=$('rivalPlayer');sel.replaceChildren(...profiles.map(p=>{const o=document.createElement('option');o.value=p.id;o.textContent=p.username+(p.id===me?' (deg selv)':'');return o}));
+ const names=await window.DartArenaProfileLink.resolve(db,profiles);
+ profiles=profiles.map(p=>({...p,displayName:names[p.id]||p.username}));
+ const sel=$('rivalPlayer');sel.replaceChildren(...profiles.map(p=>{const o=document.createElement('option');o.value=p.id;o.textContent=p.displayName+(p.id===me?' (deg selv)':'');return o}));
  sel.value=profiles.some(p=>p.id===me)?me:profiles[0]?.id||'';
  initPlayerPicker();
  if(sel.value)await loadModel(sel.value);
