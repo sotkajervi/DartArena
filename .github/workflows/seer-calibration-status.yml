@@ -1,0 +1,18 @@
+name: Owner calibration status
+on:
+  pull_request:
+    paths: ['owner-seer-test.js','owner-seer-test.html','owner-seer-v2.html','seer-calibration-status.js','tests/seer-calibration-status.test.cjs','.github/workflows/seer-calibration-status.yml']
+  push:
+    branches: [main]
+    paths: ['owner-seer-test.js','owner-seer-test.html','owner-seer-v2.html','seer-calibration-status.js','tests/seer-calibration-status.test.cjs','.github/workflows/seer-calibration-status.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check owner-seer-test.js && node --test tests/seer-calibration-status.test.cjs tests/seer-visit.test.cjs
