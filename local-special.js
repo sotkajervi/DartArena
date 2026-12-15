@@ -295,6 +295,7 @@ function renderSpecialTarget(){
  $('specialHalfTargetHint').textContent=hints[rule]??(rule===41?tr('Nøyaktig 41 med tre treff','Exactly 41 with three scoring darts'):tr('Kun dette tallet teller','Only this number counts'));
 }
 function renderPad(){
+ w.DartArenaManualDarts?.sync();
  renderSpecialTarget();
  if(state.status!=='playing'){dom.controls.replaceChildren();return}
  const game=mode();let contents='';
@@ -304,6 +305,13 @@ function renderPad(){
  else if(game==='sixty_one')contents=sixtyPad();
  else if(game==='x01')contents=chicagoPad();
  dom.controls.innerHTML=contents;
+ if(game==='x01')w.DartArenaManualDarts?.mount({input:$('specialX01'),
+   context:()=>!seerLocked&&!newGamePending&&state?.status==='playing'&&!state.paused&&mode()==='x01'&&dom.checkout.hidden?{token:state,rest:state.scores[state.turn],opening:state.stage===1&&!state.entered[state.turn]}:null,
+   submit(ctx,p){if(state!==ctx.token||seerLocked||newGamePending||!dom.checkout.hidden)return false;
+     commit(()=>E.submit(state,{score:p.score,bust:p.kind==='bust',doubleIn:p.options.doubleInConfirmed===true,...(p.kind==='checkout'?{darts:p.darts,doubleConfirmed:true}:{})}),p.kind==='bust'?'BUST':p.kind==='checkout'?'Checkout '+p.score:'Score registrert.');
+     return state!==ctx.token;
+   }
+ });
  const usual=['cricket','half','jdc'].includes(game);
  dom.selected.parentElement.hidden=!usual;
  dom.submit.hidden=!usual;dom.remove.hidden=!usual;dom.miss.hidden=!['cricket','half'].includes(game);
@@ -580,7 +588,7 @@ async function newGame(){
 }
 $('specialNew').addEventListener('click',newGame);$('specialAgain').addEventListener('click',newGame);
 document.addEventListener('keydown',event=>{
- if(newGamePending||w.DartArenaDialog?.isOpen()||seerLocked||event.ctrlKey||event.altKey||event.metaKey||event.isComposing||!state||state.status!=='playing')return;
+ if(w.DartArenaManualDarts?.isOpen()||newGamePending||w.DartArenaDialog?.isOpen()||seerLocked||event.ctrlKey||event.altKey||event.metaKey||event.isComposing||!state||state.status!=='playing')return;
  if(event.repeat&&(mode()==='sixty_one'||(mode()==='half'&&E.halfRule(state)===41))){event.preventDefault();return}
  if(!dom.checkout.hidden){
    if(event.key==='Escape'){event.preventDefault();dom.checkout.hidden=true}
