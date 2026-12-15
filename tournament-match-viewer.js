@@ -231,7 +231,7 @@ async function loadLive(){
 async function boot(){
   const {data:{session}}=await db.auth.getSession();if(!session||!tournamentMatchId)return location.replace('./');
   const {data,error}=await db.from('tournament_matches').select('*').eq('id',tournamentMatchId).single();if(error||!data)return location.replace('./');tm=data;tournamentId=tm.tournament_id;
-  const {data:profiles}=await db.from('profiles').select('id,username').in('id',[tm.player1_id,tm.player2_id].filter(Boolean));names=Object.fromEntries((profiles||[]).map(p=>[p.id,p.username]));render();
+  const {data:profiles}=await db.from('profiles').select('id,username').in('id',[tm.player1_id,tm.player2_id].filter(Boolean));names=window.DartArenaProfileLink?.resolve?await window.DartArenaProfileLink.resolve(db,profiles||[],{fresh:true}):Object.fromEntries((profiles||[]).map(p=>[p.id,p.username]));render();
   if(tm.status==='live'&&tm.live_match_id){await loadLive();await setupMedia(session)}
   tournamentChannel=db.channel(`spectator-tm-${tournamentMatchId}`).on('postgres_changes',{event:'UPDATE',schema:'public',table:'tournament_matches',filter:`id=eq.${tournamentMatchId}`},p=>{tm=p.new;render();queueViewerStatsRefresh()}).subscribe();
 }

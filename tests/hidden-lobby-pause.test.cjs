@@ -48,6 +48,6 @@ test('existing challenge realtime and one-second visible fallback remain',()=>{
  assert.match(reconcile,/if\(busy\|\|document.hidden\)return/);
  assert.match(reconcile,/setInterval\(\(\)=>reconcile\(false\),1000\)/);
  const h=fs.readFileSync('index.html','utf8');
- assert.match(h,/app\.js\?v=20261130-visible1/);
+ const appVersion=h.match(/app\.js\?v=(\d{8})-[\w-]+/);assert.ok(appVersion);assert.ok(appVersion[1]>='20261130');
  assert.match(h,/lobby-presence\.js\?v=20261130-visible1/);
 });
