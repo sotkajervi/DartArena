@@ -19,10 +19,22 @@ async function readSeerMode(token){
  finally{setSeerButtons()}
 }
 for(const b of seerButtons)b.onclick=async()=>{
- const mode=b.dataset.seerMode,token=serial;
+ const mode=b.dataset.seerMode,token=serial,user=verifiedUser,previousMode=seerMode;
  if(!seerOwner||seerBusy||!seerMode||mode===seerMode||!['owner_only','pilot','public'].includes(mode))return;
- if(!w.confirm(mode==='public'?tr('Åpne SEER for alle registrerte brukere?','Open SEER to all registered users?'):mode==='owner_only'?tr('Stenge SEER for alle unntatt Owner?','Disable SEER for everyone except Owner?'):tr('Bytte til pilotmodus?','Switch to pilot mode?')))return;
- seerBusy=true;setSeerButtons();try{const {data,error}=await db.rpc('set_seer_access_mode',{p_mode:mode});if(error||data!==mode)throw Error('Unconfirmed change');await readSeerMode(token)}catch{await readSeerMode(token);if(token===serial&&seerOwner)seerStatus.textContent+=tr(' · Endring kunne ikke bekreftes.',' · Change could not be confirmed.')}finally{seerBusy=false;setSeerButtons()}
+ const dialog=w.DartArenaDialog;
+ if(!dialog?.confirm){seerStatus.textContent=tr('Bekreftelsesdialogen er ikke tilgjengelig. Oppdater siden. Ingen endring gjort.','Confirmation dialog unavailable. Refresh the page. No change made.');return}
+ const options={
+  public:{title:tr('Åpne SEER Public Beta','Open SEER Public Beta'),message:tr('Vil du åpne SEER for alle registrerte brukere? Du kan når som helst stenge tilgangen igjen i Admin Center.','Open SEER to all registered users? You can close access again at any time in Admin Center.'),confirmText:tr('Åpne beta','Open beta'),tone:'info'},
+  pilot:{title:tr('Bytt til pilotmodus','Switch to pilot mode'),message:tr('Public Beta stenges. Kun Owner og brukere med gyldig pilottilgang kan bruke SEER.','Public Beta closes. Only Owner and users with valid pilot access can use SEER.'),confirmText:tr('Aktiver pilotmodus','Enable pilot mode'),tone:'warning'},
+  owner_only:{title:tr('Aktiver nødstopp','Activate emergency stop'),message:tr('SEER-tilgangen stenges for alle unntatt Owner. Berørte spillere må fortsette med manuell scoring.','SEER access closes for everyone except Owner. Affected players must continue with manual scoring.'),confirmText:tr('Aktiver nødstopp','Activate emergency stop'),tone:'danger'}
+ }[mode];
+ seerBusy=true;setSeerButtons();
+ try{
+  let accepted=false;
+  try{accepted=await dialog.confirm(options.message,{title:options.title,confirmText:options.confirmText,cancelText:tr('Avbryt','Cancel'),tone:options.tone,kicker:'DARTARENA · SEER'})}catch{if(token===serial&&seerOwner)seerStatus.textContent=tr('Bekreftelsesdialogen kunne ikke åpnes. Ingen endring gjort.','Could not open confirmation dialog. No change made.');return}
+  if(accepted!==true||token!==serial||!seerOwner||verifiedUser!==user||seerMode!==previousMode)return;
+  try{const {data,error}=await db.rpc('set_seer_access_mode',{p_mode:mode});if(error||data!==mode)throw Error('Unconfirmed change');await readSeerMode(token)}catch{await readSeerMode(token);if(token===serial&&seerOwner)seerStatus.textContent+=tr(' · Endring kunne ikke bekreftes.',' · Change could not be confirmed.')}
+ }finally{seerBusy=false;setSeerButtons()}
 };
 async function check(expectedUser){
  const token=++serial;

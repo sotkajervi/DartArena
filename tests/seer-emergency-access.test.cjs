@@ -84,5 +84,33 @@ test('Staged control starts in pilot mode, requires Owner and preserves expiring
  a.match(s,/alter publication supabase_realtime add table seer_access_private\.access_control/);
  const h=fs.readFileSync('admin-center.html','utf8'),j=fs.readFileSync('admin-center.js','utf8');
  for(const mode of ['owner_only','pilot','public'])a.match(h,new RegExp('data-seer-mode="'+mode+'" disabled'));
- a.match(j,/seerOwner=o\.data===true/);a.match(j,/w\.confirm\(/);
+ a.match(j,/seerOwner=o\.data===true/);a.match(j,/await dialog\.confirm\(/);a.doesNotMatch(j,/w\.confirm\(/);
+});
+
+function adminDialogFixture({owner=true,dialogAvailable=true}={}){
+ const vm=require('node:vm'),calls=[],dialogs=[],buttons=['owner_only','pilot','public'].map(mode=>({dataset:{seerMode:mode},disabled:true,setAttribute(){}}));
+ const panel={hidden:true},status={textContent:''},control={hidden:true,querySelectorAll:()=>buttons},els={daAdminCenterContent:panel,daSeerAccessStatus:status,daSeerAccessControl:control};
+ let mode='pilot',notify,answer;
+ const db={auth:{getSession:async()=>({data:{session:{user:{id:'owner'}}}}),onAuthStateChange(fn){notify=fn}},rpc:async(name,args)=>{calls.push([name,args]);if(name==='is_owner')return {data:owner};if(name==='is_admin')return {data:true};if(name==='seer_access_mode')return {data:mode};if(name==='set_seer_access_mode'){mode=args.p_mode;return {data:mode}}throw Error(name)}};
+ const window={supabase:{},DartArenaSupabaseClient:db,DartArenaI18n:{getLanguage:()=>'en'},addEventListener(){},location:{replace(){}}};
+ if(dialogAvailable)window.DartArenaDialog={confirm(message,options){dialogs.push({message,options});return new Promise(resolve=>answer=resolve)}};
+ vm.runInNewContext(fs.readFileSync('admin-center.js','utf8'),{window,document:{getElementById:id=>els[id]||null,addEventListener(){}},setTimeout});
+ return {buttons,calls,dialogs,status,ready:()=>window.DartArenaAdminCenter.prepare('owner'),answer:v=>answer(v),signOut:()=>notify('SIGNED_OUT'),get mode(){return mode}};
+}
+test('SEER access changes use DA confirmation, serialize clicks, and leave mode unchanged on cancel',async()=>{
+ const f=adminDialogFixture();await f.ready();await flush();
+ const publicBtn=f.buttons[2],pending=publicBtn.onclick();await flush();
+ a.equal(f.dialogs[0].options.confirmText,'Open beta');a.equal(f.dialogs[0].options.cancelText,'Cancel');a.equal(f.dialogs[0].options.tone,'info');
+ a.ok(f.buttons.every(b=>b.disabled));await f.buttons[0].onclick();a.equal(f.dialogs.length,1);
+ a.equal(f.calls.filter(c=>c[0]==='set_seer_access_mode').length,0);f.answer(false);await pending;a.equal(f.mode,'pilot');a.equal(publicBtn.disabled,false);
+ const accepted=publicBtn.onclick();f.answer(true);await accepted;a.equal(f.mode,'public');
+ const stop=f.buttons[0].onclick();a.equal(f.dialogs.at(-1).options.tone,'danger');f.answer(true);await stop;a.equal(f.mode,'owner_only');
+ const pilot=f.buttons[1].onclick();a.equal(f.dialogs.at(-1).options.tone,'warning');f.answer(true);await pilot;a.equal(f.mode,'pilot');
+});
+test('Missing modal, non-owner, and sign-out during confirmation cannot change access',async()=>{
+ for(const opts of [{owner:false},{dialogAvailable:false}]){
+  const f=adminDialogFixture(opts);await f.ready();await flush();await f.buttons[2].onclick();a.equal(f.mode,'pilot');a.equal(f.dialogs.length,0);
+ }
+ const f=adminDialogFixture();await f.ready();await flush();const pending=f.buttons[2].onclick();f.signOut();f.answer(true);await pending;
+ a.equal(f.mode,'pilot');a.equal(f.calls.filter(c=>c[0]==='set_seer_access_mode').length,0);
 });
