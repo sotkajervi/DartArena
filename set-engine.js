@@ -150,7 +150,7 @@ function boot(state){
    if(offline()){message('Ingen nettforbindelse. Vent til forbindelsen er tilbake.');return}
    if(uncertain&&!uncertain.verified){message('Venter på bekreftet kampstatus. Kastet sendes ikke på nytt.');return}
    const raw=String(auto?auto.score:input.value??'').trim(),n=Number(raw);
-   const emptyBust=!auto&&allowEmptyBust&&!raw;
+   const emptyBust=!auto&&allowEmptyBust&&!raw&&!input.validity?.badInput;
    if((!raw&&!emptyBust)||!Number.isInteger(n)||n<0||n>180){message('Skriv en gyldig score fra 0 til 180.');return}
    const before=current(),expected=revision(before);
    if(!expected){message('Kampstatus mangler. Prøv igjen.');log('no_revision');return}
