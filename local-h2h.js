@@ -116,7 +116,7 @@ function focusScore(){
   const id=state.id;
   // A click on Registrer can change focus after submit; restore it after the event.
   setTimeout(()=>{
-    if(seerLive?.active()||!state||state.id!==id||!canEnterHumanScore()||ui.scoreForm.hidden)return;
+    if(window.DartArenaManualDarts?.isOpen()||seerLive?.active()||!state||state.id!==id||!canEnterHumanScore()||ui.scoreForm.hidden)return;
     ui.score.focus({preventScroll:true});ui.score.select();
   },0);
 }

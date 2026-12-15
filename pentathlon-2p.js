@@ -1584,6 +1584,7 @@
             const target=entry.querySelector('.special-target')||anchor;
             if(mount.parentElement!==entry)target.after(mount);
           }else if(mount.parentElement!==$('pentaGame'))$('pentaGame').insertBefore(mount,$('pentaGame').querySelector('.penta-layout'));
+          window.DartArenaManualDarts?.sync();
         },
         commit(expected,hits){
           if(context()?.state!==expected)return false;
