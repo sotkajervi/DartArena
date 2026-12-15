@@ -97,7 +97,7 @@ function initPlayerPicker(){
  const root=$('rivalPicker'),sel=$('rivalPlayer'),trigger=$('rivalPickerTrigger'),pop=$('rivalPickerPop'),search=$('rivalPickerSearch'),list=$('rivalPickerList'),empty=$('rivalPickerEmpty');
  if(!root||!sel||!trigger||!pop||!search||!list||!empty||!profiles.length)return;
  const ordered=[...profiles].sort((a,b)=>Number(b.id===me)-Number(a.id===me)||a.displayName.localeCompare(b.displayName,inEnglish()?'en':'nb'));
- const name=p=>p.displayName+(p.id===me?(inEnglish()?' (yourself)':' (deg selv)'):'');
+ const name=p=>window.DartArenaRivalDirectory.label(p,me,inEnglish());
  const sync=()=>{$('rivalPickerValue').textContent=name(profiles.find(p=>p.id===sel.value)||ordered[0]);};
  function close(focus=false){pop.hidden=true;trigger.setAttribute('aria-expanded','false');if(focus)trigger.focus();}
  function renderRows(){
@@ -136,12 +136,18 @@ async function init(){
   const link=$('rivalTrainingReview');
   if(link&&isOwner===true&&!roleError){link.hidden=false;link.style.display='inline-flex'}
  }catch{} // A missing/denied role check leaves the Owner control hidden.
- const {data,error}=await db.from('profiles').select('id,username').order('username');
- if(error){notice('Kunne ikke hente spillere: '+error.message);return}
- profiles=(data||[]).filter(p=>p.username&&!["d32a4234-68fa-4c94-a0b0-2aff4831344a","049fdb78-ee46-41cb-a25f-a48d90a028e5"].includes(p.id));
- const names=await window.DartArenaProfileLink.resolve(db,profiles);
- profiles=profiles.map(p=>({...p,displayName:names[p.id]||p.username}));
- const sel=$('rivalPlayer');sel.replaceChildren(...profiles.map(p=>{const o=document.createElement('option');o.value=p.id;o.textContent=p.displayName+(p.id===me?' (deg selv)':'');return o}));
+ const directory=window.DartArenaRivalDirectory;
+ const sel=$('rivalPlayer');
+ try{profiles=await directory.load(db,window.DartArenaProfileLink.resolve)}catch{
+  sel.replaceChildren(new Option(inEnglish()?'Unable to load players':'Kunne ikke laste spillere',''));sel.disabled=true;
+  notice(inEnglish()?'Could not load 501 averages. Refresh to retry.':'Kunne ikke laste 501-snitt. Oppdater siden for å prøve igjen.');$('rivalModel').textContent='';return;
+ }
+ if(!profiles.length){
+  sel.replaceChildren(new Option(inEnglish()?'No players with a 501 average':'Ingen spillere med 501-snitt',''));sel.disabled=true;
+  $('rivalModel').textContent=inEnglish()?'Players appear after completing eligible 501 matches.':'Spillere vises når de har fullført tellende 501-kamper.';return;
+ }
+ sel.replaceChildren(...profiles.map(p=>new Option(directory.label(p,me,inEnglish()),p.id)));
+ document.addEventListener('dartarena:languagechange',()=>{for(const o of sel.options){const p=profiles.find(row=>row.id===o.value);if(p)o.textContent=directory.label(p,me,inEnglish())}});
  sel.value=profiles.some(p=>p.id===me)?me:profiles[0]?.id||'';
  initPlayerPicker();
  if(sel.value)await loadModel(sel.value);
