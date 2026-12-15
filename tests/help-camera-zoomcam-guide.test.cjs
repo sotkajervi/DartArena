@@ -55,3 +55,9 @@ test('Guide keeps opaque readable panels, mobile layout, and all previous help t
     assert.ok(help.includes('id="'+id+'"'),id+' lost');
   }
 });
+
+test('Troubleshooting explains the current calibration wizard instead of retired arrow adjustments',()=>{
+  assert.doesNotMatch(help,/juster med pilene|finjuster med pilknappene/);
+  assert.match(help,/Fullfør kalibreringsveiviseren med Bull, D20 og begge testpilene/);
+  assert.match(help,/marker den faktiske pilspissen i bildet for begge testpilene/);
+});
