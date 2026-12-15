@@ -11,6 +11,15 @@ grant select on table seer_access_private.access_control to authenticated;
 drop policy if exists read_access_mode on seer_access_private.access_control;
 create policy read_access_mode on seer_access_private.access_control for select to authenticated using(true);
 
+-- Replicate only the singleton access mode, never pilot identities or board IDs.
+do $realtime$
+begin
+ if not exists(select 1 from pg_publication_tables where pubname='supabase_realtime' and schemaname='seer_access_private' and tablename='access_control') then
+  alter publication supabase_realtime add table seer_access_private.access_control;
+ end if;
+end $realtime$;
+
+
 create or replace function public.seer_access_mode()
 returns text language sql stable security invoker set search_path=pg_catalog
 as $$ select coalesce((select mode from seer_access_private.access_control where singleton),'owner_only') $$;

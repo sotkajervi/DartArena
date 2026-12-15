@@ -603,21 +603,46 @@
    const slow=['slow_event','very_slow_event'].includes(status);
    return {status,connected,lastCalibrationAt,ready,slow,fault,problemCount:problems?.length??null};
  }
- // A connected player must retain server entitlement. Never poll Owner sessions.
- function watchPlayerAccess(db,account,onRevoked,{intervalMs=15000,timeoutMs=5000,setTimer=setTimeout,clearTimer=clearTimeout}={}){
+ // Only active non-Owner connections watch the global access mode.
+ // Realtime is a wake-up signal, never an authorization decision.
+ let accessWatchSequence=0;
+ function watchPlayerAccess(db,account,onRevoked,{intervalMs=300000,timeoutMs=5000,setTimer=setTimeout,clearTimer=clearTimeout}={}){
    if(account?.isOwner!==false)return ()=>{};
-   let cancelled=false,timer=null,deadline=null;
-   function cancel(){cancelled=true;clearTimer(timer);clearTimer(deadline);timer=deadline=null}
+   let cancelled=false,timer=null,deadline=null,channel=null,inFlight=false,queued=false;
+   function cancel(){
+     if(cancelled)return;cancelled=true;clearTimer(timer);clearTimer(deadline);timer=deadline=null;
+     const old=channel;channel=null;
+     if(old)try{Promise.resolve(db.removeChannel(old)).catch(()=>{})}catch{}
+   }
    function revoke(){if(cancelled)return;cancel();onRevoked()}
+   function schedule(){if(!cancelled){clearTimer(timer);timer=setTimer(check,intervalMs)}}
    async function check(){
      if(cancelled)return;
+     if(inFlight){queued=true;return}
+     clearTimer(timer);timer=null;inFlight=true;
      deadline=setTimer(revoke,timeoutMs);
-     try{const result=await db.rpc('seer_player_access');if(cancelled)return;if(result?.error||result?.data!==true){revoke();return}}
-     catch{revoke();return}
-     finally{clearTimer(deadline);deadline=null}
-     if(!cancelled)timer=setTimer(check,intervalMs);
+     try{
+       const result=await db.rpc('seer_player_access');if(cancelled)return;
+       if(result?.error||result?.data!==true){revoke();return}
+     }catch{revoke();return}
+     finally{clearTimer(deadline);deadline=null;inFlight=false}
+     if(cancelled)return;
+     if(queued){queued=false;void check()}else schedule();
    }
-   timer=setTimer(check,intervalMs);return cancel;
+   schedule();
+   // Confirm once after subscribing/rejoining to cover changes during the handshake.
+   // Missing Realtime support or a channel error leaves the reserve check in place.
+   try{
+     if(typeof db.channel==='function'&&typeof db.removeChannel==='function'){
+       channel=db.channel('seer-access-mode:'+ (++accessWatchSequence));
+       channel.on('postgres_changes',{event:'UPDATE',schema:'seer_access_private',table:'access_control'},()=>void check());
+       channel.subscribe(status=>{if(status==='SUBSCRIBED')void check()});
+     }
+   }catch{
+     const old=channel;channel=null;
+     if(old)try{Promise.resolve(db.removeChannel(old)).catch(()=>{})}catch{}
+   }
+   return cancel;
  }
  function connectionFault(reason,tr){
    if(reason==='access_revoked')return tr('SEER-tilgang avsluttet. Kontroller siste runde. Manuell scoring aktiv.','SEER access ended. Check the last visit. Manual scoring active.');
