@@ -16,6 +16,7 @@
   const aliases = new Map();
   const boards = new Map();
   const visits = new Map();
+  const calibration = window.DartArenaSeerCalibration.create();
   const trackingV2 = document.documentElement.dataset.seerVersion === '2' && typeof SeerTrackingV2 !== 'undefined';
   const makeVisit = () => trackingV2 ? new SeerTrackingV2() : new SeerVisit();
   let visit = makeVisit();
@@ -45,6 +46,13 @@
   $('seerServerLabel').textContent = tr('SEER-server', 'SEER server');
   $('seerPingLabel').textContent = tr('Sist mottatt ping', 'Last ping received');
   $('seerScoreLabel').textContent = tr('Sist mottatt kast', 'Last score received');
+  function renderCalibration() {
+    const en=window.DartArenaI18n?.getLanguage?.()==='en';
+    $('seerCalibrationLabel').textContent=en?'Last known calibration':'Sist kjente kalibrering';
+    const state=calibration.read(sampleMode?'demo':boardAlias);
+    $('seerCalibration').textContent=state?(state.ok?(en?'Successful':'Vellykket'):(en?'Calibration error':'Kalibreringsfeil'))+' · '+clock.format(new Date(state.at))+(sampleMode?(en?' · Sample data':' · Testdata'):''):(en?'Unknown':'Ukjent');
+  }
+  document.addEventListener('dartarena:languagechange',renderCalibration);
   $('seerNoteLabel').textContent = tr('Kastnotat (tas med i eksporten)', 'Throw note (included in export)');
   note.placeholder = tr('Faktisk T20', 'Actual hit: T20');
   $('seerAddNote').textContent = tr('Legg til notat', 'Add note');
@@ -183,6 +191,7 @@
 
   function resetLog() {
     visits.clear();
+    calibration.clear();
     visit = makeVisit();
     records.length = 0;
     aliases.clear();
@@ -194,6 +203,7 @@
     note.value = '';
     save.disabled = true;
     resetSignals();
+    renderCalibration();
     log.replaceChildren();
     last.textContent = tr('Ingen hendelser ennå.', 'No events yet.');
     clear.disabled = true;
@@ -258,12 +268,14 @@
     }
     const received = new Date();
     const time = clock.format(received);
+    if(calibration.observe(sample?'demo':boardAlias,name,received.getTime()))renderCalibration();
     const record = {
       seq: records.length + 1, at: received.toISOString(), event: name,
       source: sample ? 'demo' : 'live', board: sample ? null : boardAlias,
     };
     if (name === 'score') {
       record.score = exportScore(payload);
+      if(record.score?.calibrationError===true&&calibration.observe(sample?'demo':boardAlias,'board-calibration-error',received.getTime()))renderCalibration();
       // Limit diagnostic scoring only; keep all raw camera observations in the export.
       if (trackingV2) {
         visit.receive(record.score, { at: received.getTime() });
@@ -319,6 +331,7 @@
     sampleMode = false;
     resetSignals();
     boardAlias = alias(boards, boardId, 'board-');
+    renderCalibration();
     if (!visits.has(boardAlias)) visits.set(boardAlias, makeVisit());
     visit = visits.get(boardAlias);
     renderVisit();
@@ -361,6 +374,8 @@
   demo.addEventListener('click', () => {
     if (!owner || socket) return;
     sampleMode = true;
+    calibration.remove('demo');
+    renderCalibration();
     resetSignals();
     addEvent('ping', {}, true);
     visit = makeVisit();
