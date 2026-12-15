@@ -603,7 +603,24 @@
    const slow=['slow_event','very_slow_event'].includes(status);
    return {status,connected,lastCalibrationAt,ready,slow,fault,problemCount:problems?.length??null};
  }
+ // A connected player must retain server entitlement. Never poll Owner sessions.
+ function watchPlayerAccess(db,account,onRevoked,{intervalMs=15000,timeoutMs=5000,setTimer=setTimeout,clearTimer=clearTimeout}={}){
+   if(account?.isOwner!==false)return ()=>{};
+   let cancelled=false,timer=null,deadline=null;
+   function cancel(){cancelled=true;clearTimer(timer);clearTimer(deadline);timer=deadline=null}
+   function revoke(){if(cancelled)return;cancel();onRevoked()}
+   async function check(){
+     if(cancelled)return;
+     deadline=setTimer(revoke,timeoutMs);
+     try{const result=await db.rpc('seer_player_access');if(cancelled)return;if(result?.error||result?.data!==true){revoke();return}}
+     catch{revoke();return}
+     finally{clearTimer(deadline);deadline=null}
+     if(!cancelled)timer=setTimer(check,intervalMs);
+   }
+   timer=setTimer(check,intervalMs);return cancel;
+ }
  function connectionFault(reason,tr){
+   if(reason==='access_revoked')return tr('SEER-tilgang avsluttet. Kontroller siste runde. Manuell scoring aktiv.','SEER access ended. Check the last visit. Manual scoring active.');
    if(reason==='calibration_changed')return tr('Kalibrering endret. Kontroller runden manuelt før ny tilkobling.','Calibration changed. Check the visit manually before reconnecting.');
    if(['calibration-failed','board-calibration-error','calibration_error'].includes(reason))return tr('Kalibreringsfeil. Kalibrer SEER på nytt før du kobler til.','Calibration error. Recalibrate SEER before reconnecting.');
    if(reason==='board_offline')return tr('SEER-enheten er frakoblet. Kontroller strøm og nettverk. Manuell scoring aktiv.','SEER board offline. Check power and network. Manual scoring active.');
@@ -652,6 +669,7 @@
    $('saDarts').hidden=true;
    for(let i=0;i<3;i++)$('saTile'+i).onclick=()=>openPicker(i);
    let owner=true,socket=null,connecting=false,connected=false,timer=null,visit=null,phase='guard',bound=null,overrides=[null,null,null],records=[],aliases=Core.aliaser(),boardIndex=0,board=null,authEpoch=0,committing=false,notice='',picker=null,pending=null,occupied=false,sawMiss=false,sawOther=false,lastCompleteEmpty=false,lastPing=0,autoAttempted=false,recoveryHint='',verifiedRecovery=null,firstStartPending=false,startupAllowed=false,confirmationPending=false,holdUntil=0,commitDirty=false,hasData=false,fault='',health=null,collecting=false;
+   let cancelAccessWatch=()=>{};
    const recovery=Core.createSingleDartRecovery(),diagnostic=Core.createRemovalDiagnostic(),hitDiagnostic=Core.createHitEvidenceDiagnostic();
    const proposal=()=>visit?[1,2,3].map(n=>Core.select(visit.darts.get(n),SeerVisit)):[null,null,null];
    const tracked=()=>[1,2,3].map(n=>!!visit?.darts.has(n));
@@ -740,7 +758,7 @@
      if(connected&&now-lastPing>Core.timing.heartbeatTimeoutMs){stop('heartbeat_timeout');return}
      if(!committing&&connected&&phase==='guard'&&c&&now>=holdUntil&&(!visit.awaitEmpty||visit.ready(now)||Core.tryStartupRearm(visit,startupAllowed,now))){phase='capture';holdUntil=0;bound=c.state;notice='';firstStartPending=false;startupAllowed=false}
      const capture=active(),h=hits(),result=resultFor(c);
-     layout?.(connected||connecting,!!socket);
+     layout?.(committing||connected||connecting,!!socket);
      // Optional display-only hook; never changes tracking, removal or scoring.
      renderPreview?.(capture?{context:c,hits:h.slice(),tracked:tracked()}:null);
      Core.renderConnectionStatus($('saConnection'),tr,{connected,connecting,hasData,ready:capture&&!calibrationReview,fault,health});
@@ -777,6 +795,7 @@
      }else clearPending();
    }
    function stop(reason='manual_disconnect'){
+     cancelAccessWatch();cancelAccessWatch=()=>{};
      captureOrder?.clear();captureOrder=null;
      if(socket||connecting)record(reason);
      performance?.close();performance=null;
@@ -785,7 +804,7 @@
      fault=Core.connectionFault(reason,tr);hasData=false;health=null;
      guard(fault);visit=null;firstStartPending=false;
      if(fault){$('saDetails').open=true;}
-     layout?.(false);sync();
+     layout?.(committing,false);sync();
    }
    async function connect(){
      if(!owner||socket||connecting||committing||!account?.board)return;
@@ -797,6 +816,7 @@
        performance=Core.createPerformance(fresh.userId,logPrefix||'shared');
        captureGuard=Core.createCaptureGuard();visit=Core.createTracker(SeerTrackingV2,{stablePlurality:true});guard();board='board-'+(++boardIndex);record('connect_attempt');
        const s=Core.createSocket();socket=s;connecting=false;
+       cancelAccessWatch=Core.watchPlayerAccess(db,fresh,()=>{if(socket===s)stop('access_revoked')});
        s.on('connect',()=>{if(socket!==s||!owner)return;connected=true;hasData=false;health=null;lastPing=Date.now();guard();firstStartPending=true;startupAllowed=!!context();record('connected');Core.join(s,fresh.board);sync()});
        s.on('disconnect',()=>{if(socket===s)stop('disconnected')});
        s.on('connect_error',()=>{if(socket===s)stop('connect_error')});
@@ -1184,7 +1204,7 @@
    if(!name||!game||!stamp)return fallback;
    return ['seer-helper',mode,game,name,stamp,clean(ctx.matchId).slice(0,8)].filter(Boolean).join('-')+'.json';
  }
- return Object.freeze({logFilename,buildScoreFeedback,feedbackCandidates,createDebugTrace,nativeHelperMode,createLogArchive,createPersistentLogArchive,recoverUnresolvedDuringRemoval,createCaptureGuard,createCaptureOrder,handTiming,emptyCameraCount,createPerformance,readPerformance,summarizePerformance,createLobbyMetrics,readLobbyMetrics,mountVisitPanel,timing,points,missEvidence,createTracker,select,earlyResolvedVisit,resolveVisit,cleanScore,aliaser,hasBoardDart,completeEmptySnapshot,hasEmptyEvidence,hasRemovalEvidence,createSingleDartRecovery,createRemovalDiagnostic,createHitEvidenceDiagnostic,mergeVerifiedRecovery,tryStartupRearm,createStartupWatch,createRemovalWatch,loadDependencies,confirmDialog,createSocket,closeSocket,join,hasScoreData,confirmAdditionalEmpty,invalidateEmpty,readBoardStatus,connectionFault,renderConnectionStatus,buildCompactPanel});
+ return Object.freeze({watchPlayerAccess,logFilename,buildScoreFeedback,feedbackCandidates,createDebugTrace,nativeHelperMode,createLogArchive,createPersistentLogArchive,recoverUnresolvedDuringRemoval,createCaptureGuard,createCaptureOrder,handTiming,emptyCameraCount,createPerformance,readPerformance,summarizePerformance,createLobbyMetrics,readLobbyMetrics,mountVisitPanel,timing,points,missEvidence,createTracker,select,earlyResolvedVisit,resolveVisit,cleanScore,aliaser,hasBoardDart,completeEmptySnapshot,hasEmptyEvidence,hasRemovalEvidence,createSingleDartRecovery,createRemovalDiagnostic,createHitEvidenceDiagnostic,mergeVerifiedRecovery,tryStartupRearm,createStartupWatch,createRemovalWatch,loadDependencies,confirmDialog,createSocket,closeSocket,join,hasScoreData,confirmAdditionalEmpty,invalidateEmpty,readBoardStatus,connectionFault,renderConnectionStatus,buildCompactPanel});
 });
 
 
@@ -1226,6 +1246,7 @@ function makePanel(Core,args){
  // The game owns visit identity; the vendor owns physical board history.
  let retiredCal=new Set(),calBoundary=false,recoverReady=false,candidate=null,candidateTimer=null,lastCapture=null,recoverAfter=null;
  let boardRecovery=false,recoveryTimer=null,recoveryArm=false,identityLogged=false;
+ let cancelAccessWatch=()=>{};
  let transportReady=false,restartingTransport=false,recoveryFloor=null;
  let handCutoff=null,handUncertain=false,resetHold=null,resetTimer=null,calPrior=null,checkoutLock=null,bustLock=null,terminalEdited=false;
  let feedbackEvidence=null,feedbackExplicit=[false,false,false];
@@ -1391,7 +1412,7 @@ function makePanel(Core,args){
    record('bust_locked',{rest:c.rest,hits:r.hits.slice(),reason:'terminal_bust'});
  }
  function scheduleAuto(){if(!online||busy||picker||phase!=='review'||!valid()||!autoReview||!boardReady||collecting||!resolved(context())){cancelAuto();return}if(autoTimer!==null)return;const expected=turn,n=ticket;autoTimer=setTimeout(()=>{autoTimer=null;if(ticket===n&&turn===expected&&valid()&&autoReview&&boardReady&&!collecting&&!picker)void submit('auto_reset')},0)}
- function stop(reason='stopped'){clearBoardRecovery();recoveryArm=false;recoveryFloor=null;transportReady=false;autoAttempted=true;fault=Core.connectionFault(reason,tr)||(['manual_disconnect','match_reset','page_left'].includes(reason)?'':tr('SEER stoppet: ','SEER stopped: ')+reason);ticket++;const old=socket;socket=null;connecting=false;online=false;if(['disconnect','connect_error','heartbeat_timeout','join_refused'].includes(reason))lobbyMetrics?.disconnect();lobbyMetrics?.close();lobbyMetrics=null;clearTurn();if(old)Core.closeSocket(old);layout(busy,false);renderPreview?.(null);record(reason);sync()}
+ function stop(reason='stopped'){cancelAccessWatch();cancelAccessWatch=()=>{};clearBoardRecovery();recoveryArm=false;recoveryFloor=null;transportReady=false;autoAttempted=true;fault=Core.connectionFault(reason,tr)||(['manual_disconnect','match_reset','page_left'].includes(reason)?'':tr('SEER stoppet: ','SEER stopped: ')+reason);ticket++;const old=socket;socket=null;connecting=false;online=false;if(['disconnect','connect_error','heartbeat_timeout','join_refused'].includes(reason))lobbyMetrics?.disconnect();lobbyMetrics?.close();lobbyMetrics=null;clearTurn();if(old)Core.closeSocket(old);layout(busy,false);renderPreview?.(null);record(reason);sync()}
  function review(t,manual=false){if(!valid())return;manual=manual||terminalEdited;closePicker();pending=t.darts.map(label);
    feedbackEvidence=t.darts.map(d=>({hit:label(d),captureId:d?.payload?.[0]?.id||null}));
    // A verified reset ends the visit. Unobserved slots are presumed misses
@@ -1448,6 +1469,7 @@ function makePanel(Core,args){
    vendor=await loadVendor();if(n!==ticket||stopped)return;showDebug();
    lobbyMetrics?.close();lobbyMetrics=Core.createLobbyMetrics(account.userId,mode);
    board=new vendor.AutoscoringBoard();seen=new Set();cal=null;retiredCal=new Set();lastCapture=null;recoverAfter=null;lastSubmitted=null;recoveryFloor=null;transportReady=false;const s=Core.createSocket();socket=s;
+   cancelAccessWatch=Core.watchPlayerAccess(db,a,()=>{if(socket===s)stop('access_revoked')});
    s.on('connect',()=>{if(s!==socket)return;transportReady=true;online=!boardRecovery;connecting=false;lastPing=Date.now();clearTurn();details.open=boardRecovery;Core.join(s,a.board);recordIdentity();record('connected');sync()});
    s.on('ping',()=>{if(s===socket&&transportReady)lastPing=Date.now()});
    s.on('board_status',input=>{if(s!==socket||!transportReady)return;const st=Core.readBoardStatus(input);if(st){lobbyMetrics?.status(st.status);record('board_status',{status:st.status,fault:st.fault,connected:st.connected,slow:st.slow,lastCalibrationAt:st.lastCalibrationAt});if(st.fault)boardFault(st.fault);else if(boardRecovery&&st.connected===true&&(st.ready||st.slow&&st.lastCalibrationAt!==null&&st.problemCount===0))boardRecovered()}});

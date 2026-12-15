@@ -198,7 +198,9 @@
    format.addEventListener('change',()=>{refreshSetup();prepareSelected()});
    toggle.addEventListener('change',()=>{if(!current()&&!toggle.disabled)setupChoice=toggle.checked;prepareSelected()});
    function resetSetup(){if(current())return;setupChoice=account?.defaultEnabled===true;refreshSetup();prepareSelected()}
+   let cancelAccessWatch=()=>{};
    function stop(reason='manual_disconnect'){
+     cancelAccessWatch();cancelAccessWatch=()=>{};
      captureOrder?.clear();captureOrder=null;epoch++;collecting=false;recovery.reset();diagnostic.reset();hitDiagnostic.reset();recoveryHint='';verifiedRecovery=null;cancelEdit();lastCompleteEmpty=false;calibrationBoundary=false;calibrationReview=false;reviewApproved=false;closePicker();startupWatch.cancel();startupAllowed=false;preparing=false;preflightEmptyAt=null;firstStartPending=false;clearPending();clearEmpty();boardOccupied=false;sawMiss=false;sawOther=false;removedBy=null;if(timer!==null){clearInterval(timer);timer=null}
      if(socket){log(reason);const s=socket;socket=null;Core.closeSocket(s)}
      performance?.close();performance=null;
@@ -332,6 +334,7 @@
        performance=Core.createPerformance?.(fresh.userId,location.pathname.split('/').pop()==='ai-rival-501.html'?'AI Rival X01':'Local X01');
        captureGuard=Core.createCaptureGuard();tracker=Core.createTracker(SeerTrackingV2,{stablePlurality:true});boardRun++;log('connect_attempt',{setup:preflight});
        const s=Core.createSocket();socket=s;
+       cancelAccessWatch=Core.watchPlayerAccess(fresh.db,fresh,()=>{if(socket===s)stop('access_revoked')});
        s.on('connect',()=>{if(s!==socket)return;online=true;hasData=false;health=null;lastPing=Date.now();guard('',true);if(preparing)tracker.closed=true;startupAllowed=!preparing&&freshMatch&&current()?.id===match?.id&&!!context();log('connected',{startupGuard:startupAllowed,setup:preparing});Core.join(s,fresh.board);sync()});
        s.on('disconnect',()=>{if(s===socket){stop('disconnected');notice=tr('Forbindelsen brøt. Manuell scoring aktiv.','Disconnected. Manual scoring active.');sync()}});
        s.on('connect_error',()=>{if(s===socket){stop('connect_error');notice=tr('SEER utilgjengelig. Manuell scoring aktiv.','SEER unavailable. Manual scoring active.');sync()}});

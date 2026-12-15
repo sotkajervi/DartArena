@@ -3,6 +3,12 @@ on:
   pull_request:
     paths:
       - 'seer-account.js'
+      - 'seer-core.js'
+      - 'seer-live-501.js'
+      - 'admin-center.js'
+      - 'admin-center.html'
+      - 'sql/seer_emergency_access_stage.sql'
+      - 'tests/seer-emergency-access.test.cjs'
       - 'sql/seer_public_beta_stage.sql'
       - 'tests/seer-public-beta.test.cjs'
       - '.github/workflows/seer-public-beta.yml'
@@ -10,6 +16,12 @@ on:
     branches: [main]
     paths:
       - 'seer-account.js'
+      - 'seer-core.js'
+      - 'seer-live-501.js'
+      - 'admin-center.js'
+      - 'admin-center.html'
+      - 'sql/seer_emergency_access_stage.sql'
+      - 'tests/seer-emergency-access.test.cjs'
       - 'sql/seer_public_beta_stage.sql'
       - 'tests/seer-public-beta.test.cjs'
       - '.github/workflows/seer-public-beta.yml'
@@ -23,4 +35,4 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: node --check seer-account.js && node --test tests/seer-public-beta.test.cjs
+      - run: node --check seer-account.js && node --check seer-core.js && node --check admin-center.js && node --test tests/seer-public-beta.test.cjs tests/seer-emergency-access.test.cjs
