@@ -489,7 +489,7 @@ const cases=[
   ],
   [
     "D20 FULLFØRT",
-    "D20 COMPLETED"
+    "D20 COMPLETE"
   ],
   [
     "Legg til ett merke på 20 (hurtigtast 0)",
@@ -504,5 +504,5 @@ const cases=[
     "Round 2 · S20 D20"
   ]
 ];
-test('Audit: new UI and scoring strings translate in both languages',()=>{const api=load('en');for(const [no,en] of cases)a.equal(api.t(no),en,no);api.setLanguage('no');for(const [no] of cases)a.equal(api.t(no),no,no);});
+test('Audit: new UI and scoring strings translate in both languages',()=>{const api=load('en');const mismatches=cases.map(([no,en])=>({source:no,expected:en,actual:api.t(no)})).filter(x=>x.actual!==x.expected);a.deepEqual(mismatches,[]);api.setLanguage('no');for(const [no] of cases)a.equal(api.t(no),no,no);});
 test('Hall of Fame archived result has shared language engine',()=>a.match(read('hof-archived-result.html'),/dartarena-i18n\.js\?v=/));

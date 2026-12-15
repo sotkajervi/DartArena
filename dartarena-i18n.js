@@ -1838,7 +1838,7 @@
     [/^Spiller (\d+)$/i,m=>'Player '+m[1]],
     [/^Treff (\d+)$/i,m=>'Hit '+m[1]],
     [/^ØVELSE (\d+)$/,m=>'EVENT '+m[1]],
-    [/^D(\d+) FULLFØRT$/,m=>'D'+m[1]+' COMPLETED'],
+    [/^D(\d+) FULLFØRT$/,m=>'D'+m[1]+' COMPLETE'],
     [/^(\d+) mål$/i,m=>m[1]+' targets'],
     [/^Legg til ett merke på (.+) \(hurtigtast (.+)\)$/i,m=>'Add one mark to '+m[1]+' (shortcut '+m[2]+')'],
     [/^(Runde|Leg) (\d+) · (Treff|Bom|TREFF 41|BUST)$/i,m=>(m[1]==='Runde'?'Round':'Leg')+' '+m[2]+' · '+translatePhrase(m[3])],
