@@ -37,11 +37,6 @@
     .help-mini-link{color:#42f4fa;font-weight:800;text-decoration:underline;text-underline-offset:3px}
     .help-mini-link:hover{color:#a9fdff}
     .help-search input:focus-visible,.help-nav a:focus-visible,.help-mini-link:focus-visible{outline:2px solid #00eaf4;outline-offset:3px}
-    .help-zoomcam-poster{width:100%;max-width:none;box-sizing:border-box;margin:18px 0 20px;padding:9px;border:1px solid #2e6065;background:#061619;border-radius:14px}
-    .help-zoomcam-poster-link{display:block;overflow:hidden;border-radius:9px;line-height:0}
-    .help-zoomcam-poster-link img{display:block;width:100%;height:auto}
-    .help-zoomcam-poster-link:focus-visible{outline:2px solid #00eaf4;outline-offset:3px}
-    .help-zoomcam-poster figcaption{padding:10px 5px 3px;text-align:center;color:#d1e4e6;font-size:13px;line-height:1.5}
     .help-guide-viewer{position:fixed;inset:0;width:min(96vw,1500px);height:94dvh;max-width:none;max-height:none;margin:auto;padding:0;background:#06171a;color:#eaf8f9;border:1px solid #327078;border-radius:14px;box-shadow:0 28px 85px rgba(0,0,0,.75);overflow:hidden}
     .help-guide-viewer[open]{display:flex;flex-direction:column}
     .help-guide-viewer::backdrop{background:rgba(0,0,0,.88)}
@@ -64,7 +59,7 @@
 <main class="help-shell">
   <div class="help-head"><div><small>INFO & HJELP</small><h1>Slik bruker du DartArena</h1><p class="muted">Praktiske guider til onlinekamp, Cam-test, Zoom-cam, turneringer, statistikk og feilsøking.</p></div><button class="outline" onclick="location.href='./'">Til lobby</button></div>
   <label class="help-search"><input id="helpSearch" type="search" placeholder="Søk i hjelpen: Zoom-cam, Bull, D20, mikrofon, AVG …"></label>
-  <nav class="help-nav" aria-label="Hjelpetemaer"><a href="#komigang">Kom i gang</a><a href="#camtest">Cam-test</a><a href="#zoomcam">Zoom-cam</a><a href="#seer">SEER-guide</a><a href="#kamera">Kamera/lyd</a><a href="#videofeil">Videofeil</a><a href="#spill">Spill</a><a href="#statistikk">Statistikk</a><a href="#turnering">Turnering</a><a href="#faq">Vanlige spørsmål</a></nav>
+  <nav class="help-nav" aria-label="Hjelpetemaer"><a href="#komigang">Kom i gang</a><a href="#camtest">Cam-test</a><a href="#zoomcam">Zoom-cam</a><a href="#seer">SEER-guide</a><a href="#kamera">Kamera/lyd</a><a href="#videofeil">Videofeil</a><a href="#spill">Spill</a><a href="#lokal">ScoringArena</a><a href="#profil">Spillerprofil og rekorder</a><a href="#statistikk">Statistikk</a><a href="#turnering">Turnering</a><a href="#faq">Vanlige spørsmål</a></nav>
   <section class="help-grid" id="helpCards">
     <article class="card help-card" id="komigang" data-help>
       <small>KOM I GANG</small><h2>Onlinekamp</h2>
@@ -77,6 +72,8 @@
       <h3>Chicago Style</h3><p>301 <strong>DIDO</strong> → Cricket → 501 <strong>SIDO</strong>. Første spiller til 2 games vinner.</p>
       <h3>Cricket, Half-It, 61 og JDC</h3><p>Egne scorebilder og statistikk tilpasset hvert spill. Noen finnes også som solo/treningsspill.</p>
     </article>
+    <article class="card help-card" id="lokal" data-help><small>ScoringArena</small><h2>Lokale spill og AI Rival</h2><p>Åpne ScoringArena fra lobbyen for å spille mot en venn på samme skjerm eller mot en bot. Lokale X01-kamper lagres i nettleseren og påvirker ikke online-ranking.</p><p>AI Rival (beta) simulerer en valgt spiller basert på registrerte kasterunder. Søk etter en spiller, velg spillmodus og antall legs. Treningskampene påvirker ikke vanlig ranking.</p><p>Pentathlon består av sju øvelser. Lokalt kan du spille mot en venn eller AI Rival, og online mot en annen spiller.</p><p><a class="help-mini-link" href="scoringarena.html">Åpne ScoringArena</a></p></article>
+    <article class="card help-card" id="profil" data-help><small>STATISTIKK</small><h2>Spillerprofil og rekorder</h2><p>Åpne en spillerprofil for å se 501-snitt for siste 10, siste 50 og alle tellende kamper, samt kampoversikt, raske legs og høye checkouts.</p><p>Velg profilbilde og hvordan navnet ditt vises i egen profil.</p><p>Hall of Fame: Åpne kampresultatet fra rekordlisten for å se ordinær sluttstatistikk når den er tilgjengelig.</p><p>Heatmap fra X01-kamper kan vises i historikken når treffdata er lagret.</p></article>
     <article class="card help-card" id="statistikk" data-help>
       <small>STATISTIKK</small><h2>Hva betyr tallene?</h2>
       <ul><li><strong>3-dart AVG:</strong> gjennomsnittlig poeng per tre piler i X01.</li><li><strong>First 9 AVG:</strong> snittet på de første ni pilene i hvert leg.</li><li><strong>MPR:</strong> Marks Per Round i Cricket – antall marks per tre piler.</li><li><strong>Høyeste checkout:</strong> største registrerte avslutning.</li><li><strong>Raskeste leg:</strong> færrest piler brukt på et vunnet X01-leg.</li></ul>
@@ -84,7 +81,7 @@
     </article>
     <article class="card help-card" id="turnering" data-help>
       <small>TURNERINGER</small><h2>Puljer og cup</h2>
-      <ul><li>Turneringsleder oppretter turnering og åpner påmelding.</li><li>Ved puljespill trekkes gruppene før kampene låses.</li><li>Puljespill og cup kan ha ulike spillformat, for eksempel <strong>Chicago Style i puljene → 501 i cupen</strong>.</li><li>For vanlig X01-cup velges Best of separat per cuprunde.</li><li>Ferdige puljer kan gå videre til cup etter valgt antall kvalifiserte.</li><li>Tilskuere kan følge livekamper og statistikk.</li><li>Chicago Style kan også brukes i ren cup.</li></ul>
+      <ul><li>Turneringsleder oppretter turnering og åpner påmelding.</li><li>Ved puljespill trekkes gruppene før kampene låses.</li><li>Puljespill og cup kan ha ulike spillformat, for eksempel <strong>Chicago Style i puljene → 501 i cupen</strong>.</li><li>For vanlig X01-cup velges Best of separat per cuprunde.</li><li>Ferdige puljer kan gå videre til cup etter valgt antall kvalifiserte.</li><li>Tilskuere kan følge livekamper og statistikk.</li><li>Chicago Style kan også brukes i ren cup.</li><li>Puljestillingen viser kun offisielle puljekamper og er ikke det samme som samlet turneringsstatistikk. AI-treningskamper påvirker ikke puljerangeringen.</li><li>Ved turneringer med puljer vises Puljestilling som standard under puljespill og Statistikk som standard når cupen starter. Du kan bytte visning med knappene Puljestilling og Statistikk.</li></ul>
     </article>
     <article class="card help-card help-wide" id="seer" data-help>
       <small>SEER · BETA</small><h2>Kom i gang med Unicorn SEER</h2>
@@ -112,6 +109,7 @@
     <article class="card help-card help-wide" id="zoomcam" data-help>
       <small>ZOOM-CAM • KALIBRERING</small><h2>Slik setter du opp Zoom-cam</h2>
       <p>Zoom-cam viser hele skiva og et mindre utsnitt som følger registrerte bildeendringer. Det er <strong>ikke automatisk poengregistrering</strong> – du skriver fremdeles inn scoren selv.</p>
+      <div class="help-callout"><strong>Viktig: La pil 1 stå i skiva helt til pil 2 er godkjent og testen er lagret.</strong> Vent alltid på beskjed om å kaste. Trykk på det faktiske innslagspunktet til spissen i skiva, ikke skaftet eller flighten.</div>
       <ol class="help-steps">
         <li class="help-step"><span class="help-step-number" aria-hidden="true">1</span><div><h3>Kalibrer Zoom-cam</h3><p>I <strong>Cam-test</strong>: trykk <strong>Kalibrer Zoom-cam</strong>. Klikk først midt i <strong>Bull</strong> på skiva, og deretter midt i <strong>D20</strong> på den øverste dobbelringen.</p></div></li>
         <li class="help-step"><span class="help-step-number" aria-hidden="true">2</span><div><h3>Start testveiviseren</h3><p>Fortsett i samme popup. Tøm skiva og trykk Bekreft tom skive. Vent på beskjed før du kaster.</p></div></li>
@@ -121,6 +119,7 @@
         <li class="help-step"><span class="help-step-number" aria-hidden="true">6</span><div><h3>Spill som vanlig</h3><p>Etter at du har registrert scoren din, pauses sporingen mens du henter pilene. Når motstanderen har registrert sin score og det blir din tur igjen, returnerer zoompunktet til <strong>T20</strong>.</p></div></li>
       </ol>
       <div class="help-callout"><strong>Hele kalibreringen lagres når du trykker «Lagre og fullfør».</strong> Avbryter du, beholdes tidligere kalibrering. Innstillingene lagres i nettleseren for det valgte kameraet. Hvis du bytter kamera, videoformat eller nettleser, kan ny kalibrering være nødvendig.</div>
+      <p>Etter lagring kan du bruke Test ZoomCam i Cam-test for å prøve flere kast uten motstander. Testen viser samme kamerautsitt som i kamp.</p>
       <p style="margin-top:12px"><a class="help-mini-link" href="./">Gå til lobbyen og åpne Cam-test</a></p>
     </article>
     <article class="card help-card" id="kamera" data-help>
@@ -167,6 +166,6 @@
 })();
 </script>
 <script src="brand-home.js?v=20261006-authsmooth3"></script>
-<script src="./help-translations.js?v=20261215-seerguide1"></script>
+<script src="./help-translations.js?v=20261215-guideupdate1"></script>
 <script src="./dartarena-i18n.js?v=20261215-languageaudit1"></script></body>
 </html>
