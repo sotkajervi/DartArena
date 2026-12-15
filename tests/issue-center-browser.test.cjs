@@ -55,6 +55,21 @@ test('report opt-in, opt-out, retry, staff access, download and status in Chromi
  await page.locator('#daIssueAdminBtn svg').waitFor({state:'visible'});
  assert.equal(await page.locator('#daIssueAdminBtn svg').getAttribute('aria-hidden'),'true');
  await page.locator('#daIssueAdminBtn').click();
+ const header=modal.locator('.da-issue-admin-header');
+ const actions=header.locator('.da-issue-admin-header-actions');
+ assert.equal(await actions.getByRole('button',{name:'Refresh',exact:true}).count(),1);
+ assert.equal(await actions.getByRole('button',{name:'Close',exact:true}).count(),1);
+ assert.equal(await modal.locator('.da-issue-actions').getByRole('button',{name:'Refresh',exact:true}).count(),0);
+ for(const width of [390,1000]){
+   await page.setViewportSize({width,height:844});
+   const box=await header.boundingBox(), buttons=await actions.boundingBox(), tabs=await modal.locator('.da-issue-actions').boundingBox();
+   assert.ok(box&&buttons&&tabs);
+   assert.ok(Math.abs(box.x+box.width-buttons.x-buttons.width)<2,'actions aligned at right edge');
+   assert.ok(buttons.y+buttons.height<=tabs.y,'actions above report tabs');
+ }
+ await page.setViewportSize({width:390,height:844});
+ await actions.getByRole('button',{name:'Refresh',exact:true}).click();
+ await modal.getByText('Showing up to 50 latest reports.').waitFor();
  const row=modal.locator('.da-issue-row').filter({hasText:'Opt-in report'});
  await row.getByRole('button',{name:'Open'}).click();
  const dl=page.waitForEvent('download');
