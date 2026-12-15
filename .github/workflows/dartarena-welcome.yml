@@ -1,0 +1,19 @@
+name: First visit language and About
+on:
+  pull_request:
+    paths: ['index.html','app.js','dartarena-i18n.js','dartarena-welcome.*','tests/auth-*.cjs','tests/dartarena-welcome.test.cjs','.github/workflows/dartarena-welcome.yml']
+  push:
+    branches: [main]
+    paths: ['index.html','app.js','dartarena-i18n.js','dartarena-welcome.*','tests/auth-*.cjs','tests/dartarena-welcome.test.cjs','.github/workflows/dartarena-welcome.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/dartarena-welcome.test.cjs tests/auth-captcha.test.cjs tests/auth-nickname-guidance.test.cjs
+      - run: node tests/auth-password-policy.test.cjs
