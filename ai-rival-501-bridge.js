@@ -80,17 +80,18 @@ async function loadRival(id,{autoStart=false}={}){
 async function init(){
  const {data:{session}}=await db.auth.getSession();
  if(!session){notice.textContent='Logg inn for å velge AI Rival.';selector.innerHTML='<option value="">Innlogging kreves</option>';return}
- const {data,error}=await db.from('profiles').select('id,username').order('username');
- if(error)throw error;
- const profiles=(data||[]).filter(p=>p.id&&p.username&&!["d32a4234-68fa-4c94-a0b0-2aff4831344a","049fdb78-ee46-41cb-a25f-a48d90a028e5"].includes(p.id));
- const names=await window.DartArenaProfileLink.resolve(db,profiles);
- const shown=p=>names[p.id]||p.username;
- profiles.sort((a,b)=>shown(a).localeCompare(shown(b),'nb'));
- selector.replaceChildren(new Option('Velg AI Rival…',''),...profiles.map(p=>new Option(shown(p)+(p.id===session.user.id?' (deg selv)':''),p.id)));
+ const directory=window.DartArenaRivalDirectory,en=()=>window.DartArenaI18n?.getLanguage?.()==='en';
+ const profiles=await directory.load(db,window.DartArenaProfileLink.resolve);
+ profiles.sort((a,b)=>a.displayName.localeCompare(b.displayName,'nb'));
+ const placeholder=()=>profiles.length?(en()?'Choose AI Rival…':'Velg AI Rival…'):(en()?'No players with a 501 average':'Ingen spillere med 501-snitt');
+ selector.replaceChildren(new Option(placeholder(),''),...profiles.map(p=>new Option(directory.label(p,session.user.id,en()),p.id)));
+ selector.disabled=!profiles.length;
+ document.addEventListener('dartarena:languagechange',()=>{for(const o of selector.options){const p=profiles.find(row=>row.id===o.value);o.textContent=p?directory.label(p,session.user.id,en()):placeholder()}});
+
  let saved='';try{saved=localStorage.getItem('dartarena-ai-rival-501-selected-player')||''}catch{}
  const initial=[playerId,saved].find(id=>profiles.some(p=>p.id===id))||'';
  if(initial){selector.value=initial;await loadRival(initial,{autoStart:!!playerId})}
- else notice.textContent='Velg en DartArena-spiller over for å bruke den registrerte kasthistorikken som AI Rival.';
+ else notice.textContent=profiles.length?(en()?'Choose a DartArena player to use their recorded throw history as AI Rival.':'Velg en DartArena-spiller over for å bruke den registrerte kasthistorikken som AI Rival.'):(en()?'Players appear after completing eligible 501 matches.':'Spillere vises når de har fullført tellende 501-kamper.');
 }
 selector.addEventListener('change',()=>loadRival(selector.value));
 $('localFormat').addEventListener('change',()=>{if(selector.value)loadRival(selector.value);});

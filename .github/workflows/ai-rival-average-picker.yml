@@ -1,0 +1,26 @@
+name: AI Rival average picker
+on:
+  pull_request:
+    paths:
+      - 'ai-rival*.js'
+      - 'ai-rival*.html'
+      - 'tests/ai-rival-player-directory.test.cjs'
+      - '.github/workflows/ai-rival-average-picker.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'ai-rival*.js'
+      - 'ai-rival*.html'
+      - 'tests/ai-rival-player-directory.test.cjs'
+      - '.github/workflows/ai-rival-average-picker.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/ai-rival-player-directory.test.cjs
