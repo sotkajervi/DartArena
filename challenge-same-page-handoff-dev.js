@@ -154,7 +154,7 @@
          'cancelled-match-modal.js?v=20261103-tournament-return3',
          'throw-log.js?v=20261125-score-roll1',
          'manual-darts.js?v=20261215-dartbydart1',
-         'set-engine.js?v=20261215-dartbydart1',
+         'set-engine.js?v=20261215-dartbydart1-emptybust1',
          'x01-leg-starter-marker.js?v=20261125-live-starter1',
          'checkout-engine.js?v=20261121-score-sync1',
          'secure-match-cancel.js?v=20261201-lobby-isolation1',
@@ -168,7 +168,7 @@
          'shared-results.js?v=20261105-single-return1',
          'chicago-flow.js?v=20261104-live-match-id1',
          'x01-result-leg-details.js?v=20261104-shared-auth1',
-         'mobile-x01-keypad.js?v=20261025-mobile1',
+         'mobile-x01-keypad.js?v=20261025-mobile1-emptybust1',
          'post-match-media-lifecycle.js?v=20261104-shared-auth1'
        ];
        window.DartArenaMediaTrace?.mark('MATCH_MODULES_LOADING',{count:modules.length});

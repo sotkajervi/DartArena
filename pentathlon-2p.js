@@ -1117,10 +1117,11 @@
     $('pentaFeedback').textContent=feedback;
     $('pentaFeedback').style.borderColor='#a65b66';
   }
-  function submitX01(event){
+  function submitX01(event,allowEmptyBust=false){
     event.preventDefault();
-    if(rivalTurn()||state?.status!=='playing'||state.current.kind!=='x01'||pendingCheckout)return;
+    if(rivalTurn()||state?.status!=='playing'||state.current.kind!=='x01'||pendingCheckout||resetPending||document.body.classList.contains('penta-seer-active')||!$('pentaCorrectionModal').hidden||window.DartArenaManualDarts?.isOpen()||window.DartArenaDialog?.isOpen?.())return;
     const raw=$('pentaVisit').value.trim();
+    if(!raw&&allowEmptyBust){commitX01({score:0,bust:true,doubleConfirmed:false,darts:3});return}
     if(!raw){report(Error('Skriv en score fra 0 til 180.'));return}
     const score=Number(raw);
     if(!E.isScore(score)){report(Error('Ugyldig X01-score.'));return}
@@ -1497,6 +1498,11 @@
     }
   });
   $('pentaX01Form').addEventListener('submit',submitX01);
+  $('pentaVisit').addEventListener('keydown',event=>{
+    if(event.key!=='Enter'||event.isComposing)return;
+    if(event.repeat){event.preventDefault();return}
+    if(!$('pentaVisit').value.trim()&&!event.ctrlKey&&!event.altKey&&!event.metaKey){event.stopPropagation();submitX01(event,true)}
+  });
   $('pentaCorrectionScore').addEventListener('input',()=>{$('pentaCorrectionError').hidden=true;correctionOptions()});
   $('pentaCorrectionForm').addEventListener('submit',saveCorrection);
   $('pentaCorrectionCancel').addEventListener('click',closeCorrection);
@@ -1548,7 +1554,7 @@
     }else if(key.dataset.pentaAction==='delete'){
       input.value=input.value.slice(0,-1);
     }else if(key.dataset.pentaAction==='enter'){
-      $('pentaX01Form').requestSubmit();
+      if(!input.value.trim())submitX01(event,true);else $('pentaX01Form').requestSubmit();
     }
   });
   // Normal local 1vs1; verify Owner before loading SEER dependencies.

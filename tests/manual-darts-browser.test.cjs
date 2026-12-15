@@ -39,6 +39,25 @@ test('Manual darts in the actual guarded online controller: checkout, bust, corr
  await page.evaluate(()=>{DartArenaX01AutoScore.setLocked(false);window.english=true;document.dispatchEvent(new CustomEvent('dartarena:languagechange'))});
  a.equal(await trigger.textContent(),'Dart by dart');await trigger.click();a.equal(await modal.locator('h2').textContent(),'Enter darts');await modal.getByRole('button',{name:'Cancel',exact:true}).click();
  await page.locator('#matchScoreInput').fill('45');await page.locator('#matchScoreBtn').click();await page.waitForFunction(()=>calls.length===6);a.equal(await page.evaluate(()=>calls[5].p_score),45);
+ // Empty Enter is a deliberate zero visit, not an implicit checkout or a duplicate.
+ await page.evaluate(()=>turn(501));await page.locator('#matchScoreBtn').click();
+ a.equal(await page.evaluate(()=>calls.length),6);
+ await page.locator('#matchScoreInput').press('Enter');
+ await page.waitForFunction(()=>calls.length===7);a.deepEqual(await page.evaluate(()=>[calls[6].p_score,calls[6].p_darts]),[0,null]);
+ a.match(await page.locator('#matchMessage').textContent(),/Bust/);
+ await page.evaluate(()=>turn(501));await page.locator('#matchScoreInput').dispatchEvent('keydown',{key:'Enter',repeat:true});
+ a.equal(await page.evaluate(()=>calls.length),7);
+ await page.evaluate(()=>DartArenaX01AutoScore.setLocked(true));await page.locator('#matchScoreInput').dispatchEvent('keydown',{key:'Enter'});
+ a.equal(await page.evaluate(()=>calls.length),7);
+ await page.evaluate(()=>DartArenaX01AutoScore.setLocked(false));await trigger.click();
+ await page.locator('#matchScoreInput').dispatchEvent('keydown',{key:'Enter'});a.equal(await page.evaluate(()=>calls.length),7);
+ await modal.getByRole('button',{name:'Cancel',exact:true}).click();
+ // Mobile keypad must use the same empty-Enter path.
+ if(width===390){
+  await page.evaluate(()=>document.body.classList.add('match-page'));await page.addScriptTag({path:'mobile-x01-keypad.js'});
+  await page.locator('.da-mobile-x01-pad [data-action="enter"]').click();await page.waitForFunction(()=>calls.length===8);
+  a.equal(await page.evaluate(()=>calls[7].p_score),0);
+ }
  a.deepEqual(errors,[]);await page.close();
  }
  }finally{await browser.close()}

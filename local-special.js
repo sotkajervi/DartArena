@@ -484,9 +484,10 @@ function clonePending(){return pending.map(x=>typeof x==='string'?x:{...x})}
 function submit41(hit){if(mode()!=='half'||E.halfRule(state)!==41||state.status!=='playing'||state.paused)return;pending=[];commit(()=>E.submit(state,{darts:[{n:0,mult:0},{n:0,mult:0},{n:0,mult:0}],hit41:hit}),hit?'41 TREFF registrert.':'41 BOM registrert.')} 
  function submit61(hit){if(state?.game!=='sixty_one'||state.status!=='playing'||state.paused)return;
  commit(()=>E.submit(state,{hit}),hit?'TREFF registrert.':'BOM registrert.')}
-function x01score(){
- const input=$('specialX01');if(!input)return;
+function x01score(allowEmptyBust=false){
+ const input=$('specialX01');if(!input||seerLocked||newGamePending||!state||state.status!=='playing'||state.paused||mode()!=='x01'||!dom.checkout.hidden||w.DartArenaManualDarts?.isOpen()||w.DartArenaDialog?.isOpen?.())return;
  const raw=input.value.trim(),n=Number(raw);
+ if(!raw&&allowEmptyBust){commit(()=>E.submit(state,{score:0,bust:true}),'BUST');return}
  if(!raw||!Number.isInteger(n))return fail('Skriv score 0–180.');
  if(n===state.scores[state.turn]){
    const opts=[1,2,3].filter(d=>w.DartArenaLocalH2HEngine?.validCheckout(n,d));
@@ -551,7 +552,7 @@ dom.controls.addEventListener('click',event=>{
  else if(button.id==='specialX01Bust')commit(()=>E.submit(state,{score:0,bust:true}),'BUST');
  else if(button.dataset.keypadDigit!==undefined||button.dataset.keypadAction){
    const input=$('specialX01');if(!input)return;
-   if(button.dataset.keypadAction==='enter')x01score();
+   if(button.dataset.keypadAction==='enter')x01score(true);
    else if(button.dataset.keypadAction==='delete')input.value=input.value.slice(0,-1);
    else if(input.value.length<3)input.value+=button.dataset.keypadDigit;
  }
@@ -599,7 +600,8 @@ document.addEventListener('keydown',event=>{
  }
  if(state.paused&&event.key.toLowerCase()!=='p')return;
  if(mode()==='x01'){
-   if(event.key==='Enter'){event.preventDefault();x01score()}
+   if(event.key==='Enter'&&event.target===$('specialX01')){event.preventDefault();if(!event.repeat)x01score(true)}
+   else if(event.key==='Enter'&&$('specialX01')?.value.trim()&&!['BUTTON','A','TEXTAREA','SELECT'].includes(event.target?.tagName)){event.preventDefault();if(!event.repeat)x01score()}
    else if(event.target?.tagName!=='INPUT'&&/^[0-9]$/.test(event.key)){
      const input=$('specialX01');if(input){event.preventDefault();input.value=event.key;input.focus()}
    }return;
