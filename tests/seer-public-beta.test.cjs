@@ -45,3 +45,34 @@ test('Authorized public player can save only their own SEER preference',async()=
  assert.equal(updates.length,1);
  const closed=fixture({beta:false});await assert.rejects(closed.api.save({userId:'player'},'test-board','seer'));assert.equal(closed.updates.length,0);
 });
+
+test('Closed beta, missing RPC, or different user falls back to camera; entitled preferences stay intact',async()=>{
+ for(const opts of [{beta:false},{beta:true,fail:true},{authenticated:false,beta:true}]){
+  const {api}=fixture({...opts,metadata:{seer_board_id:'test-board',seer_media_mode:'digital'}});
+  for(const mode of ['digital','seer'])assert.equal((await api.resolveMode('player',mode)).mode,'manual');
+ }
+ const {api}=fixture({beta:true,metadata:{seer_board_id:'test-board'}});
+ assert.equal((await api.resolveMode('player','digital')).mode,'digital');
+ assert.equal((await api.resolveMode('player','seer')).mode,'seer');
+ assert.equal((await api.resolveMode('other','digital')).mode,'manual');
+ assert.equal((await api.resolveMode('player','manual')).mode,'manual');
+ assert.equal((await fixture({beta:true}).api.resolveMode('player','digital')).mode,'manual');
+});
+test('Own reset is available with beta closed and cannot change the board ID or another user',async()=>{
+ const {api,updates}=fixture({metadata:{seer_board_id:'test-board',seer_media_mode:'digital'}});
+ await api.resetPreference('player');
+ assert.equal(updates.length,1);
+ assert.equal(updates[0].data.seer_media_mode,'manual');
+ assert.equal(updates[0].data.seer_default_enabled,false);
+ assert.equal(Object.hasOwn(updates[0].data,'seer_board_id'),false);
+ await assert.rejects(api.resetPreference('other'));
+ assert.equal(updates.length,1);
+ await assert.rejects(fixture({authenticated:false}).api.resetPreference('player'));
+});
+test('Both waiting rooms resolve stale SEER modes before camera capture and retain manual override',()=>{
+ const room=fs.readFileSync('room.js','utf8'),tournament=fs.readFileSync('tournament-room-preferred-media.js','utf8');
+ assert.match(room,/const chosen=\['manual','seer','digital'\].includes\(stored\)\?stored:requested/);
+ assert.match(room,/resolveMode\?\.\(profile.id,chosen\)/);
+ assert.match(tournament,/resolveMode\?\.\(state\(\)\?\.userId\?\.\(\),chosen\)/);
+ for(const js of [room,tournament])assert.doesNotMatch(js,/throw Error\('Digital SEER source not authorized'\)/);
+});
