@@ -1,0 +1,18 @@
+name: Lobby session guard
+on:
+  pull_request:
+    paths: ['lobby-session-guard.js','index.html','tournament.html','app.js','tests/lobby-session-guard.test.cjs','.github/workflows/lobby-session-guard.yml']
+  push:
+    branches: [main]
+    paths: ['lobby-session-guard.js','index.html','tournament.html','app.js','tests/lobby-session-guard.test.cjs','.github/workflows/lobby-session-guard.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check lobby-session-guard.js && node --test tests/lobby-session-guard.test.cjs
