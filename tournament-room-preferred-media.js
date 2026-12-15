@@ -51,6 +51,7 @@
   const state=()=>window.DartArenaTournamentRoomState;
   const roomStream=()=>state()?.stream?.()||null;
   const roomPublisher=()=>state()?.publisher?.()||null;
+  window.DartArenaTournamentCameraDiagnosticSource=()=>({zoom:zoomSession,picture:pictureSession,digital:!!digitalSession,stream:roomStream()});
   const updateRoomStream=next=>window.DartArenaTournamentRoomState?.setStream?.(next);
   let switching=false;
   let meterContext=null,meterSource=null,meterAnalyser=null,meterFrame=0;

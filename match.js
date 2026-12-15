@@ -33,6 +33,7 @@ window.DartArenaMatchEngineState=Object.freeze({
   client:()=>db,
   channel:()=>channel,
   stream:()=>stream,
+  cameraDiagnosticSource:()=>({zoom:zoomCamSession,picture:pictureSession,digital:!!digitalSession,stream}),
   peer:()=>pc,
   ready:()=>({local:localReady,remote:remoteReady}),
   isLeaving:()=>leaving
