@@ -21,6 +21,6 @@ test('Correction warning is before dart removal, in both languages',()=>{
 });
 test('Own profile and lobby link to guide without changing scoring or access',()=>{
  a.match(read('seer-account.js'),/id="seerAccountGuide"[^>]*href="\.\/help\.html#seer"/);
- a.match(read('player.html'),/seer-account\.js\?v=20261215-guideupdate1/);
+ a.match(read('player.html'),/seer-account\.js\?v=20261215-seerguide1/);
  a.match(read('index.html'),/href="\.\/help\.html#seer"[^>]*data-seer-no="SEER-guide"[^>]*data-seer-en="SEER guide"/);
 });
