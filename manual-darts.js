@@ -22,14 +22,14 @@
   return {score,rest:left,kind:hits.length===3?'score':'pending',darts:hits.length,options:entered?{doubleInConfirmed:true}:{}};
  }
  const same=(a,b)=>!!a&&!!b&&a.token===b.token&&a.rest===b.rest&&a.opening===b.opening;
- let ui=null,active=null;
+ let ui=null,active=null;const mounted=new Set();
  const tr=(no,en)=>w?.DartArenaI18n?.getLanguage?.()==='en'?en:no;
  const label=h=>h==='MISS'?tr('BOM','MISS'):h==='S25'?'25':h==='D25'?'BULL':h||'–';
  function el(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n}
  function button(cls,text){const n=el('button',cls,text);n.type='button';return n}
  function ensure(){
   if(ui)return ui;
-  const host=el('div','da-manual-picker');host.setAttribute('data-no-i18n','');
+  const host=el('div','da-manual-picker');host.style.display='contents';host.setAttribute('data-no-i18n','');
   const d=el('dialog','seer-hit-picker');d.setAttribute('aria-labelledby','daManualDartsTitle');
   const head=el('div','seer-picker-head'),titles=el('div'),kicker=el('span','seer-picker-kicker','DARTARENA'),title=el('h2');title.id='daManualDartsTitle';
   const close=button('outline','×');titles.append(kicker,title);head.append(titles,close);
@@ -53,7 +53,7 @@
   close.onclick=cancel.onclick=end;
   d.addEventListener('cancel',e=>{e.preventDefault();end()});
   d.addEventListener('close',()=>{if(!d.open)active=null});
-  d.addEventListener('keydown',e=>{if(e.key==='Escape'){e.stopPropagation();return}e.stopPropagation()});
+  d.addEventListener('keydown',e=>e.stopPropagation());
   d.addEventListener('click',e=>{
    if(!active)return;
    const b=e.target.closest('button');if(!b)return;
@@ -72,9 +72,9 @@
    if(!same(a.ctx,ctx)||!p||p.kind==='pending'){end();return}
    const hits=a.hits.slice();end();
    // The host owns all scoring, revision checks, busy locks and result persistence.
-   void Promise.resolve(a.owner.submit(a.ctx,p,hits)).catch(e=>console.warn('Manual dart visit rejected',e));
+   try{void Promise.resolve(a.owner.submit(a.ctx,p,hits)).catch(e=>console.warn('Manual dart visit rejected',e))}catch(e){console.warn('Manual dart visit rejected',e)}
   };
-  document.addEventListener('dartarena:languagechange',()=>{if(active)render()});
+  document.addEventListener('dartarena:languagechange',()=>{sync();if(active)render()});
   return ui;
  }
  function render(){
@@ -90,18 +90,20 @@
  }
  function sync(){
   if(active&&!same(active.ctx,active.owner.context())){active=null;if(ui?.d.open)ui.d.close()}
+  for(const m of mounted){if(!m.input.isConnected){m.observer?.disconnect();mounted.delete(m)}else m.update()}
  }
  function mount({input,context,submit}){
   if(!w||!input||input.dataset.daManualDartsMounted)return null;
   const owner={context:()=>input.isConnected&&!input.disabled?context():null,submit};
-  const b=button('outline da-manual-darts-trigger',tr('Pil for pil','Dart by dart'));
+  ensure();const b=button('outline da-manual-darts-trigger',tr('Pil for pil','Dart by dart'));b.setAttribute('data-no-i18n','');
   // Leave the existing input, submit button and keyboard flow untouched.
   input.dataset.daManualDartsMounted='1';input.parentElement.classList.add('da-manual-darts-entry');input.after(b);
   b.onclick=()=>{const ctx=owner.context();if(!ctx)return;const u=ensure();if(u.d.open)return;active={ctx,owner,hits:[],index:0};render();try{u.d.showModal()}catch{active=null}};
-  function update(){b.textContent=tr('Pil for pil','Dart by dart');b.disabled=!owner.context();sync()}
+  function update(){const text=tr('Pil for pil','Dart by dart');if(b.textContent!==text)b.textContent=text;const disabled=!owner.context();if(b.disabled!==disabled)b.disabled=disabled;}
+  const entry={input,update,observer:null};mounted.add(entry);
   // Existing render paths call sync; this observer only watches this input's disabled state.
-  if(typeof MutationObserver==='function'){const observer=new MutationObserver(update);observer.observe(input,{attributes:true,attributeFilter:['disabled']});}
-  update();return {sync:update};
+  if(typeof MutationObserver==='function'){entry.observer=new MutationObserver(sync);entry.observer.observe(input,{attributes:true,attributeFilter:['disabled']});}
+  sync();return {sync};
  }
  return Object.freeze({choices,points,evaluate,mount,sync,isOpen:()=>!!ui?.d.open});
 });

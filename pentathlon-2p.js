@@ -1110,7 +1110,7 @@
     if(state.status==='playing'){
       recent();$('pentaFeedback').textContent=feedback;
     }
-    ghostProgress();rivalControls();queueRival();seerPanel?.sync();
+    ghostProgress();rivalControls();queueRival();seerPanel?.sync();window.DartArenaManualDarts?.sync();
   }
   function report(error){
     feedback=error.message||String(error);

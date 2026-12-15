@@ -254,7 +254,7 @@ function syncSeerLayout(){
    if(locked&&!b.hasAttribute('data-exact')&&!b.hasAttribute('data-pause')&&!b.disabled){b.disabled=true;b.dataset.seerDisabled='true'}
    else if(!locked&&b.dataset.seerDisabled==='true'){b.disabled=false;delete b.dataset.seerDisabled}
  }
- $('specialCorrections').inert=locked;
+ $('specialCorrections').inert=locked;w.DartArenaManualDarts?.sync();
 }
 // Presentation only: the existing engine is the sole source of the target.
 function renderSpecialTarget(){

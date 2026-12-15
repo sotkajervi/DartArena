@@ -315,7 +315,7 @@ function render(){
     if(document.body.classList.contains('local-stats-open'))closeStats();
   }
   window.DartArenaLocalResults?.syncX01(state,newMatch);
-  seerLive?.sync();
+  seerLive?.sync();window.DartArenaManualDarts?.sync();
   if(humanTurn)focusScore();
   else if(playing)scheduleBot();
 }
