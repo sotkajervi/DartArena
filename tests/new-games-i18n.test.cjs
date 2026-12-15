@@ -59,7 +59,7 @@ test('Persistent heatmap and new 61 messages translate both directions',()=>{
  api.setLanguage('en');for(const [no,en] of cases)assert.equal(api.t(no),en,no);
 });
 test('Both history views, personal profile and live game load the current language dictionary',()=>{
- for(const p of ['match.html','match-stats.html','tournament-match-stats.html','player.html','61-match.html','half-it.html','pentathlon-rejoin.html'])assert.match(read(p),/dartarena-i18n\.js\?v=202611(?:25-heatmap-i18n1|26-(?:profile1|identity[1-4]|crop1|presentation1|input-i18n1))/,p);
+ for(const p of ['match.html','match-stats.html','tournament-match-stats.html','player.html','61-match.html','half-it.html','pentathlon-rejoin.html'])assert.match(read(p),/dartarena-i18n\.js\?v=20261215-languageaudit1/,p);
 });
 
 test('Pentathlon result cards translate all seven numbered events and both dialog headings',()=>{
@@ -76,7 +76,7 @@ test('Pentathlon result cards translate all seven numbered events and both dialo
  assert.match(onlineTable,/node\('td','','TOTALT'\)/);
  assert.match(localTable,/\(i\+1\)\+'\. '\+stage\.label/);
  assert.match(onlineTable,/\(i\+1\)\+'\. '\+item\.label/);
- for(const page of ['pentathlon-2p.html','room.html'])assert.match(read(page),/dartarena-i18n\.js\?v=20261130-scorecard-i18n1/);
+ for(const page of ['pentathlon-2p.html','room.html'])assert.match(read(page),/dartarena-i18n\.js\?v=20261215-languageaudit1/);
  assert.match(read('pentathlon-2p.html'),/pentathlon-2p\.js\?v=20261215-access2/);
  assert.match(read('room.html'),/pentathlon-room-test\.js\?v=20261215-seerrecover1/);
 });
