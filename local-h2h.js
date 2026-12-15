@@ -230,8 +230,8 @@ ui.mode.addEventListener('change',updateSetsField);
 updateSetsField();
 function statValue(id,value){$(id).textContent=String(value)}
 function render(){
-  window.DartArenaManualDarts?.sync();
   renderSeer();
+  window.DartArenaManualDarts?.sync();
   ui.setup.hidden=!!state;ui.game.hidden=!state;
   document.body.classList.toggle('local-match-active',!!state);
   document.body.classList.toggle('local-match-finished',state?.status==='finished');
