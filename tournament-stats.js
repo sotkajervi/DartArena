@@ -40,8 +40,9 @@
         :document.getElementById('groupLobby'))||document.getElementById('cupLobby');
     if(anchor?.parentNode&&section.previousElementSibling!==anchor)
       anchor.insertAdjacentElement('afterend',section);
+    layout?.refreshView();
   }
-  document.addEventListener('dartarena:tournament-loaded',event=>{
+  window.addEventListener('dartarena:tournament-loaded',event=>{
     const t=event.detail;
     if(t?.id===tournamentId)placeSection({status:t.status,tournament_type:t.tournamentType});
   });
@@ -130,6 +131,7 @@
     const anchor=document.getElementById('cupLobby')||document.getElementById('cupSetup')||document.getElementById('groupLobby')||document.querySelector('main.shell');
     if(anchor?.parentNode)anchor.insertAdjacentElement('afterend',section);
     else document.querySelector('main.shell')?.appendChild(section);
+    window.DartArenaGroupResultsLayout?.refreshView();
     return section;
   }
 

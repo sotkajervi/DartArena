@@ -53,7 +53,7 @@ test('calibration changes block automatic suggestions and one camera cannot crea
 });
 test('V2 page is owner-only via existing guarded controller; V1 is unchanged in selection',()=>{
  const html=fs.readFileSync('owner-seer-v2.html','utf8'), v1=fs.readFileSync('owner-seer-test.html','utf8'), js=fs.readFileSync('owner-seer-test.js','utf8');
- assert.match(html,/data-seer-version="2"/);assert.match(html,/seer-tracking-v2\.js[^\n]+\n\s*<script src="dartarena-dialog\.js[^\n]+\n\s*<script src="owner-seer-test\.js/);
+ assert.match(html,/data-seer-version="2"/);assert.match(html,/seer-tracking-v2\.js[^\n]+\n\s*<script src="dartarena-dialog\.js[^\n]+\n\s*<script src="seer-calibration-status\.js[^<]+<\/script>\s*<script src="owner-seer-test\.js/);
  assert.doesNotMatch(v1,/seer-tracking-v2/);assert.match(js,/db\.rpc\('is_owner'\)/);assert.match(js,/if \(!owner\) return;/);
  assert.match(js,/record\.proposal =/);assert.match(js,/record\.confirmation = raw/);
 });

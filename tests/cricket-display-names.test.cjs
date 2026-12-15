@@ -111,3 +111,9 @@ for(const path of ['half-it.js','half-it-standard.js','sixty-one-match.js','jdc-
  assert.equal(ctx.names[ids[0]],'Full A');assert.equal(ctx.names[ids[1]],mode==='full'?'Full B':mode==='nick'?'NickB':'Full B «NickB»');
  }
 });
+
+test('Tournament viewer uses the same public display preferences before render',async()=>{
+ const src=fs.readFileSync('tournament-match-viewer.js','utf8'),html=fs.readFileSync('tournament-match-viewer.html','utf8');
+ assert.ok(html.indexOf('profile-name-link.js')>=0&&html.indexOf('profile-name-link.js')<html.indexOf('tournament-match-viewer.js'));
+ assert.match(src,/names=window\.DartArenaProfileLink\?\.resolve\?await window\.DartArenaProfileLink\.resolve\(db,profiles\|\|\[\],\{fresh:true\}\)/);
+});

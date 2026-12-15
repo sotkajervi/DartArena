@@ -111,7 +111,7 @@ function state(value){
   notice.append(noticeText,button);document.body.appendChild(notice);
  }
  const en=english();
- noticeText.textContent=value==='recovering'?(en?'Reconnecting securely…':'Gjenoppretter tilkoblingen…'):value==='login'?(en?'Session ended. Sign in again.':'Økten er avsluttet. Logg inn på nytt.'):(en?'Connection lost. Retrying when available (retry delay up to 2 minutes).':'Tilkoblingen er brutt. Prøver igjen når den er tilgjengelig (inntil 2 minutter mellom forsøk).');
+ noticeText.textContent=value==='recovering'?(en?'Reconnecting securely…':'Gjenoppretter tilkoblingen…'):value==='login'?(en?'Session ended. Sign in again.':'Økten er avsluttet. Logg inn på nytt.'):(en?'Connection or session recovery failed. Retry when connected (up to 2 minutes between attempts).':'Tilkobling eller øktgjenoppretting mislyktes. Prøv igjen når du er tilkoblet (inntil 2 minutter mellom forsøk).');
  button.textContent=value==='login'?(en?'Sign in':'Logg inn'):(en?'Retry':'Prøv igjen');button.disabled=value==='recovering';
  button.onclick=()=>{if(value==='login'){root.location.assign('index.html');return}guard.recover({manual:true})};
 }
@@ -121,5 +121,6 @@ root.DartArenaSupabaseClient=client;
 client.auth.onAuthStateChange((event,session)=>{setTimeout(()=>guard.authChanged(event,session),0)});
 root.addEventListener('online',()=>guard.recover());
 root.addEventListener('focus',()=>guard.recover());
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)guard.recover()});
 document.addEventListener('dartarena:languagechange',()=>{if(notice&&latestState)state(latestState)});
 })(typeof window!=='undefined'?window:globalThis);

@@ -41,7 +41,7 @@ test('fresh session event supersedes old queued recovery, and logout never resum
  s.guard.authChanged('SIGNED_OUT');a.equal(s.states.at(-1),'signedout');a.equal((await s.request(jwt(999))).status,401);a.equal(s.counts().net,0);
 });
 test('guard initializes ahead of all shared lobby clients, not live game rooms',()=>{
- for(const page of ['index.html','tournament.html']){const h=fs.readFileSync(page,'utf8');const i=h.indexOf('lobby-session-guard.js?v=20261215-sessionguard2');a.ok(i>h.indexOf('@supabase/supabase-js'));a.ok(i<h.indexOf(page==='index.html'?'admin-center.js?v=':'tournament.js?v='));}
+ for(const page of ['index.html','tournament.html']){const h=fs.readFileSync(page,'utf8');const i=h.indexOf('lobby-session-guard.js?v=20261215-sessionguard3');a.ok(i>h.indexOf('@supabase/supabase-js'));a.ok(i<h.indexOf(page==='index.html'?'admin-center.js?v=':'tournament.js?v='));}
  for(const page of ['match.html','cricket.html','room.html','tournament-match-room.html'])a.doesNotMatch(fs.readFileSync(page,'utf8'),/lobby-session-guard\.js/);
 });
 
@@ -53,4 +53,14 @@ test('leaving lobby disables filtering and cancels queued recovery',async()=>{
 test('non-expiry JWT validation failures are not quarantined',async()=>{
  const s=setup({response:()=>new Response(JSON.stringify({code:'PGRST301',message:'Invalid JWT signature'}),{status:401})});
  await s.request(jwt(2000));await s.request(jwt(2000));a.equal(s.counts().net,2);a.equal(s.jobs.length,0);
+});
+
+test('failed match and waiting-room reads do not masquerade as no active match',async()=>{
+ const vm=require('node:vm'),app=fs.readFileSync('app.js','utf8');
+ const start=app.indexOf('async function findActiveMatch('),end=app.indexOf('async function loadLobby()',start);
+ a.ok(start>=0&&end>start);
+ const error=Error('expired session');const query={};for(const method of ['select','or','in','order','eq'])query[method]=()=>query;query.limit=async()=>({data:null,error});
+ const ctx={db:{from:()=>query}};vm.runInNewContext(app.slice(start,end),ctx);
+ await a.rejects(ctx.findActiveMatch('player'),/expired session/);await a.rejects(ctx.findWaitingRoom('player'),/expired session/);
+ a.match(app,/catch\(error\)\{console\.warn\('Could not verify lobby match state',error\);return\}if\(profile\?\.id!==profileId\)return;activeMatch=nextMatch;/);
 });
