@@ -43,6 +43,7 @@ if(!challengeId)return;
 let uid=null,challenge=null,record=null,channel=null,poll=null,pending=[],saving=false,lastInputTurn=null,sceneReady=false,sceneConfigured=false,sceneLoading=null,activeMatchId=null,entering=null;
 let bootReady=false,resumeMatchId=null;
 let seerPanel=null,seerLocked=false,seerToken=null;
+let seerUncertain=false,seerRecovering=false,seerRetry=null,seerClosed=false;
 let lastCompletionPopupKey=null,stageReadyError='',cancelled=false;
 const copy=o=>JSON.parse(JSON.stringify(o));
 const clean=o=>{const a=copy(o);delete a.undo;return a};
@@ -50,7 +51,7 @@ const game=()=>record?.state,stage=()=>game()?.current;
 let matchPlayerIds=null,preferredPlayerNames=null;
 const player=()=>matchPlayerIds?matchPlayerIds.indexOf(uid):(uid===challenge?.challenger_id?0:1);
 const isCancelled=()=>cancelled||(!!activeMatchId&&window.DartArenaMatchEngineState?.match?.()?.id===activeMatchId&&window.DartArenaMatchEngineState.match().status==='cancelled');
-const mine=()=>!isCancelled()&&game()?.status==='playing'&&stage()?.turn===player();
+const mine=()=>!seerUncertain&&!isCancelled()&&game()?.status==='playing'&&stage()?.turn===player();
 const readyMask=()=>Number(record?.stage_ready_mask||0);
 const ownReady=()=>player()>=0&&!!(readyMask() & (1 << player()));
 const msg=(s,bad=false)=>{const el=$('ptMessage');if(el){el.textContent=s;el.classList.toggle('error',bad)}};
@@ -58,7 +59,7 @@ function node(tag,cls,value){const el=document.createElement(tag);if(cls)el.clas
 
 function presentCancellation(){
  if(cancelled)return;
- cancelled=true;pending=[];seerPanel?.stop();
+ cancelled=true;pending=[];clearTimeout(seerRetry);seerRetry=null;seerPanel?.stop();
  for(const id of ['ptStageOverlay','ptResultsOverlay','ptPointsOverlay']){
    const el=$(id);if(el)el.hidden=true;
  }
@@ -70,7 +71,7 @@ function presentCancellation(){
 }
 function setup(){
  document.addEventListener('keydown',e=>{
-   if(!sceneReady||!record||isCancelled()||saving||e.repeat||e.isComposing||e.ctrlKey||e.metaKey||e.altKey)return;
+   if(!sceneReady||!record||isCancelled()||saving||seerUncertain||e.repeat||e.isComposing||e.ctrlKey||e.metaKey||e.altKey)return;
    if(['INPUT','TEXTAREA','SELECT'].includes(e.target?.tagName)||e.target?.isContentEditable)return;
    if(seerLocked&&game().status==='playing')return;
    if(e.key==='Enter'){
@@ -286,7 +287,7 @@ async function ensureScene(){
    // keyboard handler; Pentathlon owns score submission for its seven stages.
    $('ptInput').onkeydown=null;
    $('ptXSubmit').onclick=submitX01;$('ptSSubmit').onclick=submitSpecial;
-   $('ptRemove').onclick=()=>{pending.pop();render()};$('ptAdvance').onclick=advance;
+   $('ptRemove').onclick=()=>{if(seerUncertain||seerLocked||saving)return;pending.pop();render()};$('ptAdvance').onclick=advance;
    $('ptInput').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();submitX01()}});
    sceneConfigured=true;
    }
@@ -495,7 +496,7 @@ function renderPentathlonThrows(s,c){
  draw('myThrowRows',own);draw('oppThrowRows',other);
 }
 async function correctPentathlonClockDart(index){
- if(seerLocked){msg('Bytt til manuell scoring for å korrigere et registrert kast.',true);return}
+ if(seerUncertain||seerLocked){msg(seerUncertain?'Venter på bekreftet kampstatus.':'Bytt til manuell scoring for å korrigere et registrert kast.',true);return}
  if(saving||!record||game()?.status!=='playing'||stage()?.kind!=='clock')return;
  const entry=stage().entries[index],me=player();
  const own=stage().entries.map((e,i)=>e.player===me&&e.type==='dart'?i:-1).filter(i=>i>=0);
@@ -537,7 +538,7 @@ async function correctPentathlonClockDart(index){
  }finally{saving=false;if(record)render()}
 }
 async function correctPentathlonShanghaiDart(index){
- if(seerLocked){msg('Bytt til manuell scoring for å korrigere et registrert kast.',true);return}
+ if(seerUncertain||seerLocked){msg(seerUncertain?'Venter på bekreftet kampstatus.':'Bytt til manuell scoring for å korrigere et registrert kast.',true);return}
  if(saving||!record||game()?.status!=='playing'||stage()?.kind!=='shanghai')return;
  const entry=stage().entries[index],me=player();
  const own=stage().entries.map((e,i)=>e.player===me&&e.type==='dart'?i:-1).filter(i=>i>=0);
@@ -581,7 +582,7 @@ async function correctPentathlonShanghaiDart(index){
  }finally{saving=false;if(record)render()}
 }
 async function correctPentathlonHalfDart(index){
- if(seerLocked){msg('Bytt til manuell scoring for å korrigere et registrert kast.',true);return}
+ if(seerUncertain||seerLocked){msg(seerUncertain?'Venter på bekreftet kampstatus.':'Bytt til manuell scoring for å korrigere et registrert kast.',true);return}
  if(saving||!record||isCancelled()||game()?.status!=='playing'||stage()?.kind!=='half')return;
  const entry=stage().entries[index],me=player(),version=record.version;
  const own=stage().entries.map((e,i)=>e.player===me&&e.type==='dart'?i:-1).filter(i=>i>=0);
@@ -605,7 +606,7 @@ async function correctPentathlonHalfDart(index){
  finally{saving=false;if(record)render()}
 }
 async function correctPentathlonVisit(index){
- if(seerLocked){msg('Bytt til manuell scoring for å korrigere et registrert kast.',true);return}
+ if(seerUncertain||seerLocked){msg(seerUncertain?'Venter på bekreftet kampstatus.':'Bytt til manuell scoring for å korrigere et registrert kast.',true);return}
  if(saving||checkoutPending||!record||game()?.status!=='playing'||stage()?.kind!=='x01')return;
  const current=game(),selected=current.current.entries[index],me=player();
  const mineEntries=current.current.entries.map((e,i)=>e.type==='visit'&&e.player===me?i:-1).filter(i=>i>=0);
@@ -642,7 +643,7 @@ async function correctPentathlonVisit(index){
    finally{checkoutPending=false}
    if(!darts)return;
  }
- if(!record||record.version!==expectedVersion||game()?.stageIndex!==expectedStage||game()?.status!=='playing'||saving||isCancelled()){
+ if(!record||record.version!==expectedVersion||game()?.stageIndex!==expectedStage||game()?.status!=='playing'||saving||seerUncertain||isCancelled()){
    msg('Kampstatus er endret. Ingen korrigering er lagret.',true);return;
  }
  try{
@@ -918,7 +919,7 @@ function render(){
      });
    }
  }else lastInputTurn=null;
- $('ptAdvance').disabled=saving||ownReady();
+ $('ptAdvance').disabled=saving||seerUncertain||ownReady();
  $('ptStatus').textContent=review?'Øvelse fullført':finished?'Ferdig':'Pågår';
  $('ptAdvance').textContent=ownReady()?'VENTER PÅ MOTSTANDER … (1/2)':saving&&review?'BEKREFTER …':s.stageIndex===6?'SE SLUTTRESULTAT →':'NESTE ØVELSE →';
 
@@ -961,14 +962,30 @@ function render(){
 
 }
 async function refresh(){
- if(!uid||!challenge||!activeMatchId||cancelled)return;
- if(isCancelled()){presentCancellation();return}
+ if(!uid||!challenge||!activeMatchId||cancelled)return false;
+ if(isCancelled()){presentCancellation();return false}
+ const requestedMatch=activeMatchId;
  // Use the existing refresh request to read the authoritative match status.
  // A cancellation changes matches, not the Pentathlon scoring row/version.
  const {data,error}=await db.from('pentathlon_room_tests').select('*,match_status:matches!pentathlon_room_tests_match_id_fkey(status)').eq('match_id',activeMatchId).maybeSingle();
- if(error){msg('Synkronisering feilet: '+error.message,true);return}
- if(data?.match_status?.status==='cancelled'||isCancelled()){presentCancellation();return}
- if(data&&(!record||data.version>record.version)){record=data;pending=[];render()}
+ if(requestedMatch!==activeMatchId)return false;
+ if(error){msg('Synkronisering feilet: '+error.message,true);return false}
+ if(data?.match_status?.status==='cancelled'||isCancelled()){presentCancellation();return false}
+ if(!data||!Number.isInteger(data.version)||record&&data.version<record.version)return false;
+ if(!record||data.version>record.version){record=data;pending=[];render()}
+ return true;
+}
+async function recoverSeer(){
+ if(!seerUncertain||seerRecovering||seerClosed||isCancelled())return false;
+ const id=activeMatchId;seerRecovering=true;clearTimeout(seerRetry);seerRetry=null;
+ try{
+   if(await refresh()!==true)throw Error('Incomplete score refresh');
+   if(seerClosed||isCancelled()||id!==activeMatchId)return false;
+   seerUncertain=false;msg('Kampstatus oppdatert. Kontroller siste kast i loggen.');return true;
+ }catch{
+   if(!seerClosed&&!isCancelled()&&id===activeMatchId){msg('Usikker registrering. Venter på kampstatus – scoring sperret.',true);seerRetry=setTimeout(()=>{seerRetry=null;void recoverSeer()},2500)}
+   return false;
+ }finally{seerRecovering=false;if(!seerClosed&&!isCancelled()&&id===activeMatchId&&record)render()}
 }
 async function broadcast(){
  await channel?.send({type:'broadcast',event:'changed',payload:{from:uid}}).catch(()=>{});
@@ -1099,14 +1116,14 @@ async function mountSeer(){
    async commit(expected,hits){
      if(!seerLocked||seerContext()?.state!==expected||expected.matchId!==activeMatchId)return false;
      const next=window.DartArenaSeerOnlineGames.pentathlonPlan(E,window.DartArenaSeerPentathlon,game(),hits).next;
-     return await save('turn',turnState(next))===true;
+     return await save('turn',turnState(next),true)===true;
    }
  });
  if(isCancelled()||id!==activeMatchId||game()?.status==='finished'){panel?.stop();return}
  seerPanel=panel;
 }
-async function save(action,next){
- if(!record||saving||isCancelled())return;
+async function save(action,next,fromSeer=false){
+ if(!record||saving||seerUncertain||isCancelled())return false;
  saving=true;const version=record.version;render();
  try{
    const {data,error}=await db.rpc('apply_pentathlon_room_test',{
@@ -1114,7 +1131,10 @@ async function save(action,next){
    });
    if(error||!data||!Number.isInteger(data.version))throw error||Error('Mangler bekreftet kampstatus');
    if(!record||data.version>=record.version)record=data;pending=[];$('ptInput').value='';stageReadyError='';render();msg('Registrert.');await broadcast();return true;
- }catch(e){if(action==='advance')stageReadyError='Kunne ikke bekrefte. Henter kampstatus. Prøv igjen om nødvendig.';msg('Kunne ikke lagre: '+(e.message||e)+'. Henter ny kampstatus.',true);await refresh()}
+ }catch(e){
+   if(fromSeer){seerUncertain=true;render();await recoverSeer();return false}
+   if(action==='advance')stageReadyError='Kunne ikke bekrefte. Henter kampstatus. Prøv igjen om nødvendig.';msg('Kunne ikke lagre: '+(e.message||e)+'. Henter ny kampstatus.',true);await refresh()
+ }
  finally{saving=false;if(record)render()}
 }
 function turnState(next){const n=clean(next);n.undo=[clean(game())];return n}
@@ -1159,13 +1179,13 @@ function submitSpecial(){
  }catch(e){msg(e.message||String(e),true)}
 }
 function advance(){
- if(game()?.status!=='review'||saving||ownReady()||isCancelled())return;
+ if(game()?.status!=='review'||saving||seerUncertain||ownReady()||isCancelled())return;
  stageReadyError='';
  try{const n=clean(E.nextStage(game()));n.undo=[];save('advance',n)}
  catch(e){msg(e.message||String(e),true)}
 }
 function undo(){
- if(seerLocked){msg('Bytt til manuell scoring for å angre.',true);return}
+ if(seerUncertain||seerLocked){msg(seerUncertain?'Venter på bekreftet kampstatus.':'Bytt til manuell scoring for å angre.',true);return}
  if(!record||record.last_actor!==uid||saving||!['playing','review'].includes(game()?.status))return;
  try{const n=clean(E.undo(game()));n.undo=[];save('undo',n)}
  catch(e){msg(e.message||String(e),true)}
@@ -1188,7 +1208,8 @@ async function boot(){
  // Active match is reopened exclusively by the same X01 challenge bridge.
  poll=setInterval(()=>{if(activeMatchId&&!document.hidden)refresh()},6000);
 }
-window.addEventListener('pagehide',()=>{clearInterval(poll);if(channel)db.removeChannel(channel).catch(()=>{})},{once:true});
+window.addEventListener('focus',()=>{if(seerUncertain&&!saving)void recoverSeer()});
+window.addEventListener('pagehide',()=>{seerClosed=true;clearTimeout(seerRetry);clearInterval(poll);if(channel)db.removeChannel(channel).catch(()=>{})},{once:true});
 window.addEventListener('dartarena:pentathlon-resume',event=>{
  const matchId=event.detail?.matchId;
  if(!matchId||!/^[-0-9a-f]{36}$/i.test(matchId))return;
