@@ -145,12 +145,13 @@ function boot(state){
    fetching=task;
    try{return await task}finally{if(fetching===task)fetching=null}
  }
- async function submit(auto=null){
+ async function submit(auto=null,allowEmptyBust=false){
    if(closed||busy||(auto&&!auto.manualPick?!autoLocked:autoLocked))return false;
    if(offline()){message('Ingen nettforbindelse. Vent til forbindelsen er tilbake.');return}
    if(uncertain&&!uncertain.verified){message('Venter på bekreftet kampstatus. Kastet sendes ikke på nytt.');return}
    const raw=String(auto?auto.score:input.value??'').trim(),n=Number(raw);
-   if(!raw||!Number.isInteger(n)||n<0||n>180){message('Skriv en gyldig score fra 0 til 180.');return}
+   const emptyBust=!auto&&allowEmptyBust&&!raw;
+   if((!raw&&!emptyBust)||!Number.isInteger(n)||n<0||n>180){message('Skriv en gyldig score fra 0 til 180.');return}
    const before=current(),expected=revision(before);
    if(!expected){message('Kampstatus mangler. Prøv igjen.');log('no_revision');return}
    if(auto&&auto.expected!==expected)return false;
@@ -196,7 +197,7 @@ function boot(state){
      if(darts){
        const won=next.status==='finished',setWon=Number(next.current_set||1)>Number(before.current_set||1);
        message('Checkout '+n+' på '+darts+' '+(darts===1?'pil':'piler')+' • '+(won?'Kamp vunnet!':setWon?'Set vunnet!':'Leg vunnet!'));
-     }else message(data.bust||auto?.kind==='bust'?'Bust.':'');
+     }else message(data.bust||auto?.kind==='bust'||emptyBust?'Bust.':'');
      return true;
    }catch(error){
      const reason=String(error?.message||'');
@@ -259,7 +260,7 @@ function boot(state){
  });
  function onInput(){if(!busy&&!autoLocked)entryRevision=revision(current())}
  function click(e){e.preventDefault();e.stopImmediatePropagation();submit()}
- function key(e){if(e.key==='Enter'&&!e.repeat&&!e.isComposing){e.preventDefault();e.stopImmediatePropagation();submit()}}
+ function key(e){if(e.key==='Enter'&&!e.isComposing){e.preventDefault();e.stopImmediatePropagation();if(e.repeat||e.ctrlKey||e.altKey||e.metaKey||input.disabled||window.DartArenaManualDarts?.isOpen()||window.DartArenaDialog?.isOpen?.())return;submit(null,true)}}
  function wake(){if(!closed&&!document.hidden&&!busy&&current()?.status==='playing'){focusScoreWhenReady();refresh()}}
  function reconnect(){if(!closed&&!document.hidden&&!busy&&current()?.status==='playing'){nextRefreshAt=0;refresh({force:true})}}
  input.addEventListener('input',onInput);

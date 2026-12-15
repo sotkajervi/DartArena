@@ -51,7 +51,7 @@
       }else if(action==='delete'){
         input.value=input.value.slice(0,-1);
       }else if(action==='enter'){
-        button.click();
+        if(!input.value.trim())input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));else button.click();
       }
       input.dispatchEvent(new Event('input',{bubbles:true}));
     });

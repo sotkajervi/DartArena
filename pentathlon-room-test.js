@@ -288,7 +288,7 @@ async function ensureScene(){
    $('ptInput').onkeydown=null;
    $('ptXSubmit').onclick=submitX01;$('ptSSubmit').onclick=submitSpecial;
    $('ptRemove').onclick=()=>{if(seerUncertain||seerLocked||saving)return;pending.pop();render()};$('ptAdvance').onclick=advance;
-   $('ptInput').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();submitX01()}});
+   $('ptInput').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();if(!e.repeat&&!e.ctrlKey&&!e.altKey&&!e.metaKey)submitX01(true)}});
    sceneConfigured=true;
    }
    await host.enter();
@@ -1139,10 +1139,10 @@ async function save(action,next,fromSeer=false){
 }
 function turnState(next){const n=clean(next);n.undo=[clean(game())];return n}
 let checkoutPending=false;
-async function submitX01(){
- if(seerLocked||!mine()||saving||checkoutPending||stage().kind!=='x01')return;
- const raw=$('ptInput').value.trim(),n=Number(raw);
- if(!raw||!E.isScore(n)){msg('Skriv score fra 0 til 180.',true);return}
+async function submitX01(allowEmptyBust=false){
+ if(seerLocked||!mine()||saving||checkoutPending||stage().kind!=='x01'||window.DartArenaDialog?.isOpen?.())return;
+ const raw=$('ptInput').value.trim(),n=Number(raw),emptyBust=allowEmptyBust===true&&!raw;
+ if((!raw&&!emptyBust)||!E.isScore(n)){msg('Skriv score fra 0 til 180.',true);return}
  const expectedVersion=record.version,expectedPlayer=player(),expectedStage=game().stageIndex;
  let darts=3,confirmed=false;
  if(n===stage().remaining[stage().turn]){
@@ -1162,7 +1162,7 @@ async function submitX01(){
    msg('Kampstatus er endret. Kontroller scoren før du prøver igjen.',true);
    return;
  }
- try{save('turn',turnState(E.submitX01(game(),{score:n,darts,doubleConfirmed:confirmed})))}
+ try{save('turn',turnState(E.submitX01(game(),{score:n,darts,doubleConfirmed:confirmed,...(emptyBust?{bust:true}:{})})))}
  catch(e){msg(e.message||String(e),true)}
 }
 function submitSpecial(){

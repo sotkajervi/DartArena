@@ -160,7 +160,7 @@ ui.keypad.addEventListener('click',event=>{
     ui.score.value=ui.score.value.slice(0,-1);
     showMessage(ui.score.value?'Score: '+ui.score.value:'Skriv score og trykk Enter.');
   }else if(action==='enter'){
-    ui.scoreForm.requestSubmit();
+    if(!ui.score.value.trim())registerEmptyBust();else ui.scoreForm.requestSubmit();
   }
 });
 function player(i){return state.players[i]}
@@ -503,6 +503,17 @@ const manualDartPicker=window.DartArenaManualDarts?.mount({
   submit(ctx,p){if(state!==ctx.token||seerLive?.active()||!canEnterHumanScore())return false;
     commit(()=>E.submit(state,p.score,p.options),p.kind==='bust'?'BUST':p.kind==='checkout'?'Checkout '+p.score:'Registrert: '+p.score+' poeng.');
     return state!==ctx.token;
+  }
+});
+function registerEmptyBust(){
+  if(seerLive?.active()||!canEnterHumanScore()||ui.scoreForm.hidden||ui.score.disabled||window.DartArenaManualDarts?.isOpen()||window.DartArenaDialog?.isOpen?.())return;
+  $('localBust').click();
+}
+ui.score.addEventListener('keydown',event=>{
+  if(event.key!=='Enter'||event.isComposing)return;
+  if(event.repeat){event.preventDefault();return}
+  if(!ui.score.value.trim()&&!event.ctrlKey&&!event.altKey&&!event.metaKey){
+    event.preventDefault();event.stopPropagation();registerEmptyBust();
   }
 });
 ui.scoreForm.addEventListener('submit',event=>{
