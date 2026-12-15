@@ -72,3 +72,32 @@ test('pure cup does not show phantom group standings',()=>{
   assert.equal(d.els.groupLobby.classList.contains('hidden'),true);
   assert.equal(placement(tournament('cup','cup')),null);
 });
+
+test('view defaults change by phase and manual selection survives refresh',()=>{
+  const d=fakeDOM(),nav={classList:{toggle(){}},setAttribute(){},querySelectorAll:()=>[],get nextElementSibling(){return d.els.groupLobby}};
+  d.els.groupResultsView=nav;
+  const api=require('../tournament-group-results-layout.js');
+  sync(tournament('groups'),d.document);
+  assert.equal(d.els.tournamentStats.classList.contains('group-view-off'),true);
+  assert.equal(api.select('stats',d.document),true);
+  sync(tournament('groups'),d.document);
+  assert.equal(d.els.groupLobby.classList.contains('group-view-off'),true);
+  api.select('standings',d.document);
+  sync(tournament('cup'),d.document);
+  assert.equal(d.els.groupLobby.classList.contains('group-view-off'),true);
+  assert.equal(d.els.tournamentStats.classList.contains('group-view-off'),false);
+  api.select('standings',d.document);
+  sync(tournament('cup'),d.document);
+  assert.equal(d.els.groupLobby.classList.contains('group-view-off'),false);
+  assert.equal(d.els.tournamentStats.classList.contains('group-view-off'),true);
+  sync(tournament('cup','cup'),d.document);
+  assert.equal(d.els.tournamentStats.classList.contains('group-view-off'),false);
+});
+test('cup loads official group fixtures only on demand',()=>{
+  const fs=require('node:fs'),h=fs.readFileSync('tournament.html','utf8'),s=fs.readFileSync('tournament.js','utf8');
+  assert.match(h,/id="groupStandingsButton"[^>]*data-group-view="standings"/);
+  assert.match(h,/data-group-view="stats"/);
+  assert.match(s,/eq\('stage','group'\)/);
+  assert.match(s,/cupGroupLoadedId===tournament.id/);
+  assert.match(s,/group-view-changed/);
+});

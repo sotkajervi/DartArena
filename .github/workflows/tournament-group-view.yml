@@ -1,0 +1,18 @@
+name: Tournament group view
+on:
+  pull_request:
+    paths: ['tournament*.js','tournament.html','tests/tournament-group-results-layout.test.cjs','.github/workflows/tournament-group-view.yml']
+  push:
+    branches: [main]
+    paths: ['tournament*.js','tournament.html','tests/tournament-group-results-layout.test.cjs','.github/workflows/tournament-group-view.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check tournament.js && node --check tournament-stats.js && node --test tests/tournament-group-results-layout.test.cjs

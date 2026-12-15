@@ -178,7 +178,7 @@ async function load(){
   // not depend on a later archive hook to reopen a hidden panel.
   // During a live cup we still skip loading old group history on every refresh.
   if(['groups','cup_setup','finished'].includes(t.status) && window.DartArenaGroupResultsLayout?.show(t))await loadGroupLobby();
-  if(t.status==='cup')$('groupLobby')?.classList.add('hidden');
+  if(t.status==='cup'&&window.DartArenaGroupResultsLayout?.show(t))void ensureCupGroupView();
   window.dispatchEvent(new CustomEvent('dartarena:tournament-loaded',{detail:{id:t.id,status:t.status,tournamentType:t.tournament_type,gameVariant:t.game_variant||'x01',cupGameVariant:t.cup_game_variant||t.game_variant||'x01'}}));
 }
 
@@ -565,6 +565,22 @@ async function groupMatchAverages(matches){
   return result;
 }
 
+let cupGroupLoadedId=null,cupGroupPending=null;
+function ensureCupGroupView(){
+  if(tournament?.status!=='cup'||tournament.tournament_type!=='groups_cup'||$('groupStandingsButton')?.getAttribute('aria-pressed')!=='true'||cupGroupLoadedId===tournament.id)return;
+  if(cupGroupPending)return cupGroupPending;
+  const currentId=tournament.id;
+  const progress=$('groupProgress');
+  const errorText=()=>window.DartArenaI18n?.getLanguage?.()==='en'?'Could not load group standings. Switch views to retry.':'Kunne ikke laste puljestillingen. Bytt visning for å prøve igjen.';
+  $('liveGroups').setAttribute('aria-busy','true');
+  progress.textContent='Laster…';
+  cupGroupPending=loadGroupLobby().then(ok=>{if(ok&&tournament?.id===currentId)cupGroupLoadedId=currentId;else if(tournament?.id===currentId)progress.textContent=errorText();}).catch(error=>{
+    console.warn('Could not load archived group standings',error);
+    if(tournament?.id===currentId)progress.textContent=errorText();
+  }).finally(()=>{cupGroupPending=null;$('liveGroups')?.removeAttribute('aria-busy')});
+  return cupGroupPending;
+}
+window.addEventListener('dartarena:group-view-changed',e=>{if(e.detail?.view==='standings')void ensureCupGroupView()});
 async function loadGroupLobby(){
   const [{data:groups,error:ge},{data:players,error:pe},{data:matches,error:me2}]=await Promise.all([
     db.from('tournament_groups').select('*').eq('tournament_id',id).order('group_no'),
@@ -654,6 +670,7 @@ async function loadGroupLobby(){
       details.forEach(other=>{if(other!==detail){other.open=false;other.removeAttribute('open')}});
     }));
   }
+  return true;
 }
 
 function matchHtml(m){
