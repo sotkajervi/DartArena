@@ -5,9 +5,25 @@ if((!button&&!panel)||!w.supabase)return;
 const db=w.DartArenaSupabaseClient||(w.DartArenaSupabaseClient=w.supabase.createClient('https://jqpxlbhwvskhjbqrbidk.supabase.co','sb_publishable_aqx1Q36C3cznImJ5KMDk3w_I1uUTHQK'));
 const seerLink=d.getElementById('daSeerTestLink'),performanceLink=d.getElementById('daSeerPerformanceLink'),historyLink=d.getElementById('daSeerHistoryLink');
 const fxLink=d.getElementById('daFxStudioLink');
+const seerControl=d.getElementById('daSeerAccessControl'),seerStatus=d.getElementById('daSeerAccessStatus');
+const seerButtons=Array.from(seerControl?.querySelectorAll('[data-seer-mode]')||[]);
+let seerMode=null,seerBusy=false,seerOwner=false;
+const setSeerButtons=()=>seerButtons.forEach(b=>{b.disabled=!seerOwner||seerBusy||!seerMode||b.dataset.seerMode===seerMode;b.setAttribute('aria-pressed',String(b.dataset.seerMode===seerMode))});
 let serial=0,verifiedUser=null,pending=null;
 const tr=(no,en)=>w.DartArenaI18n?.getLanguage()==='en'?en:no;
-function hide(){verifiedUser=null;if(fxLink)fxLink.hidden=true;if(seerLink)seerLink.hidden=true;if(performanceLink)performanceLink.hidden=true;if(historyLink)historyLink.hidden=true;if(button)button.hidden=true;if(panel)panel.hidden=true;}
+function hide(){seerOwner=false;seerMode=null;if(seerControl)seerControl.hidden=true;setSeerButtons();verifiedUser=null;if(fxLink)fxLink.hidden=true;if(seerLink)seerLink.hidden=true;if(performanceLink)performanceLink.hidden=true;if(historyLink)historyLink.hidden=true;if(button)button.hidden=true;if(panel)panel.hidden=true;}
+async function readSeerMode(token){
+ if(!seerControl||!seerOwner)return;
+ try{const {data,error}=await db.rpc('seer_access_mode');if(token!==serial||!seerOwner)return;if(error||!['owner_only','pilot','public'].includes(data))throw Error('Unavailable');seerMode=data;seerStatus.textContent=({owner_only:tr('Nødstopp aktiv · kun Owner','Emergency stop · Owner only'),pilot:tr('Pilotmodus · Public Beta stengt','Pilot mode · Public Beta closed'),public:tr('Public Beta åpen','Public Beta open')})[data]}
+ catch{if(token!==serial||!seerOwner)return;seerMode=null;seerStatus.textContent=tr('Tilgangsbryter ikke tilgjengelig. Ingen endring gjort.','Access switch unavailable. No change made.')}
+ finally{setSeerButtons()}
+}
+for(const b of seerButtons)b.onclick=async()=>{
+ const mode=b.dataset.seerMode,token=serial;
+ if(!seerOwner||seerBusy||!seerMode||mode===seerMode||!['owner_only','pilot','public'].includes(mode))return;
+ if(!w.confirm(mode==='public'?tr('Åpne SEER for alle registrerte brukere?','Open SEER to all registered users?'):mode==='owner_only'?tr('Stenge SEER for alle unntatt Owner?','Disable SEER for everyone except Owner?'):tr('Bytte til pilotmodus?','Switch to pilot mode?')))return;
+ seerBusy=true;setSeerButtons();try{const {data,error}=await db.rpc('set_seer_access_mode',{p_mode:mode});if(error||data!==mode)throw Error('Unconfirmed change');await readSeerMode(token)}catch{await readSeerMode(token);if(token===serial&&seerOwner)seerStatus.textContent+=tr(' · Endring kunne ikke bekreftes.',' · Change could not be confirmed.')}finally{seerBusy=false;setSeerButtons()}
+};
 async function check(expectedUser){
  const token=++serial;
  try{
@@ -17,6 +33,7 @@ async function check(expectedUser){
   const [a,o]=await Promise.all([db.rpc('is_admin'),db.rpc('is_owner')]);if(token!==serial)return;
   if(a.error||o.error||(a.data!==true&&o.data!==true)){hide();if(status)status.textContent=tr('Tilgang krever Admin eller Owner.','Admin or Owner access is required.');return;}
   verifiedUser=userId;
+  seerOwner=o.data===true;if(seerControl){seerControl.hidden=!seerOwner;if(seerOwner)void readSeerMode(token);else{seerMode=null;setSeerButtons()}}
   if(fxLink)fxLink.hidden=o.data!==true;
   if(seerLink)seerLink.hidden=o.data!==true;
   if(performanceLink)performanceLink.hidden=o.data!==true;if(historyLink){historyLink.hidden=o.data!==true;historyLink.textContent=tr('SEER-historikk','SEER history');}

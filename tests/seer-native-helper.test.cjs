@@ -103,7 +103,7 @@ async function nativeHarness({initialRest=501,actualRules=false,publicPlayer=fal
  const get=id=>{if(!nodes.has(id))nodes.set(id,element());return nodes.get(id)};
  const handlers=new Map();
  const socket={active:true,on:(n,fn)=>handlers.set(n,fn),connect(){connectCount++;handlers.get('connect')?.()},disconnect(){handlers.get('disconnect')?.()},fire(n,p){handlers.get(n)?.(p)}};
- const core={...base,mountVisitPanel(){throw Error('legacy should not be selected')},
+ const core={...base,watchPlayerAccess:(db,a,fn)=>base.watchPlayerAccess(db,a,fn,{setTimer:(fn,delay)=>{timers.set(++seq,{fn,delay});return seq},clearTimer:id=>timers.delete(id)}),mountVisitPanel(){throw Error('legacy should not be selected')},
    buildCompactPanel:()=>get,createLogArchive:()=>({newSession:()=> 'synthetic',append:(_id,_seq,e)=>{events.push(e);return true}}),
    confirmDialog:async(message)=>{confirmations.push(message);return true},createSocket:()=>socket,closeSocket(){},join(){joinCount++},loadDependencies:async()=>{},renderConnectionStatus(){}};
  const document={currentScript:{src:'https://dartarena.test/seer-core.js'},createElement:()=>{const el=element();created.push(el);return el}};
@@ -115,7 +115,7 @@ async function nativeHarness({initialRest=501,actualRules=false,publicPlayer=fal
  vm.runInNewContext(adapter,{window:win,document,location,localStorage:win.localStorage,URL,URLSearchParams,structuredClone,queueMicrotask,Date:class extends Date{static now(){return now}},
    setTimeout:(fn,delay)=>{timers.set(++seq,{fn,delay});return seq},clearTimeout:id=>timers.delete(id),setInterval:()=>0,clearInterval(){}});
  const panel=win.DartArenaSeerCore.mountVisitPanel({element:element(),account,logPrefix:'dartarena-seer-local-x01',
-   db:{auth:{onAuthStateChange(){}}},context:()=>available?{state:token,rest,stage:'local-x01-501'}:null,layout(active,pending){locked=!!(active||pending)},
+   db:{auth:{onAuthStateChange(){}},rpc:async()=>({data:true})},context:()=>available?{state:token,rest,stage:'local-x01-501'}:null,layout(active,pending){locked=!!(active||pending)},
    resolveResult:(c,h,tracked,missOnly)=>actualRules?require('../seer-live-501.js').removedVisit(c.rest,h,tracked,missOnly):h.every(Boolean)?{hits:h,assumed:[]}:null,
    renderPreview:p=>{preview=p},commit:async(expected,h)=>{a.equal(expected,token);commits.push(Array.from(h));rest-=h.reduce((n,v)=>n+base.points(v),0);token={};return true}});
  await panel.connect();
@@ -373,13 +373,16 @@ test('Native correction of a locked bust requires review and cannot assume a dis
 });
 
 
-test('Public player uses native SEER even with stale legacy preference, without Owner controls or archive',async()=>{
- const h=await nativeHarness({actualRules:true,publicPlayer:true});
+test('Public player uses native SEER even with stale legacy preference, without Owner controls or archive',async t=>{
+ const h=await nativeHarness({actualRules:true,publicPlayer:true});t.after(()=>h.stop());
+ a.ok(h.pendingTimers().includes(300000),'reserve check uses virtual time');
  a.equal(h.created.find(e=>e.id==='saHelperDebug').hidden,true);
  a.equal(h.created.find(e=>e.href==='./owner-seer-log.html').hidden,true);
  a.equal(h.created.find(e=>e.textContent==='Standard SEER'||e.textContent==='Vanlig SEER').hidden,true);
  h.firstVisit();timedHand(h,4);h.score(payload(5,0));h.runTimer(0);await h.flush();
  a.deepEqual(h.commits,[['S19','T19','T7']]);a.equal(h.events.length,0,'no Owner archive writes');
+ h.runTimer(300000);await h.flush();a.ok(h.pendingTimers().includes(300000));
+ h.stop();a.ok(!h.pendingTimers().includes(300000),'disconnect cancels reserve check');
 });
 
 
