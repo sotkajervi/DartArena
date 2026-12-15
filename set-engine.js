@@ -18,14 +18,14 @@ function boot(state){
  const revision=m=>m?.updated_at||null;
  const message=t=>{const e=$('matchMessage');if(e)e.textContent=t};
  let busy=false,closed=false,fetching=null,entryRevision=revision(current()),uncertain=null,logSeen=new Map(),autoLocked=false;
- let refreshFailures=0,nextRefreshAt=0,lastRefreshError=null;
+ let refreshFailures=0,nextRefreshAt=0,lastRefreshError=null,manualPicker=null;
  const offline=()=>navigator.onLine===false;
  // Place the blinking caret in X01 as each turn becomes playable.
  // Never open the mobile soft keyboard or steal focus from other text fields.
  let focusedTurn=null,initialFocusTimer=null;
  function focusScoreWhenReady(force=false){
    requestAnimationFrame(()=>{
-     if(closed||busy||!mine(current())||input.disabled||input.readOnly||document.hidden)return;
+     if(closed||busy||!mine(current())||input.disabled||input.readOnly||document.hidden||window.DartArenaManualDarts?.isOpen())return;
      if(window.matchMedia?.('(max-width: 700px)').matches)return; // mobile uses its own keypad
      if(typeof document.hasFocus==='function'&&!document.hasFocus())return;
      const checkout=$('checkoutDartsDialog');
@@ -80,7 +80,7 @@ function boot(state){
        ?'CHICAGO STYLE • GAME '+stage+'/3 • '+(stage===1?'301 DOUBLE IN / DOUBLE OUT':stage===3?'501 DOUBLE OUT':'CRICKET')
        :setMode?m.game+' • BEST OF '+m.best_of_sets+' SETS • BEST OF '+m.legs+' LEGS':m.game+' • BEST OF '+m.legs+' LEGS';
    }
-   input.disabled=btn.disabled=busy||autoLocked||!mine(m)||!!(uncertain&&!uncertain.verified);
+   input.disabled=btn.disabled=busy||autoLocked||!mine(m)||!!(uncertain&&!uncertain.verified);manualPicker?.sync();
  }
  function reconcile(){
    const m=current();if(!m)return;
@@ -146,7 +146,7 @@ function boot(state){
    try{return await task}finally{if(fetching===task)fetching=null}
  }
  async function submit(auto=null){
-   if(closed||busy||(!auto&&autoLocked)||auto&&!autoLocked)return false;
+   if(closed||busy||(auto&&!auto.manualPick?!autoLocked:autoLocked))return false;
    if(offline()){message('Ingen nettforbindelse. Vent til forbindelsen er tilbake.');return}
    if(uncertain&&!uncertain.verified){message('Venter på bekreftet kampstatus. Kastet sendes ikke på nytt.');return}
    const raw=String(auto?auto.score:input.value??'').trim(),n=Number(raw);
@@ -240,6 +240,21 @@ function boot(state){
      const rest=Number(me===current().player1_id?current().player1_score:current().player2_score);
      const score=proposal.kind==='bust'&&proposal.score===rest?0:proposal.score;
      return (await submit({expected,score,kind:proposal.kind,darts:proposal.darts}))===true;
+   }
+ });
+ manualPicker=window.DartArenaManualDarts?.mount({
+   input,context(){
+     const m=current();if(closed||busy||offline()||autoLocked||uncertain||!mine(m)||!revision(m))return null;
+     const rest=Number(me===m.player1_id?m.player1_score:m.player2_score),cfg=m.game_config||{};
+     const flag=v=>v===true||String(v).toLowerCase()==='true';
+     const opening=Number(m.game)===301&&rest===301&&(flag(cfg.chicago)?Number(cfg.chicago_stage||m.current_leg||1)===1:flag(cfg.double_in)||flag(cfg.doubleIn));
+     return {token:revision(m),rest,opening};
+   },
+   async submit(ctx,p){
+     if(autoLocked||closed||busy||uncertain||revision(current())!==ctx.token||!mine(current()))return false;
+     // Match the existing SEER adapter: non-double zero is a zero visit, never a checkout.
+     const score=p.kind==='bust'&&p.score===ctx.rest?0:p.score;
+     return (await submit({expected:ctx.token,score,kind:p.kind,darts:p.darts,manualPick:true}))===true;
    }
  });
  function onInput(){if(!busy&&!autoLocked)entryRevision=revision(current())}

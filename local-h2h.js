@@ -111,11 +111,12 @@ function canEnterHumanScore(){
     editingIndex===null&&ui.checkout.hidden&&ui.correction.hidden;
 }
 function focusScore(){
+  if(window.DartArenaManualDarts?.isOpen())return;
   if(seerLive?.active()||isMobileView()||!canEnterHumanScore())return;
   const id=state.id;
   // A click on Registrer can change focus after submit; restore it after the event.
   setTimeout(()=>{
-    if(seerLive?.active()||!state||state.id!==id||!canEnterHumanScore()||ui.scoreForm.hidden)return;
+    if(window.DartArenaManualDarts?.isOpen()||seerLive?.active()||!state||state.id!==id||!canEnterHumanScore()||ui.scoreForm.hidden)return;
     ui.score.focus({preventScroll:true});ui.score.select();
   },0);
 }
@@ -230,6 +231,7 @@ updateSetsField();
 function statValue(id,value){$(id).textContent=String(value)}
 function render(){
   renderSeer();
+  window.DartArenaManualDarts?.sync();
   ui.setup.hidden=!!state;ui.game.hidden=!state;
   document.body.classList.toggle('local-match-active',!!state);
   document.body.classList.toggle('local-match-finished',state?.status==='finished');
@@ -332,7 +334,7 @@ function render(){
     if(document.body.classList.contains('local-stats-open'))closeStats();
   }
   window.DartArenaLocalResults?.syncX01(state,newMatch);
-  seerLive?.sync();
+  seerLive?.sync();window.DartArenaManualDarts?.sync();
   if(humanTurn)focusScore();
   else if(playing)scheduleBot();
 }
@@ -516,6 +518,13 @@ ui.setupForm.addEventListener('submit',async event=>{
     seerLive?.startSelected();
   }catch(e){ui.setupError.textContent=e.message;ui.setupError.hidden=false}
 });
+const manualDartPicker=window.DartArenaManualDarts?.mount({
+  input:ui.score,context:()=>!seerLive?.active()&&canEnterHumanScore()&&!ui.scoreForm.hidden?{token:state,rest:state.scores[state.turn],opening:state.doubleIn===true&&state.entered[state.turn]!==true}:null,
+  submit(ctx,p){if(state!==ctx.token||seerLive?.active()||!canEnterHumanScore())return false;
+    commit(()=>E.submit(state,p.score,p.options),p.kind==='bust'?'BUST':p.kind==='checkout'?'Checkout '+p.score:'Registrert: '+p.score+' poeng.','submit');
+    return state!==ctx.token;
+  }
+});
 ui.scoreForm.addEventListener('submit',event=>{
   event.preventDefault();
   if(seerLive?.active()||!state||state.status!=='playing'||pendingCheckout||(botConfig&&state.turn===1))return;
@@ -532,7 +541,7 @@ ui.scoreForm.addEventListener('submit',event=>{
 // Keyboard-first scoring: after a mouse click elsewhere, the first digit
 // redirects typing to the score field. Enter then submits the same form.
 document.addEventListener('keydown',event=>{
-  if(seerLive?.active()||event.defaultPrevented||event.ctrlKey||event.altKey||event.metaKey||
+  if(window.DartArenaManualDarts?.isOpen()||seerLive?.active()||event.defaultPrevented||event.ctrlKey||event.altKey||event.metaKey||
       event.isComposing||!state||state.status!=='playing'||
       pendingCheckout||editingIndex!==null||!ui.checkout.hidden||!ui.correction.hidden||
       (botConfig&&state.turn===1))return;

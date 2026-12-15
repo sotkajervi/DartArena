@@ -440,6 +440,7 @@
   }
   // Focus only for keyboard scoring, never steal focus from an open dialog.
   function focusX01Score(){
+    if(window.DartArenaManualDarts?.isOpen())return;
     if(window.matchMedia('(max-width:700px)').matches)return;
     setTimeout(()=>{
       if(document.body.classList.contains('penta-seer-active')||rivalTurn()||state?.status!=='playing'||state.current.kind!=='x01'||pendingCheckout||
@@ -1076,6 +1077,7 @@
     rounds.appendChild(total);
   }
   function render(){
+    window.DartArenaManualDarts?.sync();
     if(!state)return;
     document.body.classList.toggle('penta-finished',state.status==='finished');
     $('pentaSetup').hidden=true;$('pentaGame').hidden=false;
@@ -1108,7 +1110,7 @@
     if(state.status==='playing'){
       recent();$('pentaFeedback').textContent=feedback;
     }
-    ghostProgress();rivalControls();queueRival();seerPanel?.sync();
+    ghostProgress();rivalControls();queueRival();seerPanel?.sync();window.DartArenaManualDarts?.sync();
   }
   function report(error){
     feedback=error.message||String(error);
@@ -1384,7 +1386,7 @@
   });
   // Shanghai scoring: 1=S, 2=D, 3=T, 0=BOM on the current target.
   document.addEventListener('keydown',event=>{
-    if(document.body.classList.contains('penta-seer-active')||resetPending||window.DartArenaDialog.isOpen())return;
+    if(window.DartArenaManualDarts?.isOpen()||document.body.classList.contains('penta-seer-active')||resetPending||window.DartArenaDialog.isOpen())return;
     if(event.defaultPrevented||event.repeat||event.ctrlKey||event.altKey||
        event.metaKey||event.isComposing||state?.status!=='playing')return;
     const target=event.target;
@@ -1411,7 +1413,7 @@
   $('pentaHalfRemove').addEventListener('click',halfRemove);
   $('pentaHalfSubmit').addEventListener('click',halfSubmit);
   document.addEventListener('keydown',event=>{
-    if(document.body.classList.contains('penta-seer-active')||resetPending||window.DartArenaDialog.isOpen())return;
+    if(window.DartArenaManualDarts?.isOpen()||document.body.classList.contains('penta-seer-active')||resetPending||window.DartArenaDialog.isOpen())return;
     if(event.defaultPrevented||event.repeat||event.ctrlKey||event.altKey||event.metaKey||
       event.isComposing||state?.status!=='playing'||state.current.kind!=='half')return;
     const target=event.target;
@@ -1431,7 +1433,7 @@
   $('pentaClockRemove').addEventListener('click',clockRemoveHit);
   $('pentaClockSubmit').addEventListener('click',clockSubmitTurn);
   document.addEventListener('keydown',event=>{
-    if(document.body.classList.contains('penta-seer-active')||resetPending||window.DartArenaDialog.isOpen())return;
+    if(window.DartArenaManualDarts?.isOpen()||document.body.classList.contains('penta-seer-active')||resetPending||window.DartArenaDialog.isOpen())return;
     if(event.defaultPrevented||event.repeat||event.ctrlKey||event.altKey||event.metaKey||
        event.isComposing||state?.status!=='playing'||state.current.kind!=='clock')return;
     const target=event.target;
@@ -1445,7 +1447,7 @@
   $('pentaShanghaiSubmit').addEventListener('click',shanghaiSubmitTurn);
   // JDC: Enter confirms the whole 3-dart turn; Backspace removes the latest unconfirmed dart.
   document.addEventListener('keydown',event=>{
-    if(document.body.classList.contains('penta-seer-active')||resetPending||window.DartArenaDialog.isOpen())return;
+    if(window.DartArenaManualDarts?.isOpen()||document.body.classList.contains('penta-seer-active')||resetPending||window.DartArenaDialog.isOpen())return;
     if(event.defaultPrevented||event.repeat||event.ctrlKey||event.altKey||event.metaKey||
        event.isComposing||state?.status!=='playing'||state.current.kind!=='shanghai')return;
     const target=event.target;
@@ -1488,6 +1490,12 @@
   $('pentaUndo').addEventListener('click',undo);
   $('pentaNextStage').addEventListener('click',nextStage);
 
+  window.DartArenaManualDarts?.mount({
+    input:$('pentaVisit'),context:()=>state?.status==='playing'&&state.current.kind==='x01'&&!rivalTurn()&&!pendingCheckout&&!document.body.classList.contains('penta-seer-active')&&$('pentaCorrectionModal').hidden&&$('pentaX01StatsPanel').hidden?{token:state,rest:state.current.remaining[state.current.turn],opening:false}:null,
+    submit(ctx,p){if(state!==ctx.token||rivalTurn()||pendingCheckout||document.body.classList.contains('penta-seer-active'))return false;
+      commitX01({score:p.score,bust:p.kind==='bust',doubleConfirmed:p.kind==='checkout',darts:p.darts});return state!==ctx.token;
+    }
+  });
   $('pentaX01Form').addEventListener('submit',submitX01);
   $('pentaCorrectionScore').addEventListener('input',()=>{$('pentaCorrectionError').hidden=true;correctionOptions()});
   $('pentaCorrectionForm').addEventListener('submit',saveCorrection);
@@ -1576,6 +1584,7 @@
             const target=entry.querySelector('.special-target')||anchor;
             if(mount.parentElement!==entry)target.after(mount);
           }else if(mount.parentElement!==$('pentaGame'))$('pentaGame').insertBefore(mount,$('pentaGame').querySelector('.penta-layout'));
+          window.DartArenaManualDarts?.sync();
         },
         commit(expected,hits){
           if(context()?.state!==expected)return false;
