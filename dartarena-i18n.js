@@ -6,6 +6,22 @@
   if(window.DartArenaI18n)return;
   const KEY='dartarena-language';
   const translations=Object.freeze({
+  "Minst 8 tegn": "At least 8 characters",
+  "Oppretter…": "Creating account…",
+  "Logger inn…": "Signing in…",
+  "Jobber...": "Working…",
+  "Bruk minst 8 tegn i passordet.": "Use at least 8 characters for your password.",
+  "Konto opprettet. Sjekk e-posten din for bekreftelse.": "Account created. Check your email to confirm your account.",
+  "Noe gikk galt.": "Something went wrong.",
+  "navn@epost.no": "name@example.com",
+  "Om DartArena": "About DartArena",
+  "Ugyldig e-post eller passord.": "Invalid email or password.",
+  "Bekreft e-postadressen din før du logger inn.": "Confirm your email address before signing in.",
+  "Denne e-postadressen kan allerede være registrert.": "This email address may already be registered.",
+  "For mange forsøk. Prøv igjen senere.": "Too many attempts. Try again later.",
+  "Ugyldig e-postadresse.": "Invalid email address.",
+  "Passordet oppfyller ikke sikkerhetskravene.": "The password does not meet the security requirements.",
+  "Kunne ikke fullføre. Prøv igjen.": "Unable to complete. Please try again.",
   // Player-facing language audit, December 2026.
   "Velg botnavn": "Choose bot name",
   "Korriger nylige kast": "Correct recent visits",
@@ -1829,7 +1845,7 @@
   ...(window.DartArenaHelpTranslations||{}),
 });
   let lang='no';
-  try{lang=localStorage.getItem(KEY)==='en'?'en':'no'}catch{}
+  try{const saved=localStorage.getItem(KEY);if(saved==='en'||saved==='no')lang=saved;else if(document.getElementById?.('authView'))lang=/^(nb|nn|no)(-|$)/i.test(typeof navigator!=='undefined'?navigator.language||'':'')?'no':'en'}catch{}
   const originals=new WeakMap();
   const originalAttrs=new WeakMap();
   const ignored='script,style,svg,canvas,code,pre,textarea,[contenteditable],[data-no-i18n],.brand,.brand-logo,.chat-message,.chat-bubble,.chat-msg,.da-chat-message,.dart-chat-message,.dart-chat-meta,.dart-chat-body,.player-name,.da-welcome-user,.da-result-stat-name,.premium-player-name,.tournament-name';
@@ -2121,6 +2137,7 @@
       button.type='button';button.className='da-language-button';
       button.dataset.language=code;
       button.innerHTML=flagSvg[code];
+      if(document.getElementById('authView')){button.textContent=code==='no'?'NO':'ENG';button.classList.add('da-language-text');}
       button.setAttribute('lang',code==='no'?'nb':'en');
       button.setAttribute('title',name);
       button.setAttribute('aria-label',name);
@@ -2139,6 +2156,7 @@
     'header .da-language-switch .da-language-button svg{display:block;width:22px;height:16px;border-radius:2px;box-shadow:0 0 0 1px rgba(255,255,255,.17);object-fit:cover}',
     'header .da-language-switch .da-language-button.active{opacity:1;border-color:#00eaf4!important;background:rgba(0,234,244,.12)!important}',
     'header .da-language-switch .da-language-button:hover{opacity:1}',
+    'header .da-language-switch .da-language-button.da-language-text{font-size:12px;font-weight:850;letter-spacing:.03em;padding:2px 7px;min-width:36px;color:#eef6f6}',
     'header .da-language-switch .da-language-button:focus-visible{outline:2px solid #00eaf4;outline-offset:2px}',
     '@media(max-width:650px){header .da-language-switch{gap:1px;margin-left:4px;padding:2px}header .da-language-switch .da-language-button{min-width:25px;min-height:26px;height:26px;padding:1px 2px;font-size:16px}}'
   ].join('\n');
