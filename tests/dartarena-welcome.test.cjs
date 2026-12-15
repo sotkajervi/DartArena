@@ -21,11 +21,11 @@ test('New account only: welcome uses saved signup language and acknowledgement, 
  const s=setup();s.enter({userId:'old'});a.equal(s.els.daAboutDialog.open,false);
  s.els.daAboutBtn.events.click();a.equal(s.els.daAboutDialog.open,true);s.els.daAboutStart.events.click();a.equal(s.updates.length,0);
  s.enter({userId:'new',welcomePending:true,signupLanguage:'no'});a.equal(s.els.daAboutDialog.open,true);a.equal(s.els.daAboutTitle.textContent,'Velkommen til DartArena!');
- s.els.daAboutStart.events.click();await Promise.resolve();a.equal(s.storage.get('dartarena-welcome-v1:new'),'1');a.equal(s.updates[0].data.da_welcome_v1,false);
+ s.els.daAboutStart.events.click();await new Promise(resolve=>setImmediate(resolve));a.equal(s.storage.get('dartarena-welcome-v1:new'),'1');a.equal(s.updates[0].data.da_welcome_v1,false);
  s.enter({userId:'new',welcomePending:true});a.equal(s.els.daAboutDialog.open,false);
 });
 test('Sign-out while About is open does not acknowledge or change another account',async()=>{
- const s=setup({'dartarena-language':'en'});s.enter({userId:'new',welcomePending:true});s.events['dartarena:lobby-left']();await Promise.resolve();
+ const s=setup({'dartarena-language':'en'});s.enter({userId:'new',welcomePending:true});s.events['dartarena:lobby-left']();await new Promise(resolve=>setImmediate(resolve));
  a.equal(s.els.daAboutDialog.open,false);a.equal(s.updates.length,0);a.equal(s.storage.has('dartarena-welcome-v1:new'),false);
 });
 test('Registration and translations are wired without changing login password policy or CAPTCHA',()=>{
