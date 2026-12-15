@@ -37,7 +37,7 @@ test('Cricket log reads distinguish missing history from an authoritative empty 
 });
 test('Pentathlon SEER: a failed RPC and failed refresh lock writes until a successful authoritative read',async()=>{
  const s=read('pentathlon-room-test.js'),t=timers();let writes=0,online=false,responseVersion=0;
- const ctx=vm.createContext({...t,console,uid:'a',challenge:{},activeMatchId:'m',cancelled:false,record:{version:1},pending:[],saving:false,stageReadyError:'',
+ const ctx=vm.createContext({...t,console,uid:'a',challenge:{},challengeId:'c',activeMatchId:'m',cancelled:false,record:{version:1},pending:[],saving:false,stageReadyError:'',
   msg(){},render(){},isCancelled:()=>false,presentCancellation(){},broadcast:async()=>{},$:()=>({value:''}),
   db:{rpc:async()=>{writes++;return {error:Error('network')}},from(){return{select(){return this},eq(){return this},async maybeSingle(){return online?{data:{version:responseVersion,match_status:{status:'playing'}}}:{error:{message:'offline'}}}}}}
  });
