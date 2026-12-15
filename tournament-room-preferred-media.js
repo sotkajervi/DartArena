@@ -248,10 +248,16 @@
         const {data:{session}}=await state().client().auth.getSession();
         const preferred=A?.preferredMode(session?.user?.user_metadata);
         const chosen=readMode()||preferred||'manual';
-        const a=await (A?.loadPlayer||A?.load)?.();
-        if(a?.userId===state()?.userId?.()&&a.board){sourceMode=chosen;installSourceSelect()}
-        else if(chosen==='digital')throw Error('Digital SEER source not authorized');
-        else sourceMode='manual';
+        let a=null;
+        if(chosen==='manual'){
+          try{a=await (A?.loadPlayer||A?.load)?.()}catch{}
+          sourceMode='manual';
+        }else{
+          const resolved=await A?.resolveMode?.(state()?.userId?.(),chosen);
+          sourceMode=resolved?.mode||'manual';a=resolved?.account||null;
+        }
+        if(a?.userId===state()?.userId?.()&&a.board)installSourceSelect();
+        if(sourceMode!==chosen)try{sessionStorage.setItem(sourceKey(),'manual')}catch{}
       }
       if(state()?.isHandoffStarted?.())return;
       const Z=window.DartArenaZoomCam;

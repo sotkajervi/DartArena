@@ -35,10 +35,45 @@
    if(result.data?.user?.id!==account.userId)throw Error('Account changed');
    return v;
  }
+ // Resolve an effective source only after checking the current server entitlement.
+ // A denied or unavailable gate must never prevent ordinary camera play.
+ async function resolveMode(userId,requested){
+   if(!userId||!['seer','digital'].includes(requested))return {mode:'manual',account:null};
+   try{const account=await loadPlayer();if(account?.userId===userId&&account.board)return {mode:requested,account}}catch{}
+   return {mode:'manual',account:null};
+ }
+ // A signed-in user may always disable their own preference, without gaining
+ // access to any SEER feature or exposing/changing their saved board ID.
+ async function resetPreference(userId){
+   const db=client();if(!db||!userId)throw Error('Account required');
+   const {data,error}=await db.auth.getUser();
+   if(error||data?.user?.id!==userId)throw Error('Account changed');
+   const result=await db.auth.updateUser({data:{[defaultKey]:false,[mediaKey]:'manual'}});
+   if(result.error)throw result.error;
+   if(result.data?.user?.id!==userId)throw Error('Account changed');
+ }
+ async function showResetOnly(section){
+   const db=client(),id=new URLSearchParams(location.search).get('id');
+   if(!db||!id)return;
+   const {data,error}=await db.auth.getUser();
+   if(error||data?.user?.id!==id||preferredMode(data.user.user_metadata)==='manual')return;
+   const en=root.DartArenaI18n?.getLanguage?.()==='en',tr=(no,yes)=>en?yes:no;
+   section.replaceChildren();
+   const title=document.createElement('h2');title.textContent=tr('Spilloppsett','Match setup');
+   const note=document.createElement('p');note.textContent=tr('SEER er ikke tilgjengelig for kontoen nå. Kun kamera brukes. Du kan nullstille det tidligere SEER-valget.','SEER is currently unavailable for this account. Camera only is used. You can reset the previous SEER preference.');
+   const button=document.createElement('button');button.type='button';button.className='outline';button.textContent=tr('Nullstill til Kun kamera','Reset to Camera only');
+   const status=document.createElement('p');status.setAttribute('role','status');
+   let active=true;
+   db.auth.onAuthStateChange((event,session)=>{if(event==='SIGNED_OUT'||event==='SIGNED_IN'&&session?.user?.id!==id){active=false;section.hidden=true;section.replaceChildren()}});
+   button.onclick=async()=>{if(!active)return;button.disabled=true;try{await resetPreference(id);if(!active)return;note.textContent=tr('Kun kamera er lagret som standard.','Camera only is saved as the default.');button.hidden=true;status.textContent=tr('Lagret.','Saved.')}catch{if(active){status.textContent=tr('Kunne ikke lagre. Prøv igjen.','Could not save. Try again.');button.disabled=false}}};
+   section.append(title,note,button,status);section.hidden=false;
+ }
  async function profile(){
    const section=document.getElementById('seerAccountSettings');if(!section)return;
    try{
-     const a=await loadPlayer();if(!a||new URLSearchParams(location.search).get('id')!==a.userId)return;
+     let a=null;try{a=await loadPlayer()}catch{}
+     if(!a){await showResetOnly(section);return}
+     if(new URLSearchParams(location.search).get('id')!==a.userId)return;
      const en=root.DartArenaI18n?.getLanguage?.()==='en',tr=(no,yes)=>en?yes:no;
      section.innerHTML='<div class="heading"><div><small>SEER · BETA</small><h2>Autoscoring · Unicorn SEER</h2></div></div><form id="seerAccountForm"><label class="field">Board ID<input id="seerAccountBoard" type="password" autocomplete="off" maxlength="128" spellcheck="false"></label><fieldset class="seer-profile-modes" aria-describedby="seerAccountDefaultHint"><legend id="seerAccountDefaultLabel"></legend><select id="seerAccountDefault" hidden aria-hidden="true" tabindex="-1"></select><div class="seer-profile-choices" id="seerAccountChoices"></div></fieldset><p class="muted compact" id="seerAccountDefaultHint"></p><p class="muted compact" id="seerAccountHint"></p><button type="submit" class="primary" id="seerAccountSave"></button><button type="button" class="outline" id="seerAccountShow"></button><p role="status" id="seerAccountStatus"></p></form><p><a id="seerAccountGuide" class="outline" href="./help.html#seer"></a></p>';
      const $=id=>section.querySelector('#'+id),field=$('seerAccountBoard'),preferred=$('seerAccountDefault');
@@ -69,6 +104,6 @@
      section.hidden=false;
    }catch{/* ordinary profile remains available */}
  }
- root.DartArenaSeerAccount=Object.freeze({load,loadPlayer,save,valid,preferredMode});
+ root.DartArenaSeerAccount=Object.freeze({load,loadPlayer,save,valid,preferredMode,resolveMode,resetPreference});
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',profile,{once:true});else profile();
 })(window);
