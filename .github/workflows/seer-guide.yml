@@ -1,0 +1,18 @@
+name: SEER guide regression
+on:
+  pull_request:
+    paths: ['help.html', 'help-translations.js', 'seer-account.js', 'player.html', 'index.html', 'tests/seer-guide.test.cjs', '.github/workflows/seer-guide.yml']
+  push:
+    branches: [main]
+    paths: ['help.html', 'help-translations.js', 'seer-account.js', 'player.html', 'index.html', 'tests/seer-guide.test.cjs', '.github/workflows/seer-guide.yml']
+permissions:
+  contents: read
+jobs:
+  guide:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check seer-account.js && node --check help-translations.js && node --test tests/seer-guide.test.cjs
