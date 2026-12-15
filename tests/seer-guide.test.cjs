@@ -11,7 +11,7 @@ test('SEER guide is searchable, linked and bilingual',()=>{
  const section=help.match(/<article[^>]*id="seer"[^>]*data-help[^>]*>([\s\S]*?)<\/article>/)[1];
  a.equal((section.match(/help-step-number/g)||[]).length,6);
  for(const fragment of section.replace(/<[^>]*>/g,'\n').split('\n').map(x=>x.trim()).filter(x=>x&&!/^\d+$/.test(x)))a.ok(dict[fragment],fragment+' missing English translation');
- a.match(help,/help-translations\.js\?v=20261215-guideupdate1/);
+ a.match(help,/help-translations\.js\?v=20261215-guideupdate2/);
 });
 test('Correction warning is before dart removal, in both languages',()=>{
  const warning='VIKTIG: Korriger alltid feilregistrerte piler FØR du tar dem ut av skiven.';

@@ -10,8 +10,8 @@ const i18nSrc=fs.readFileSync(path.join(root,'dartarena-i18n.js'),'utf8');
 const dict=JSON.parse(langSrc.match(/Object\.freeze\(([\s\S]*?)\);/)?.[1]||'{}');
 const constant=new Set(['1','2','3','4','5','6','X01','DIDO','SIDO','MPR:','3-dart AVG:','First 9 AVG:','BETA','T20','Bull','D20','Chicago Style','Zoom-cam','Cam-test','Available','Unavailable','↑','↓','←','→','.',',','Cricket, Half-It, 61 og JDC','DartArena','100 %','+','−']);
 test('English Help translations load before the existing bilingual engine',()=>{
-  assert.ok(html.indexOf('help-translations.js?v=20261215-guideupdate1')>0);
-  assert.ok(html.indexOf('help-translations.js?v=20261215-guideupdate1')<html.indexOf('dartarena-i18n.js?v=20261215-languageaudit1'));
+  assert.ok(html.indexOf('help-translations.js?v=20261215-guideupdate2')>0);
+  assert.ok(html.indexOf('help-translations.js?v=20261215-guideupdate2')<html.indexOf('dartarena-i18n.js?v=20261215-languageaudit1'));
   assert.match(i18nSrc,/\.\.\.\(window\.DartArenaHelpTranslations\|\|\{\}\)/);
   assert.match(i18nSrc,/localStorage\.setItem\(KEY,lang\)/);
 });
@@ -41,4 +41,10 @@ test('Current guide uses the two-dart wizard, not the retired poster',()=>{
   assert.match(html,/Finjustering – pil 2/);
   assert.match(html,/Lagre og fullfør/);
   assert.doesNotMatch(html,/help-zoomcam-poster/);
+});
+
+test('Help does not advertise a removed Zoom-cam speed selector',()=>{
+  assert.doesNotMatch(html,/Velg hastighet etter behov/);
+  assert.ok(!('Velg hastighet etter behov:' in dict));
+  assert.match(html,/Normal \(stabil\)/);
 });
