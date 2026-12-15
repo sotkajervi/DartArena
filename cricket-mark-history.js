@@ -91,13 +91,16 @@
       requested = true;
       if (!running) {
         running = Promise.resolve().then(async () => {
+          let applied = false;
           while (requested) {
             requested = false;
+            applied = false;
             const rows = await fetchVisits();
             // Another notification arrived during the read: discard the
             // potentially outdated result and read the latest committed log.
-            if (!requested && Array.isArray(rows)) applyVisits(rows);
+            if (!requested && Array.isArray(rows)) { applyVisits(rows); applied = true; }
           }
+          return applied;
         }).finally(() => { running = null; });
       }
       return running;

@@ -11,9 +11,27 @@
   const baseRender=render;
   // SEER uses the same manual scoring backend, preserving the actual dart order.
   let seerPanel=null,seerLocked=false,seerToken=null,seerStarted=false,seerWrite=false;
+  let seerUncertain=false,seerRecovering=false,seerRetry=null,seerClosed=false;
+  const baseCanThrow=canThrow;
+  canThrow=function(){return !seerLocked&&!seerUncertain&&baseCanThrow()};
+  const seerMessage=(no,en)=>window.DartArenaI18n?.getLanguage?.()==='en'?en:no;
+  async function recoverSeer(){
+    if(!seerUncertain||seerRecovering||seerClosed)return false;
+    seerRecovering=true;clearTimeout(seerRetry);seerRetry=null;
+    try{
+      if(await refreshGame()!==true)throw Error('Incomplete score refresh');
+      if(seerClosed)return false;
+      seerUncertain=false;
+      $('matchMessage').textContent=seerMessage('Kampstatus oppdatert. Kontroller siste kast i loggen.','Match updated. Check the last visit in the log.');
+      return true;
+    }catch{
+      if(!seerClosed){$('matchMessage').textContent=seerMessage('Usikker registrering. Venter på kampstatus – scoring sperret.','Unconfirmed visit. Waiting for match status – scoring locked.');seerRetry=setTimeout(()=>{seerRetry=null;void recoverSeer()},2500)}
+      return false;
+    }finally{seerRecovering=false;if(!seerClosed){renderEntry();renderLog()}}
+  }
   function seerContext(){
     if(!m||m.status!=='playing'||m.game_variant!=='cricket'||m.turn_player_id!==profile?.id||
-       submitting||editingVisitId!==null||selectedDarts.length||!m.updated_at||!state)return null;
+       submitting||seerUncertain||editingVisitId!==null||selectedDarts.length||!m.updated_at||!state)return null;
     const p=m.player1_id===profile.id?1:2,other=p===1?2:1;
     const own=state['player'+p+'_marks'],opp=state['player'+other+'_marks'];
     if(!own||!opp)return null;
@@ -27,16 +45,20 @@
     const plan=window.DartArenaSeerOnlineGames.cricketPlan(expected,hits);
     if(!plan)return false;
     const id=m.id;
-    submitting=true;seerWrite=true;renderEntry();let accepted=false;
+    submitting=true;seerWrite=true;renderEntry();
     try{
       // Compare and lock the same revision in the server transaction.
       const {data,error}=await db.rpc('submit_seer_cricket_visit',{p_match_id:id,p_expected_updated_at:expected.revision,p_darts:plan.visit});
-      if(error)throw error;accepted=true;
-      selectedDarts=[];await refreshGame();
+      if(error||!data)throw error||Error('Missing score acknowledgement');
+      selectedDarts=[];if(await refreshGame()!==true)throw Error('Incomplete score refresh');
       $('matchMessage').textContent=data?.leg_won?'Leg vunnet!':Number(data?.points_scored||0)>0?'+'+data.points_scored+' poeng':'';
-      if(m.status==='finished')await setPlayersUnavailable();
+      if(m.status==='finished')try{await setPlayersUnavailable()}catch(e){console.warn('Cricket presence update failed',e)}
       return true;
-    }catch(e){$('matchMessage').textContent=e?.message||'Kontroller siste SEER-runde.';return accepted}
+    }catch(e){
+      // Never replay a visit when the server acknowledgement or refresh is lost.
+      seerUncertain=true;renderEntry();renderLog();
+      await recoverSeer();return false;
+    }
     finally{submitting=false;seerWrite=false;renderEntry();renderLog()}
   }
   async function mountSeer(){
@@ -94,7 +116,7 @@
     if(p1)p1.textContent=mprFor(m.player1_id);
     if(p2)p2.textContent=mprFor(m.player2_id);
   }
-  function canInput(){return !seerLocked&&!submitting&&(editingVisitId!==null?canCorrect(visits.find(v=>v.id===editingVisitId)):canThrow())}
+  function canInput(){return !seerLocked&&!seerUncertain&&!submitting&&(editingVisitId!==null?canCorrect(visits.find(v=>v.id===editingVisitId)):canThrow())}
   function canAdd(item){if(!canInput())return false;try{pack([...selectedDarts,item]);return true}catch{return false}}
   function addMark(target){
     const item={target:normalizeTarget(target),mult:1};
@@ -137,7 +159,7 @@
   });
   window.DartArenaCricketRefreshVisitHistory=loadVisits;
   function canCorrect(v){
-    if(seerLocked||isChicago()||m?.status!=='playing'||v?.player_id!==profile?.id||Number(v?.leg_no)!==Number(m.current_leg))return false;
+    if(seerLocked||seerUncertain||isChicago()||m?.status!=='playing'||v?.player_id!==profile?.id||Number(v?.leg_no)!==Number(m.current_leg))return false;
     const mine=visits.filter(x=>x.player_id===profile.id&&Number(x.leg_no)===Number(m.current_leg));
     return mine.slice(-3).some(x=>x.id===v.id);
   }
@@ -165,7 +187,7 @@
   function cancelCorrection(){if(submitting||editingVisitId===null)return;editingVisitId=null;modal?.close();restoreCorrectionDraft();$('matchMessage').textContent='Korrigering avbrutt.';renderEntry();renderLog()}
 
   const baseRefresh=refreshGame;
-  refreshGame=async function(){await loadVisits();await baseRefresh();renderLog()};
+  refreshGame=async function(){const logOk=await loadVisits();await baseRefresh();renderLog();return logOk};
   render=function(){baseRender();renderLog();if(seerPanel&&!seerWrite&&(m?.status!=='playing'||m?.game_variant!=='cricket'))seerPanel.stop()};
 
   submitVisit=async function({emptyAsMisses=false}={}){
@@ -205,7 +227,7 @@
 
   document.addEventListener('keydown',e=>{
     if(modal?.isOpen())return;
-    if(seerLocked||e.target?.closest?.('.seer-online-game-panel'))return;
+    if(seerLocked||seerUncertain||e.target?.closest?.('.seer-online-game-panel'))return;
     const tag=(document.activeElement?.tagName||'').toLowerCase();
     if(['input','textarea','select'].includes(tag)||e.ctrlKey||e.metaKey||e.altKey||e.repeat)return;
     const key=e.key.toLowerCase(),target=KEY_TARGETS[key];
@@ -225,5 +247,6 @@
       .subscribe(async status=>{if(status==='SUBSCRIBED'){await loadVisits();renderLog();renderEntry()}});
   }
   const wait=setInterval(()=>{if(m?.id&&profile?.id){clearInterval(wait);start()}},100);
-  window.addEventListener('pagehide',()=>{try{if(logChannel)db.removeChannel(logChannel)}catch{}});
+  window.addEventListener('focus',()=>{if(seerUncertain&&!seerWrite)void recoverSeer()});
+  window.addEventListener('pagehide',()=>{seerClosed=true;clearTimeout(seerRetry);try{if(logChannel)db.removeChannel(logChannel)}catch{}});
 })();
