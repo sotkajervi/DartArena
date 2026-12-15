@@ -1,0 +1,18 @@
+name: Lobby nonblocking staff verification
+on:
+  pull_request:
+    paths: ['app.js','admin-center.js','index.html','tests/lobby-nonblocking-admin.test.cjs','.github/workflows/lobby-nonblocking-admin.yml']
+  push:
+    branches: [main]
+    paths: ['app.js','admin-center.js','index.html','tests/lobby-nonblocking-admin.test.cjs','.github/workflows/lobby-nonblocking-admin.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check app.js && node --test tests/lobby-nonblocking-admin.test.cjs
