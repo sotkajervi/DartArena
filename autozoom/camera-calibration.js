@@ -248,7 +248,7 @@ function armWizard(){
   clearTimeout(t.timer);t.session?.stop();t.session=null;
   t.raw=null;t.corrected=null;t.phase='arming';wizardPrompt();
   try{
-    t.session=Z.create(new MediaStream([t.physical]),{...t.config,...t.draft},{picture:false,onStableHit:raw=>{
+    t.session=Z.create(new MediaStream([t.physical]),{...t.config,...t.draft},{picture:false,recoverSource:false,onStableHit:raw=>{
       if(trial!==t||t.phase!=='throw')return;
       t.raw={...raw};t.corrected=null;
       const center=Z.offsetHit(raw,t.config.radius*raw.width,t.draft);
@@ -349,7 +349,7 @@ testButton.addEventListener('click',()=>{
   const p={physical,session:null,timer:null};
   practiceState=p;
   try{
-    p.session=Z.create(new MediaStream([physical]),config);
+    p.session=Z.create(new MediaStream([physical]),config,{recoverSource:false});
     physical.addEventListener('ended',stopPractice,{once:true});
     practiceVideo.srcObject=p.session.stream;
     startPracticeRound(p);
