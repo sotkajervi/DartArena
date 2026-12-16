@@ -1,10 +1,16 @@
-/* Opt-in, local-only tournament camera diagnostics. No media mutation. */
+/* Opt-in, local-only online X01 and tournament camera diagnostics. No media mutation. */
 (function(root){
  'use strict';
  const KEY='dartarena-tournament-camera-diagnostic-v1',LIMIT=1800;
  const params=new URLSearchParams(root?.location?.search||'');
  const tournamentPage=/\/tournament-match-room(?:\.html)?$/.test(root?.location?.pathname||'');
- const scope=tournamentPage?params.get('id'):params.get('tournamentMatch');
+ const matchPage=/\/match(?:\.html)?$/.test(root?.location?.pathname||'');
+ const challengePage=/\/room(?:\.html)?$/.test(root?.location?.pathname||'');
+ const liveMatchId=root?.DartArenaMatchEngineState?.matchId?.();
+ // A classic online match may be opened directly or mounted inside room.html.
+ // Never treat the original challenge ID as the live match ID.
+ const scope=tournamentPage?params.get('id'):
+   params.get('tournamentMatch')||(matchPage?params.get('id'):challengePage?liveMatchId:null);
  const trackState=t=>{
    if(!t)return null;
    let settings={};try{settings=t.getSettings?.()||{}}catch{}
@@ -36,7 +42,7 @@
  function persist(){try{root.sessionStorage.setItem(KEY,JSON.stringify(state));storageFailed=false}catch{storageFailed=true}}
  function append(event,data={}){
    if(!state.active)return;
-   state.rows.push({at:new Date().toISOString(),event,scope,match:engine()?.matchId?.()||null,...data});
+   state.rows.push({at:new Date().toISOString(),event,scope,match:engine()?.matchId?.()||(matchPage?params.get('id'):null),...data});
    if(state.rows.length>LIMIT)state.rows.splice(0,state.rows.length-LIMIT);
    persist();update();
  }
