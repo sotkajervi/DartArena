@@ -746,3 +746,17 @@ const dec16Cases=[
   ]
 ];
 test('December 16 audit: recovery, scoring and player UI translate in both languages',()=>{const api=load('en');for(const [no,en] of dec16Cases)a.equal(api.t(no),en,no);api.setLanguage('no');for(const [no] of dec16Cases)a.equal(api.t(no),no,no);});
+
+test('Changelog is translated throughout and page-specific copy loads before the engine',()=>{
+ const page=read('changelog.html'),source=read('changelog-translations.js');
+ const window={},document={head:{appendChild(){}},body:null,documentElement:{},title:'DartArena',readyState:'loading',createElement(){return {setAttribute(){}}},addEventListener(){},dispatchEvent(){}};
+ const ctx={window,document,localStorage:{getItem(){return 'en'},setItem(){}},CustomEvent:class{}};
+ vm.runInNewContext(source,ctx);vm.runInNewContext(read('dartarena-i18n.js'),ctx);
+ const api=window.DartArenaI18n;
+ const visible=page.split('</style>')[1].split('<script')[0].replace(/<[^>]*>/g,'\n');
+ const fragments=[...new Set(visible.split('\n').map(x=>x.replace(/&nbsp;/g,' ').replace(/&amp;/g,'&').replace(/\s+/g,' ').trim()).filter(Boolean))];
+ a.deepEqual(fragments.filter(x=>!(x in api.dictionary)),[]);
+ a.ok(page.indexOf('changelog-translations.js?v=')<page.indexOf('dartarena-i18n.js?v='));
+ for(const [no,en] of Object.entries(window.DartArenaChangelogTranslations))a.equal(api.t(no),en,no);
+ api.setLanguage('no');for(const no of Object.keys(window.DartArenaChangelogTranslations))a.equal(api.t(no),no,no);
+});

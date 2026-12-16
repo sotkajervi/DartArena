@@ -1903,6 +1903,7 @@
   "Hvor mange piler brukte du?": "How many darts did you use?",
   // Page-specific additions; undefined on all other pages.
   ...(window.DartArenaHelpTranslations||{}),
+  ...(window.DartArenaChangelogTranslations||{}),
 });
   let lang='no';
   try{const saved=localStorage.getItem(KEY);if(saved==='en'||saved==='no')lang=saved;else if(document.getElementById?.('authView'))lang=/^(nb|nn|no)(-|$)/i.test(typeof navigator!=='undefined'?navigator.language||'':'')?'no':'en'}catch{}
