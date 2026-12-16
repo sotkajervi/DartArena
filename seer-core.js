@@ -1307,7 +1307,7 @@ function makePanel(Core,args){
  let retiredCal=new Set(),calBoundary=false,recoverReady=false,candidate=null,candidateTimer=null,lastCapture=null,recoverAfter=null;
  let boardRecovery=false,recoveryTimer=null,recoveryArm=false,identityLogged=false;
  let cancelAccessWatch=()=>{};
- let transportReady=false,restartingTransport=false,recoveryFloor=null;
+ let transportReady=false,restartingTransport=false,recoveryFloor=null,recoveryAutoState=null,recoveryHealthyAt=null;
  let handCutoff=null,handUncertain=false,resetHold=null,resetTimer=null,calPrior=null,checkoutLock=null,bustLock=null,terminalEdited=false;
  let feedbackEvidence=null,feedbackExplicit=[false,false,false];
  const feedbackVisits=new Map(); // Actual provenance remains private to this mounted Owner session.
@@ -1360,15 +1360,20 @@ function makePanel(Core,args){
  function clearBoardRecovery(){if(recoveryTimer!==null){clearTimeout(recoveryTimer);recoveryTimer=null}boardRecovery=false}
  function visitAtRisk(){return busy||phase==='review'||phase==='capture'&&(collecting||board?.getTurn()?.dartsDetected>0||overrides.some(Boolean))}
  function beginRecovery(reason){
-   // Never resume a partially observed or committing visit automatically.
-   if(!boardRecovery&&visitAtRisk()){stop(reason);return false}
+   // Never replay a committing or partially observed visit. Keep monitoring
+   // non-committing faults, but uncertain darts must be reconciled manually.
+   if(!boardRecovery&&busy){stop(reason);return false}
    fault=Core.connectionFault(reason,tr)||reason;
    if(!boardRecovery){
+     const uncertain=visitAtRisk(),c=context();
+     recoveryAutoState=!uncertain&&online&&valid()&&boardReady&&lastCapture!==null?c.state:null;
+     recoveryHealthyAt=null;
+     if(uncertain)record('recovery_visit_uncertain',{reason,proposal:shown().slice(),rest:c?.rest??null});
      if(newer(lastCapture,recoveryFloor))recoveryFloor=lastCapture;
      boardRecovery=true;recoveryArm=true;online=false;connecting=false;clearTurn();layout(false,false);renderPreview?.(null);details.open=true;
-     record('board_recovery_wait',{reason});
-     // One deadline, including repeated transport and board faults.
-     recoveryTimer=setTimeout(()=>{if(boardRecovery)stop('board_recovery_timeout')},120000);
+     record('board_recovery_wait',{reason,uncertain});
+     // Two minutes is a diagnostic threshold, not a socket shutdown.
+     recoveryTimer=setTimeout(()=>{recoveryTimer=null;if(boardRecovery){record('board_recovery_timeout');sync()}},120000);
    }else record('board_recovery_status',{reason});
    sync();return true
  }
@@ -1389,6 +1394,7 @@ function makePanel(Core,args){
    if(!boardRecovery||!transportReady||busy)return;
    clearBoardRecovery();online=true;connecting=false;lastPing=Date.now();fault='';
    board=new vendor.AutoscoringBoard();cal=null;retiredCal=new Set();lastCapture=null;clearTurn();recoveryArm=true;
+   recoveryHealthyAt=BigInt(Date.now())*1000000n;
    record('board_recovered_requires_start');sync()
  }
  function recordIdentity(){if(identityLogged||typeof args.logIdentity!=='function')return;try{const info=args.logIdentity();if(!info?.opponent||!info?.game||/^(motstander|opponent|spiller(?: [12])?|player(?: [12])?|venter|waiting)$/i.test(String(info.opponent).trim()))return;identityLogged=true;record('match_context',{opponent:String(info.opponent).slice(0,100),game:String(info.game).slice(0,40),matchId:String(info.matchId||'').slice(0,64),mode:mode.startsWith('tournament')?'tournament':'online'})}catch{}}
@@ -1424,8 +1430,8 @@ function makePanel(Core,args){
  const debug=document.createElement('button');debug.id='saHelperDebug';debug.type='button';debug.className='outline';history.after(debug);
  function showDebug(){debug.textContent=debugEnabled?tr('Debug: på','Debug: on'):tr('Debug: av','Debug: off');debug.setAttribute('aria-pressed',String(debugEnabled));debug.title=tr('Detaljerte algoritmebeslutninger lagres kun i SEER-loggen på denne enheten.','Detailed algorithm decisions are stored only in the SEER log on this device.');debug.disabled=!!vendor&&typeof vendor.setLogger!=='function'}
  debug.onclick=()=>{if(account.isOwner===false||stopped||debug.disabled)return;debugEnabled=!debugEnabled;showDebug();record('debug_mode',{enabled:debugEnabled});sync()};showDebug();history.hidden=debug.hidden=account.isOwner===false;
- start.textContent=account.isOwner===false?tr('Koble til SEER','Connect SEER'):tr('Koble til Payload Helper','Connect Payload Helper');start.onclick=connect;
- disconnect.onclick=()=>stop('manual_disconnect');
+ start.textContent=account.isOwner===false?tr('Koble til SEER','Connect SEER'):tr('Koble til Payload Helper','Connect Payload Helper');start.onclick=()=>{args.onScoringMode?.('seer');void connect()};
+ disconnect.onclick=()=>{args.onScoringMode?.('manual');stop('manual_disconnect')};
  let confirmationPending=false;
  async function confirmAction(message,title,validAction,action){
    if(confirmationPending)return;confirmationPending=true;
@@ -1436,7 +1442,7 @@ function makePanel(Core,args){
  arm.textContent=tr('Start!','Start!');arm.title=tr('Start når skiven er helt tom.','Start when the board is completely empty.');
  arm.onclick=()=>{const c=context(),n=ticket,canArm=()=>online&&!busy&&!confirmationPending&&phase==='waiting'&&!!c&&context()?.state===c.state&&c.state!==lastSubmitted&&!collecting&&ticket===n&&(!boardReady||recoveryArm);
    if(!canArm())return;
-   recoveryArm=false;cancelCandidate(true);recoverReady=false;calBoundary=false;board.clear({keepLastReset:true});boardReady=true;armTurn(c,'manual');sync()
+   recoveryArm=false;recoveryAutoState=null;recoveryHealthyAt=null;cancelCandidate(true);recoverReady=false;calBoundary=false;board.clear({keepLastReset:true});boardReady=true;armTurn(c,'manual');sync()
  };
  finish.textContent=tr('Avslutt runden manuelt','End visit manually');finish.onclick=()=>{const n=ticket,expected=turn,signature=JSON.stringify(shown()),canFinish=()=>phase==='capture'&&valid()&&!busy&&!collecting&&!picker&&ticket===n&&turn===expected&&signature===JSON.stringify(shown());
    if(!canFinish())return;void confirmAction(tr('Er alle pilene tatt ut?','Are all darts removed?'),tr('Avslutte runden?','End visit?'),canFinish,()=>review(board.getTurn(),true))};
@@ -1472,7 +1478,7 @@ function makePanel(Core,args){
    record('bust_locked',{rest:c.rest,hits:r.hits.slice(),reason:'terminal_bust'});
  }
  function scheduleAuto(){if(!online||busy||picker||phase!=='review'||!valid()||!autoReview||!boardReady||collecting||!resolved(context())){cancelAuto();return}if(autoTimer!==null)return;const expected=turn,n=ticket;autoTimer=setTimeout(()=>{autoTimer=null;if(ticket===n&&turn===expected&&valid()&&autoReview&&boardReady&&!collecting&&!picker)void submit('auto_reset')},0)}
- function stop(reason='stopped'){cancelAccessWatch();cancelAccessWatch=()=>{};clearBoardRecovery();recoveryArm=false;recoveryFloor=null;transportReady=false;autoAttempted=true;fault=Core.connectionFault(reason,tr)||(['manual_disconnect','match_reset','page_left'].includes(reason)?'':tr('SEER stoppet: ','SEER stopped: ')+reason);ticket++;const old=socket;socket=null;connecting=false;online=false;if(['disconnect','connect_error','heartbeat_timeout','join_refused'].includes(reason))lobbyMetrics?.disconnect();lobbyMetrics?.close();lobbyMetrics=null;clearTurn();if(old)Core.closeSocket(old);layout(busy,false);renderPreview?.(null);record(reason);sync()}
+ function stop(reason='stopped'){cancelAccessWatch();cancelAccessWatch=()=>{};clearBoardRecovery();recoveryArm=false;recoveryFloor=null;recoveryAutoState=null;recoveryHealthyAt=null;transportReady=false;autoAttempted=true;fault=Core.connectionFault(reason,tr)||(['manual_disconnect','match_reset','page_left'].includes(reason)?'':tr('SEER stoppet: ','SEER stopped: ')+reason);ticket++;const old=socket;socket=null;connecting=false;online=false;if(['disconnect','connect_error','heartbeat_timeout','join_refused'].includes(reason))lobbyMetrics?.disconnect();lobbyMetrics?.close();lobbyMetrics=null;clearTurn();if(old)Core.closeSocket(old);layout(busy,false);renderPreview?.(null);record(reason);sync()}
  function review(t,manual=false){if(!valid())return;manual=manual||terminalEdited;closePicker();pending=t.darts.map(label);
    feedbackEvidence=t.darts.map(d=>({hit:label(d),captureId:d?.payload?.[0]?.id||null}));
    // A verified reset ends the visit. Unobserved slots are presumed misses
@@ -1563,7 +1569,17 @@ function makePanel(Core,args){
      sample.throwId=throwId;sample.timing=p[1].time;sample.occupied=p.slice(2).some(o=>o?.dx||o?.dy);sample.invalidTiming=p[1].has_calibration_error===true;sample.apiEndNs=nsStamp(p[1].time.api_end_time)?.toString();
      if(seen.has(throwId)){sample.decision='duplicate';return}seen.add(throwId);if(seen.size>2048)seen.delete(seen.values().next().value);
      const meta=p[1],stamp=captureStamp(p),nextCal=meta.calibration_id;
-     if(recoveryArm){if(newer(stamp,recoveryFloor))recoveryFloor=stamp;sample.decision='recovery_waiting_start';record('score',{throwId,decision:sample.decision});return}
+     if(recoveryArm){
+       if(meta.has_calibration_error===true){recoveryAutoState=null;boardFault('calibration_error');return}
+       const c=context(),fresh=newer(stamp,recoveryFloor)&&recoveryHealthyAt!==null&&stamp!==null&&stamp>=recoveryHealthyAt;
+       if(recoveryAutoState!==null&&c?.state!==recoveryAutoState)recoveryAutoState=null;
+       if(fresh&&sample.occupied)recoveryAutoState=null;
+       if(recoveryAutoState!==null&&fresh&&!sample.occupied&&!busy&&measured('helperMs',()=>board.isReset(p))&&!measured('helperMs',()=>board.isTooOld(p))&&measured('helperMs',()=>board.addPayload(p)).type==='reset'){
+         recoveryArm=false;recoveryAutoState=null;recoveryHealthyAt=null;recoveryFloor=stamp;lastCapture=stamp;cal=nextCal??null;boardReady=true;
+         sample.decision='recovery_verified_reset';record('score',{throwId,decision:sample.decision});sync();return
+       }
+       if(newer(stamp,recoveryFloor))recoveryFloor=stamp;sample.decision='recovery_waiting_start';record('score',{throwId,decision:sample.decision});return
+     }
      if(recoveryFloor!==null&&!newer(stamp,recoveryFloor)){sample.decision='recovery_outdated';record('score',{throwId,decision:sample.decision});return}
      if(measured('helperMs',()=>board.isOutdated(p))||nextCal!=null&&retiredCal.has(nextCal)){
        sample.decision='outdated';record('score',{throwId,payload:raw,decision:'outdated',proposal:pending??current()});return

@@ -623,8 +623,8 @@
      if(host||revoked||initializing)return;
      initializing=true;
      try{
-       host=Core.mountVisitPanel({element:panel,db:account.db,account:{...account,defaultEnabled:false},context:wrappedContext,layout(connected,pending){
-         const next=!!(connected||pending);if(next!==enabled){enabled=next;if(current()?.status!=='finished')remember(next?'seer':'manual')}manual(!enabled);updatePrevious();updateMatchLog();
+       host=Core.mountVisitPanel({element:panel,db:account.db,account:{...account,defaultEnabled:false},context:wrappedContext,onScoringMode(mode){if(current()?.status!=='finished')remember(mode)},layout(connected,pending){
+         enabled=!!(connected||pending);manual(!enabled);updatePrevious();updateMatchLog();
        },resolveResult:(c,hits,tracked,missOnly)=>removedVisit(c.rest,hits,tracked,missOnly,c.opening),commit(expected,hits,feedbackRef){
          if(context()!==expected)return false;const p=proposal(expected.scores[expected.turn],[...hits,...Array(3-hits.length).fill(null)],needsDoubleIn(expected));return !!p&&submit(expected,p,hits,feedbackRef)
        },renderPreview:preview,logPrefix:prefix,logFormat:prefix+'-v1'});

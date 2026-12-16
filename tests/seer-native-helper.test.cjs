@@ -201,7 +201,7 @@ test('Native idle disconnect can rejoin but occupied disconnect falls back to ma
  a.ok(h.events.some(e=>e.event==='reconnecting'));a.equal(h.locked(),false);
  h.socket.fire('connect');a.equal(h.locked(),false);h.socket.fire('board_status',{status:'in_game',board_connected:true,last_calibration_at:123,problems:[]});
  h.get('saRearm').onclick();h.firstVisit();
- h.socket.fire('disconnect');a.equal(h.events.at(-1).event,'disconnect');a.equal(h.locked(),false);
+ h.socket.fire('disconnect');a.ok(h.events.some(e=>e.event==='recovery_visit_uncertain'));a.equal(h.locked(),false);a.equal(h.commits.length,0);
 });
 
 test('Native verified reset commits two detected darts plus a bounce-out without confirmation',async()=>{
@@ -409,14 +409,15 @@ test('Native idle board fault waits for health, ignores fault-period scoring and
 test('Native board fault during an occupied visit falls back to manual, no auto-commit',async()=>{
  const h=await nativeHarness();h.firstVisit();
  h.socket.fire('board_status',{status:'no_ping',board_connected:false,problems:[]});
- a.equal(h.events.at(-1).event,'board_offline');a.equal(h.commits.length,0);
- h.socket.fire('board_status',{status:'in_game',board_connected:true,last_calibration_at:123,problems:[]});h.score(payload(5,0));h.runTimer(0);await h.flush();a.equal(h.commits.length,0);
+ a.ok(h.events.some(e=>e.event==='recovery_visit_uncertain'));a.equal(h.commits.length,0);
+ h.socket.fire('board_status',{status:'in_game',board_connected:true,last_calibration_at:123,problems:[]});h.score(payload(5,0));h.runTimer(0);await h.flush();a.equal(h.commits.length,0);a.equal(h.get('saRearm').hidden,false);a.equal(h.locked(),false);
 });
 
-test('Native board recovery is bounded and does not resume after timeout',async()=>{
+test('Native board recovery timeout leaves status monitoring active and does not replay darts',async()=>{
  const h=await nativeHarness();h.socket.fire('board_status',{status:'error',board_connected:true,problems:[]});
- h.runTimer(120000);a.equal(h.events.at(-1).event,'board_recovery_timeout');
- h.socket.fire('board_status',{status:'in_game',board_connected:true,last_calibration_at:123,problems:[]});a.ok(!h.events.some(e=>e.event==='board_recovered_requires_start'));
+ h.runTimer(120000);a.equal(h.events.at(-1).event,'board_recovery_timeout');a.equal(h.locked(),false);
+ h.socket.fire('board_status',{status:'in_game',board_connected:true,last_calibration_at:123,problems:[]});a.ok(h.events.some(e=>e.event==='board_recovered_requires_start'));
+ a.equal(h.get('saRearm').hidden,false);a.equal(h.commits.length,0);h.get('saRearm').onclick();a.equal(h.locked(),true);
 });
 
 const healthyRecovery={status:'in_game',board_connected:true,last_calibration_at:123,problems:[]};
@@ -442,13 +443,13 @@ test('Native heartbeat timeout reopens transport once, remains manual until boar
  h.socket.fire('board_status',healthyRecovery);a.equal(h.locked(),false);
  h.get('saRearm').onclick();a.equal(h.locked(),true);
 });
-test('Native overlapping transport and calibration failures retain one bounded recovery deadline',async()=>{
+test('Native overlapping transport and calibration failures log one timeout but keep monitoring',async()=>{
  const h=await nativeHarness();h.socket.fire('disconnect');h.socket.fire('connect');h.socket.fire('calibration-failed');
  h.socket.fire('disconnect');h.socket.fire('connect_error');
  a.equal(h.pendingTimers().filter(n=>n===120000).length,1);
  h.runTimer(120000);a.equal(h.events.at(-1).event,'board_recovery_timeout');a.equal(h.locked(),false);
  h.socket.fire('connect');h.socket.fire('board_status',healthyRecovery);a.equal(h.locked(),false);
- a.ok(!h.events.some(e=>e.event==='board_recovered_requires_start'));
+ a.ok(h.events.some(e=>e.event==='board_recovered_requires_start'));a.equal(h.get('saRearm').hidden,false);
 });
 test('Native explicit disconnect cancels recovery and ignores late reconnect callbacks',async()=>{
  const h=await nativeHarness();h.socket.fire('disconnect');h.get('saManual').onclick();
@@ -459,4 +460,23 @@ test('Native idle calibration fault in a score payload uses the same recovery gu
  const h=await nativeHarness();const p=payload(1,0);p[1].has_calibration_error=true;h.score(p);
  a.ok(h.events.some(e=>e.event==='board_recovery_wait'&&e.reason==='calibration_error'));a.equal(h.locked(),false);
  h.socket.fire('board_status',healthyRecovery);a.equal(h.get('saRearm').hidden,false);a.equal(h.locked(),false);
+});
+
+function freshRecoveryReset(i,n=0){const p=payload(i,n),stamp=String(BigInt(Date.now()+1000)*1000000n);p[1].time.rpi_capture_finished_time=stamp;p[1].time.rpi_change_time=stamp;return p}
+test('Clean native visit can automatically rearm only on a fresh verified empty board',async()=>{
+ const h=await nativeHarness();h.score(payload(0,0));h.socket.fire('board_status',{status:'no_ping',board_connected:false,problems:[]});
+ h.runTimer(120000);h.socket.fire('board_status',healthyRecovery);
+ h.score(payload(1,0));a.equal(h.locked(),false,'old reset cannot rearm');
+ h.score(freshRecoveryReset(2));a.equal(h.locked(),true);a.ok(h.events.some(e=>e.decision==='recovery_verified_reset'));a.equal(h.commits.length,0);
+});
+test('Native recovery never auto-arms an occupied or changed visit',async()=>{
+ for(const changed of [false,true]){
+  const h=await nativeHarness();h.score(payload(0,0));if(!changed)h.score(payload(1,1));
+  h.socket.fire('board_status',{status:'no_ping',board_connected:false,problems:[]});if(changed)h.changeContext();
+  h.socket.fire('board_status',healthyRecovery);h.score(freshRecoveryReset(3));a.equal(h.locked(),false);a.equal(h.commits.length,0);a.equal(h.get('saRearm').hidden,false);
+ }
+});
+test('Local native X01 stores an explicit scoring choice independently of temporary input layout',()=>{
+ const s=fs.readFileSync('seer-live-501.js','utf8');a.match(s,/onScoringMode\(mode\)\{if\(current\(\)\?\.status!=='finished'\)remember\(mode\)\}/);
+ a.doesNotMatch(s,/remember\(next\?'seer':'manual'\)/);
 });
