@@ -36,7 +36,7 @@ test('collapsed lobby separates response text and color from connection',()=>{
  assert.match(html,/data-state=ready\] #seerLobbyState\{color:#70e3aa/);
  assert.match(html,/data-response=slow\] :is\(#seerLobbyResponseSummary,#seerLobbyResponse\)/);
  assert.doesNotMatch(html,/data-state=(?:slow|very_slow)\] #seerLobbyState/);
- assert.match(html,/seer-lobby-status\.js\?v=20261215-access2/);
+ assert.match(html,/seer-lobby-status\.js\?v=20261216-reconnect1/);
  assert.match(src,/box\.dataset\.state=connection/);
  assert.match(src,/box\.dataset\.response=response/);
 });

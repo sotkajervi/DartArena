@@ -51,8 +51,8 @@ test('Pentathlon SEER: a failed RPC and failed refresh lock writes until a succe
 test('Both routes are versioned and every recovery gate remains wired to scoring and corrections',()=>{
  const h=read('cricket.html'),r=read('room.html'),handoff=read('cricket-seamless-handoff.js'),p=read('pentathlon-room-test.js');
  for(const s of [h,handoff])a.match(s,/cricket-mark-history\.js\?v=20261215-seerrecover1/);
- a.match(h,/cricket-keyboard-log\.js\?v=20261215-seerrecover1/);a.match(handoff,/cricket-seamless-bundle\.js\?v=20261215-seerrecover1/);
- a.match(r,/cricket-seamless-handoff\.js\?v=20261215-seerrecover1/);a.match(r,/pentathlon-room-test\.js\?v=20261215-seerrecover1/);
+ a.match(h,/cricket-keyboard-log\.js\?v=20261215-seerrecover1/);a.match(handoff,/cricket-seamless-bundle\.js\?v=20261216-reconnect1/);
+ a.match(r,/cricket-seamless-handoff\.js\?v=20261216-reconnect1/);a.match(r,/pentathlon-room-test\.js\?v=20261215-seerrecover1/);
  for(const path of ['cricket-keyboard-log.js','cricket-seamless-bundle.js']){
   const s=read(path);a.match(s,/canInput\(\)\{return !seerLocked&&!seerUncertain/);a.match(s,/if\(seerLocked\|\|seerUncertain\|\|isChicago/);a.match(s,/const logOk=await loadVisits\(\);await baseRefresh\(\);renderLog\(\);return logOk/);
  }
