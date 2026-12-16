@@ -74,7 +74,7 @@ test('unified wizard starts without saved geometry and commits only after both d
 
 test('practice popup uses match compositor and continuous tracking without saving calibration',()=>{
  const source=s.slice(s.indexOf('/* Local practice'),s.indexOf('loadFraming();updateHelp();\n})();'));
- assert.match(source,/Z\.create\(new MediaStream\(\[physical\]\),config\)/);
+ assert.match(source,/Z\.create\(new MediaStream\(\[physical\]\),config,\{recoverSource:false\}\)/);
  assert.match(source,/practiceVideo\.srcObject=p\.session\.stream/);
  assert.doesNotMatch(source,/p\.session\.pauseTracking\(\)/);
  assert.match(source,/p\.session\.resetToT20\(\)/);
