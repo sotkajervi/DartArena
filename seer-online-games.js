@@ -43,10 +43,10 @@
    await scripts.get(src);
  }
  let activeMount=null;
- async function mount({anchor,userId,matchId,context,commit,layout,prepare,resolveResult,logPrefix,showTotal=()=>true,renderPreview}){
+ async function mount({anchor,userId,matchId,context,commit,layout,prepare,resolveResult,logPrefix,showTotal=()=>true,renderPreview,standardHud=false}){
    if(!anchor?.isConnected||!userId||!matchId||activeMount)return null;
    const ticket={};activeMount=ticket;
-   let element=null,panel=null,closed=false;
+   let element=null,panel=null,preview=null,closed=false;
    const release=()=>{if(activeMount===ticket)activeMount=null};
    try{
      await load('./seer-account.js?v=20261212-publicbeta1',()=>!!window.DartArenaSeerAccount);
@@ -60,7 +60,9 @@
      if(!document.querySelector('link[data-seer-online-css]')){
        const css=document.createElement('link');css.rel='stylesheet';css.href='./seer-core.css?v=20261209-seerdialog1';css.dataset.seerOnlineCss='1';document.head.append(css);
      }
-     element=document.createElement('div');element.className='seer-online-game-panel';element.hidden=true;anchor.before(element);
+     element=document.createElement('div');element.className='seer-online-game-panel';element.hidden=true;
+      if(standardHud){element.id='seerOnlineMount';preview=document.createElement('div');preview.id='seerOnlineRest';preview.className='seer-live-rest';preview.hidden=true}
+      anchor.before(element);
      // New game integrations are explicitly opt-in, including after reload.
      panel=window.DartArenaSeerCore.mountVisitPanel({element,db:a.db,account:{...a,defaultEnabled:a.mediaMode==='digital'&&!!window.DartArenaSeerDigital&&window.DartArenaSeerDigital.choice({id:matchId},userId)!==false||['seer','digital'].includes(window.DartArenaSeerDigital?.mode({id:matchId},userId))||a.isOwner===false&&['seer','digital'].includes(sharedMode||a.mediaMode)},
        context:()=>closed?null:context(),commit:(expected,hits)=>closed?false:commit(expected,hits),
@@ -72,11 +74,17 @@
        },resolveResult,
        logPrefix,logFormat:logPrefix+'-v1',logIdentity:()=>({matchId,game:logPrefix.replace(/^dartarena-seer-(?:online-|tournament-)?/,''),opponent:document.getElementById('remoteVideoName')?.textContent?.trim()}),showTotal,renderPreview:frame=>{
          window.DartArenaSeerDigital?.preview(frame);renderPreview?.(frame);
+          if(preview){
+            preview.hidden=!frame||!Number.isInteger(frame.context.rest)||!frame.hits.some(Boolean)&&!frame.tracked.some(Boolean);
+            if(!preview.hidden){const p=window.DartArenaSeerLive501.previewVisit(frame.context.rest,frame.hits,frame.tracked);preview.dataset.kind=p.kind;preview.textContent=(window.DartArenaI18n?.getLanguage?.()==='en'?'Left: ':'Rest: ')+(p.rest===null?'–':p.rest)+(p.kind==='bust'?' · BUST':p.kind==='checkout'?' · CHECKOUT':'')}
+          }
        }});
      const details=element.querySelector('#saDetails');if(details)details.open=true;
+      // Use the same existing visit HUD structure and styling as tournament X01.
+      if(standardHud){const live=element.querySelector('#saLiveDarts'),footer=element.querySelector('#saFooter');if(live&&footer){const hud=document.createElement('div');hud.className='seer-online-visit';live.before(hud);hud.append(live,footer);live.append(preview)}}
      const stop=()=>{if(closed)return;closed=true;panel.stop();layout(false);element.hidden=true;release()};
      window.addEventListener('pagehide',stop,{once:true});
-     return {sync(){if(!closed)panel.sync()},stop};
+     return {sync(){if(!closed)panel.sync()},canEditPrevious(){return !closed&&panel.canEditPrevious?.()===true},stop};
    }catch(e){closed=true;panel?.stop();element?.remove();layout(false);release();console.warn('SEER unavailable; manual scoring remains active',e);return null}
  }
  // Cricket: preserve the physical order and actual number of darts. Hits
@@ -121,7 +129,10 @@
      logPrefix:'dartarena-seer-online-cricket',showTotal:()=>false});
  }
  function mountPentathlon(options){
-   return mount({...options,prepare:load=>load('./seer-pentathlon.js?v=20261205-x01all1',()=>!!window.DartArenaSeerPentathlon),
+   return mount({...options,standardHud:true,prepare:async load=>{
+      await load('./seer-pentathlon.js?v=20261205-x01all1',()=>!!window.DartArenaSeerPentathlon);
+      await load('./seer-live-501.js?v=20261215-access2',()=>!!window.DartArenaSeerLive501);
+    },
      resolveResult:(c,hits,tracked,missOnly)=>pentathlonResolve(window.DartArenaSeerCore,options.engine,window.DartArenaSeerPentathlon,c.state.game,hits,tracked,missOnly),
      logPrefix:'dartarena-seer-online-pentathlon',showTotal:c=>c?.state?.game?.current?.kind==='x01'});
  }
