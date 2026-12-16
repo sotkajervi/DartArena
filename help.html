@@ -59,7 +59,7 @@
 <main class="help-shell">
   <div class="help-head"><div><small>INFO & HJELP</small><h1>Slik bruker du DartArena</h1><p class="muted">Praktiske guider til onlinekamp, Cam-test, Zoom-cam, turneringer, statistikk og feilsøking.</p></div><button class="outline" onclick="location.href='./'">Til lobby</button></div>
   <label class="help-search"><input id="helpSearch" type="search" placeholder="Søk i hjelpen: Zoom-cam, Bull, D20, mikrofon, AVG …"></label>
-  <nav class="help-nav" aria-label="Hjelpetemaer"><a href="#komigang">Kom i gang</a><a href="#camtest">Cam-test</a><a href="#zoomcam">Zoom-cam</a><a href="#seer">SEER-guide</a><a href="#kamera">Kamera/lyd</a><a href="#videofeil">Videofeil</a><a href="#spill">Spill</a><a href="#lokal">ScoringArena</a><a href="#profil">Spillerprofil og rekorder</a><a href="#statistikk">Statistikk</a><a href="#turnering">Turnering</a><a href="#faq">Vanlige spørsmål</a></nav>
+  <nav class="help-nav" aria-label="Hjelpetemaer"><a href="#komigang">Kom i gang</a><a href="#camtest">Cam-test</a><a href="#zoomcam">Zoom-cam</a><a href="#seer">SEER-guide</a><a href="#kamera">Kamera/lyd</a><a href="#videofeil">Videofeil</a><a href="#kameralogg">Kameralogg</a><a href="#pilforpil">Pil for pil</a><a href="#heatmap">Heatmap</a><a href="#spill">Spill</a><a href="#lokal">ScoringArena</a><a href="#profil">Spillerprofil og rekorder</a><a href="#statistikk">Statistikk</a><a href="#turnering">Turnering</a><a href="#faq">Vanlige spørsmål</a></nav>
   <section class="help-grid" id="helpCards">
     <article class="card help-card" id="komigang" data-help>
       <small>KOM I GANG</small><h2>Onlinekamp</h2>
@@ -94,6 +94,7 @@
         <li class="help-step help-seer-correction"><span class="help-step-number" aria-hidden="true">5</span><div><h3>Korrigere feil</h3><p class="help-seer-warning"><strong>VIKTIG: Korriger alltid feilregistrerte piler FØR du tar dem ut av skiven.</strong></p><ul><li>Trykk på den feilregistrerte pilen i SEER-panelet.</li><li>Velg riktig treff, eller BOM hvis pila ikke traff et poenggivende felt.</li><li>Kontroller alle treff og poengsummen. Ta først deretter ut pilene.</li></ul></div></li>
         <li class="help-step"><span class="help-step-number" aria-hidden="true">6</span><div><h3>Ved tilkoblingsproblemer</h3><p>Fortsett med manuell scoring hvis SEER kobles fra. Kontroller siste runde for å unngå dobbeltregistrering. Når SEER er tilbake, tøm skiven og følg instruksjonene for å gjenoppta automatisk scoring.</p></div></li>
       </ol>
+      <h3>Hvis SEER ikke er tilgjengelig på kontoen</h3><p>Hvis tilgangen ikke er aktiv, brukes Kun kamera. I profilen kan du nullstille et tidligere SEER-valg med «Nullstill til Kun kamera» dersom valget vises. Du kan fortsatt spille med manuell scoring.</p><p>SEER kan brukes i støttede spill i ScoringArena, online og turnering når tilgangen er aktiv. Kontroller alltid de registrerte treffene før uttak; ved treg registrering, vent på bekreftelse i stedet for å sende samme runde to ganger.</p>
     </article>
     <article class="card help-card help-wide" id="camtest" data-help>
       <small>KAMERA • STEG FOR STEG</small><h2>Cam-test: sjekk bilde og lyd</h2>
@@ -134,9 +135,22 @@
     <article class="card help-card" id="videofeil" data-help>
       <small>FEILSØKING</small><h2>Hvis kamera eller Zoom-cam ikke virker</h2>
       <div class="help-faq-item"><h3>Svart bilde eller ingen mikrofon?</h3><p>Sjekk kameratillatelsen i nettleseren, at riktig enhet er valgt, og at ikke et annet program bruker kameraet. Prøv <strong>Cam-test</strong> på nytt.</p></div>
+      <div class="help-faq-item"><h3>Svart bilde i turneringens venterom?</h3><p>Venterommet forsøker å gjenopprette video ved enkelte tilkoblingsproblemer. Hold fanen åpen og gi gjenoppkoblingen mulighet til å fullføres. Ved vedvarende problemer, kontroller kameraet og bruk kameralogg når den er tilgjengelig.</p></div>
       <div class="help-faq-item"><h3>Zoom-cam kan ikke velges?</h3><p>Fullfør kalibreringsveiviseren med Bull, D20 og begge testpilene. Bruk det samme kameraet og videoformatet som ved kalibreringen.</p></div>
       <div class="help-faq-item"><h3>Zoompunktet havner feil?</h3><p>Åpne Cam-test og bruk Test ZoomCam til å kontrollere treffpunktet. Hvis zoompunktet fortsatt havner feil, kjør kalibreringen på nytt og marker den faktiske pilspissen i bildet for begge testpilene.</p></div>
       <div class="help-faq-item"><h3>Zoomvinduet fryser?</h3><p>Hold kampfanen synlig: nettlesere kan begrense videobehandlingen i bakgrunnsfaner. Dersom feilen fortsetter i en aktiv fane, prøv vanlig kamera eller start kameraet på nytt, og meld fra om kampen.</p></div>
+    </article>
+    <article class="card help-card" id="kameralogg" data-help>
+      <small>KAMERA • DIAGNOSTIKK</small><h2>Kameralogg ved videoproblemer</h2>
+      <p>Kameralogg er tilgjengelig i vanlig online X01 og i støttede turneringskamprom. Loggen er frivillig og endrer ikke kamerainnstillingene.</p><ol><li>Trykk «Start kameralogg» i kamprommet, helst før problemet oppstår.</li><li>Spill som normalt. Noter omtrent når bildet fryser, blir svart eller forsvinner, og om det gjelder ditt eller motstanderens bilde.</li><li>Trykk «Last ned logg» før du forlater kampen. Du kan stoppe loggingen med «Stopp kameralogg».</li><li>Send JSON-filen privat til support sammen med en kort forklaring. En logg fra en problemfri kamp kan også være nyttig.</li></ol><p>Loggen registrerer tekniske hendelser og kamerastatus, ikke selve videoen. Den lagres lokalt i fanens økt og lastes ikke automatisk opp.</p>
+    </article>
+    <article class="card help-card" id="pilforpil" data-help>
+      <small>SCORING</small><h2>Manuell scoring: pil for pil</h2>
+      <p>I støttede X01-kamper kan du registrere rundens totalscore eller bruke «Pil for pil» når du vil registrere hvert enkelt treff.</p><ol><li>Åpne «Pil for pil» når det er din tur.</li><li>Velg feltet hver pil traff, inkludert bom. Kontroller score og rest.</li><li>Bruk Angre ved feil, og Registrer når runden er riktig. Ved bust eller checkout følger du spillets vanlige regler.</li></ol><p>Pil for pil krever ikke SEER og er ikke automatisk kameraregistrering.</p>
+    </article>
+    <article class="card help-card" id="heatmap" data-help>
+      <small>STATISTIKK • BETA</small><h2>Heatmap og treffdata</h2>
+      <p>Heatmap i støttede X01-kamper viser registrerte treffposisjoner når slike data er tilgjengelige. Se etter Heatmap i sluttstatistikken eller i kamphistorikken.</p><p>Heatmap fra fysisk kamera er en visuell analyse basert på registrerte bildeendringer. Treffpunktet kan avvike fra den faktiske pilspissen. Det brukes ikke til å avgjøre poengsummen.</p><p>En digital SEER-skive er ikke en fysisk kamerakilde. Manglende treffdata betyr ikke at kastene eller kampresultatet er borte.</p>
     </article>
     <article class="card help-card" id="faq" data-help>
       <small>VANLIGE SPØRSMÅL</small><h2>Statistikk og historikk</h2>
@@ -165,6 +179,6 @@
 })();
 </script>
 <script src="brand-home.js?v=20261006-authsmooth3"></script>
-<script src="./help-translations.js?v=20261215-guideupdate3"></script>
+<script src="./help-translations.js?v=20261216-helpupdate1"></script>
 <script src="./dartarena-i18n.js?v=20261215-languageaudit1"></script></body>
 </html>
