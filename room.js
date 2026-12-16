@@ -29,6 +29,7 @@ window.DartArenaChallengeRoomState=Object.freeze({
     roomPictureSession=null;
     window.DartArenaRoomPictureSession=null;
     window.DartArenaRoomZoomSession=null;
+    window.DartArenaRoomDeviceHandoff?.();
     return ownership;
   },
   releaseForHandoff:()=>{
