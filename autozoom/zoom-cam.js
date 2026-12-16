@@ -144,12 +144,17 @@ function create(raw,config,{fps=25,video=null,
   function reportSource(event,detail={}){
     try{root.dispatchEvent?.(new CustomEvent('dartarena:zoomcam-source',{detail:{event,...detail}}))}catch{}
   }
+  function sourceMessage(message){
+    try{
+      setDrawFilter('none');ctx.fillStyle='#071012';ctx.fillRect(0,0,canvas.width,canvas.height);
+      if(typeof ctx.fillText==='function'){ctx.fillStyle='#fff';ctx.font='24px sans-serif';ctx.textAlign='center';ctx.fillText(message,canvas.width/2,canvas.height/2)}
+      out?.requestFrame?.();
+    }catch{}
+  }
   function showSourceFault(){
     if(sourceFault)return;
     sourceFault=true;prev=null;ref=null;still=0;gate.reset();
-    setDrawFilter('none');ctx.fillStyle='#071012';ctx.fillRect(0,0,canvas.width,canvas.height);
-    if(typeof ctx.fillText==='function'){ctx.fillStyle='#fff';ctx.font='24px sans-serif';ctx.textAlign='center';ctx.fillText('Camera reconnecting… / Kobler til kamera…',canvas.width/2,canvas.height/2)}
-    out?.requestFrame?.();reportSource('source_ended');
+    sourceMessage(recoverSource?'Camera reconnecting… / Kobler til kamera…':'Camera unavailable / Kamera utilgjengelig');reportSource('source_ended');
   }
   function queueRecovery(delay=0){
     if(stopped||out?.readyState==='ended'||sourceTrack.readyState!=='ended')return;
@@ -178,7 +183,7 @@ function create(raw,config,{fps=25,video=null,
       video.play().catch(()=>{});reportSource('source_recovered');
     }catch(error){
       if(replacement&&replacement!==sourceTrack)replacement.stop();
-      if(!stopped){reportSource('recovery_failed',{attempt:recoveryAttempts,name:error?.name||'Error'});if(recoveryAttempts>=MAX_RECOVERY)reportSource('recovery_exhausted')}
+      if(!stopped){reportSource('recovery_failed',{attempt:recoveryAttempts,name:error?.name||'Error'});if(recoveryAttempts>=MAX_RECOVERY){sourceMessage('Restart camera / Start kamera på nytt');reportSource('recovery_exhausted')}}
     }finally{
       recovering=false;if(!stopped&&sourceTrack.readyState==='ended')queueRecovery(Math.min(10000,1500*recoveryAttempts));
     }
