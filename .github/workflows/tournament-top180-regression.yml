@@ -1,0 +1,15 @@
+name: Tournament shared 180 ranks
+on:
+  pull_request:
+  push:
+    branches: [main]
+jobs:
+  ranking:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check tournament-results.js
+      - run: node --test tests/tournament-top180-ranks.test.cjs
