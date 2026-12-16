@@ -43,10 +43,10 @@ function fixture({owner=true,room=true,opted=false,game=501,tournament=false,gam
   '<script>'+setup+'</script><script src="/challenge-x01-transition.js"></script><script src="/set-engine.js"></script><script src="/seer-digital-board.js"></script><script src="/seer-online-501.js"></script></body></html>';
 }
 test('Tournament entrypoints load the shared adapter and current checked X01 controller',()=>{
- a.match(fs.readFileSync('tournament-match-room.html','utf8'),/seer-online-501\.js\?v=20261215-access2/);
+ a.match(fs.readFileSync('tournament-match-room.html','utf8'),/seer-online-501\.js\?v=20261216-reconnect1/);
  a.match(fs.readFileSync('tournament-match-room.html','utf8'),/tournament-same-page-handoff-dev\.js\?v=[\w-]+/);
  a.match(fs.readFileSync('tournament-same-page-handoff-dev.js','utf8'),/set-engine\.js\?v=20261215-dartbydart1/);
- a.match(fs.readFileSync('match.html','utf8'),/seer-online-501\.js\?v=20261215-access2/);
+ a.match(fs.readFileSync('match.html','utf8'),/seer-online-501\.js\?v=20261216-reconnect1/);
 });
 test('Online 501: explicit Owner choice, checked score revision, pending lock, opposite turn, bust and checkout',async()=>{
  const browser=await chromium.launch({headless:true});
@@ -309,6 +309,45 @@ test('Online 501: explicit Owner choice, checked score revision, pending lock, o
    a.equal(await p.evaluate(()=>window.calls.length),1);
    a.equal(await p.evaluate(()=>window.calls[0].p_score),60);
    await p.waitForTimeout(700);a.equal(await p.evaluate(()=>window.calls.length),1);
+   a.deepEqual(errors,[]);await p.close();
+  }
+  // A transport interruption at a clean boundary recovers without arming or submitting.
+  {
+   const {page:p,errors}=await open({owner:true,room:false,opted:true});await start(p);
+   await p.evaluate(()=>{window.mockScore('disconnect');});
+   a.equal(await p.locator('#matchScoreInput').isDisabled(),false);
+   await p.waitForFunction(()=>window.socketCount===2);
+   await p.locator('#saRearm').waitFor();
+   a.equal(await p.locator('#matchScoreInput').isDisabled(),false);
+   await p.evaluate(()=>{window.throwDarts([[20,3]]);window.emptyBoard()});
+   await p.waitForTimeout(800);
+   a.equal(await p.evaluate(()=>window.calls.length),0);
+   a.equal(await p.locator('#saLiveDarts').isHidden(),true);
+   await p.locator('#saRearm').click();await ready(p);
+   await visit(p,[[20,1],[20,1],[20,1]],1);
+   await p.waitForFunction(()=>window.visits===1);
+   a.equal(await p.evaluate(()=>window.calls[0].p_score),60);
+   a.deepEqual(errors,[]);await p.close();
+  }
+  // Observed darts are an uncertain visit: no automatic reconnect or score.
+  {
+   const {page:p,errors}=await open({owner:true,room:false,opted:true});await start(p);
+   await p.evaluate(()=>{window.throwDarts([[20,3]]);window.mockScore('disconnect')});
+   a.equal(await p.locator('#matchScoreInput').isDisabled(),false);
+   await p.waitForTimeout(1400);
+   a.equal(await p.evaluate(()=>window.socketCount),1);
+   a.equal(await p.evaluate(()=>window.calls.length),0);
+   a.match(await p.locator('#saStatus').textContent(),/Kontroller kastloggen/);
+   a.deepEqual(errors,[]);await p.close();
+  }
+  // Explicit manual mode cancels a scheduled retry.
+  {
+   const {page:p,errors}=await open({owner:true,room:false,opted:true});await start(p);
+   await p.evaluate(()=>window.mockScore('disconnect'));
+   await p.locator('#saManual').click();
+   await p.waitForTimeout(1400);
+   a.equal(await p.evaluate(()=>window.socketCount),1);
+   a.equal(await p.locator('#matchScoreInput').isDisabled(),false);
    a.deepEqual(errors,[]);await p.close();
   }
   // A joined socket does not imply an online board. Errors restore manual mode.
