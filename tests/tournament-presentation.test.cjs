@@ -70,14 +70,19 @@ test('Group match names wrap without clipping; score, AVG and accessible edit ac
   a.deepEqual(await row.locator('.group-match-avg').allTextContents(),['39,7 AVG','46,5 AVG']);
   a.deepEqual(await row.locator('.group-match-player strong').allTextContents(),['Finn Einar Mørkved Langt Navn','Runar Sawa Ekstra Langt Navn']);
   a.equal(await row.locator('.group-match-player.winner strong').textContent(),'Runar Sawa Ekstra Langt Navn');
-  const layout=await row.evaluate(el=>{const bounds=el.getBoundingClientRect(),score=el.querySelector('.match-score').getBoundingClientRect();return {overflow:el.scrollWidth>el.clientWidth+1,center:Math.abs((score.left+score.right)/2-(bounds.left+bounds.right)/2),names:[...el.querySelectorAll('.group-match-player strong')].map(n=>({clipped:n.scrollWidth>n.clientWidth+1,whiteSpace:getComputedStyle(n).whiteSpace}))}});
-  a.equal(layout.overflow,false);a.ok(layout.center<2);
+  const layout=await row.evaluate(el=>{const bounds=el.querySelector('.match-players').getBoundingClientRect(),score=el.querySelector('.match-score').getBoundingClientRect(),edit=el.querySelector('.edit-result-btn').getBoundingClientRect();return {overflow:el.scrollWidth>el.clientWidth+1,center:Math.abs((score.left+score.right)/2-(bounds.left+bounds.right)/2),sameRow:Math.abs((edit.top+edit.bottom)/2-(bounds.top+bounds.bottom)/2)<2,winnerBackground:getComputedStyle(el.querySelector('.winner')).backgroundColor,names:[...el.querySelectorAll('.group-match-player strong')].map(n=>({clipped:n.scrollWidth>n.clientWidth+1,whiteSpace:getComputedStyle(n).whiteSpace}))}});
+  a.equal(layout.overflow,false);a.ok(layout.center<2);a.equal(layout.sameRow,true);a.equal(layout.winnerBackground,'rgba(0, 0, 0, 0)');
+  a.equal(await row.locator('.group-match-center .match-state').count(),1);
   a.deepEqual(layout.names,[{clipped:false,whiteSpace:'normal'},{clipped:false,whiteSpace:'normal'}]);
   const edit=row.getByRole('button',{name:'Rediger resultat'});
-  a.equal(await edit.textContent(),'✎');a.ok((await edit.boundingBox()).width<=36);await edit.click();
+  a.equal(await edit.textContent(),'✎');a.ok((await edit.boundingBox()).width<=31);await edit.click();
   a.equal(await row.locator('.match-state').textContent(),'Se statistikk');
  }
  a.equal(await p.evaluate(()=>testEdits()),3);
+ await p.evaluate(()=>{testGroupFixture(560);const row=document.querySelector('.group-match-compact');const names=row.querySelectorAll('.group-match-player strong');names[0].textContent='Stian Stabell';names[1].textContent='TheWoolf'});
+ a.ok((await p.locator('.group-match-compact').boundingBox()).height<=64,'Short-name match should fit in a compact single row');
+ await p.locator('.edit-result-btn').evaluate(el=>el.remove());
+ a.ok((await p.locator('.group-match-compact').boundingBox()).height<=64,'Non-admin match should stay compact');
  await p.evaluate(()=>testGroupFixture(288,'live'));
  a.equal(await p.locator('.match-score').textContent(),'1–2');
  await p.evaluate(()=>testGroupFixture(288,'pending'));
