@@ -506,3 +506,257 @@ const cases=[
 ];
 test('Audit: new UI and scoring strings translate in both languages',()=>{const api=load('en');const mismatches=cases.map(([no,en])=>({source:no,expected:en,actual:api.t(no)})).filter(x=>x.actual!==x.expected);a.deepEqual(mismatches,[]);api.setLanguage('no');for(const [no] of cases)a.equal(api.t(no),no,no);});
 test('Hall of Fame archived result has shared language engine',()=>a.match(read('hof-archived-result.html'),/dartarena-i18n\.js\?v=/));
+
+const dec16Cases=[
+  [
+    "Siste kalibrering",
+    "Last calibration"
+  ],
+  [
+    "Siste heartbeat",
+    "Last heartbeat"
+  ],
+  [
+    "FJERN SISTE",
+    "REMOVE LAST"
+  ],
+  [
+    "Poenggrenser · begge spillere",
+    "Score thresholds · both players"
+  ],
+  [
+    "Begge spillere",
+    "Both players"
+  ],
+  [
+    "Din Zoom-cam i AI Rival",
+    "Your Zoom-cam in AI Rival"
+  ],
+  [
+    "K = kamper, V = vunnet, T = tapt.",
+    "K = matches, V = won, T = lost."
+  ],
+  [
+    "Spilltype og antall legs er bestemt i turneringen og kan ikke endres her.",
+    "Game type and number of legs are set by the tournament and cannot be changed here."
+  ],
+  [
+    "501-kamper",
+    "501 matches"
+  ],
+  [
+    "Ferdige kamper mellom DartArena-spillere – X01, Cricket, begge Half-It-variantene, 61 og JDC Challenge og Pentathlon.",
+    "Completed matches between DartArena players – X01, Cricket, both Half-It variants, 61, JDC Challenge and Pentathlon."
+  ],
+  [
+    "De beste prestasjonene og rekordene fra DartArena-turneringer og onlinekamper.",
+    "The best performances and records from DartArena tournaments and online matches."
+  ],
+  [
+    ". Bare 501-spill i 501-turneringer teller. 170, 301, 1001, Chicago, onlinekamper, trening, WO, BYE og turneringer med Form stats AV teller ikke. 100+, 140+ og 170+ er separate intervaller. Farget prikk ved navnet viser spillerens beste JDC Challenge-tier.",
+    ". Only 501 games in 501 tournaments count. 170, 301, 1001, Chicago, online matches, practice, WO, BYE and tournaments with Form stats OFF are excluded. 100+, 140+ and 170+ are separate ranges. The coloured dot by the name shows the player's highest JDC Challenge tier."
+  ],
+  [
+    "SEER · tilgang",
+    "SEER · access"
+  ],
+  [
+    "Siste tilkobling",
+    "Last connection"
+  ],
+  [
+    "Digital SEER-skive kunne ikke startes. Kontroller profilinnstillingen.",
+    "Could not start the digital SEER board. Check your profile setting."
+  ],
+  [
+    "Zoom-cam kunne ikke startes. Vanlig kamera brukes. Åpne Cam-test og kontroller kalibrering og kameravalg.",
+    "Could not start Zoom-cam. The regular camera is being used. Open Camera test and check calibration and camera selection."
+  ],
+  [
+    "Kampstatus er endret. Kontroller kastloggen før du registrerer på nytt.",
+    "Match status has changed. Check the visit log before submitting again."
+  ],
+  [
+    "Kampstatus er oppdatert. Registrer poengsummen på nytt ved behov.",
+    "Match status has been updated. Submit the score again if needed."
+  ],
+  [
+    "Kampstatus er endret. Kontroller kastloggen. Ikke registrer samme kast på nytt.",
+    "Match status has changed. Check the visit log. Do not submit the same visit again."
+  ],
+  [
+    "Kampstatus er bekreftet. Kontroller kastloggen før du eventuelt registrerer på nytt.",
+    "Match status is confirmed. Check the visit log before submitting again if needed."
+  ],
+  [
+    "Ingen nettforbindelse. Vent til forbindelsen er tilbake.",
+    "No internet connection. Wait until the connection is restored."
+  ],
+  [
+    "Venter på bekreftet kampstatus. Kastet sendes ikke på nytt.",
+    "Waiting for confirmed match status. The visit will not be resubmitted."
+  ],
+  [
+    "Skriv en gyldig score fra 0 til 180.",
+    "Enter a valid score from 0 to 180."
+  ],
+  [
+    "Kampstatus mangler. Prøv igjen.",
+    "Match status is unavailable. Try again."
+  ],
+  [
+    "Kampstatus er endret. Skriv poengsummen på nytt.",
+    "Match status has changed. Enter the score again."
+  ],
+  [
+    "Det er ikke din tur. Kampstatus oppdateres.",
+    "It is not your turn. Match status is being updated."
+  ],
+  [
+    "Kampstatus er endret. Kontroller scoren før du prøver igjen.",
+    "Match status has changed. Check the score before trying again."
+  ],
+  [
+    "Kastet er ikke bekreftet, men kampstatus er uendret. Kontroller kastloggen før du eventuelt registrerer på nytt.",
+    "The visit is not confirmed, but match status has not changed. Check the visit log before submitting again if needed."
+  ],
+  [
+    "Kastet er ikke bekreftet. Vent på bekreftet kampstatus. Kastet sendes ikke automatisk på nytt.",
+    "The visit is not confirmed. Wait for confirmed match status. The visit will not be resubmitted automatically."
+  ],
+  [
+    "Registreringen ble avbrutt. Prøv igjen.",
+    "Submission was interrupted. Try again."
+  ],
+  [
+    "Kampen er vunnet!",
+    "Match won!"
+  ],
+  [
+    "Kunne ikke registrere kastet.",
+    "Could not submit the visit."
+  ],
+  [
+    "Det er ikke din tur.",
+    "It is not your turn."
+  ],
+  [
+    "Kunne ikke starte Cricket-kampen.",
+    "Could not start the Cricket match."
+  ],
+  [
+    "12/12 ferdig",
+    "12/12 completed"
+  ],
+  [
+    "Siste mål – ingen flere runder",
+    "Final target – no more rounds"
+  ],
+  [
+    "Vises i runde 8",
+    "Shown in round 8"
+  ],
+  [
+    "Kunne ikke registrere runden.",
+    "Could not submit the round."
+  ],
+  [
+    "Kunne ikke starte Half-It-kampen.",
+    "Could not start the Half-It match."
+  ],
+  [
+    "Kamera kunne ikke startes",
+    "Could not start camera"
+  ],
+  [
+    "Kunne ikke registrere.",
+    "Could not submit."
+  ],
+  [
+    "Siste registrering er angret.",
+    "Last submission undone."
+  ],
+  [
+    "Kunne ikke angre.",
+    "Could not undo."
+  ],
+  [
+    "Kunne ikke starte 61-kampen.",
+    "Could not start the 61 match."
+  ],
+  [
+    "66 mål registrert totalt",
+    "66 targets recorded in total"
+  ],
+  [
+    "Registrert.",
+    "Submitted."
+  ],
+  [
+    "Kunne ikke starte JDC-kampen.",
+    "Could not start the JDC match."
+  ],
+  [
+    "Kunne ikke arkivere kampen.",
+    "Could not archive the match."
+  ],
+  [
+    "Kunne ikke lagre automatisk.",
+    "Could not save automatically."
+  ],
+  [
+    "Gjenoppta forrige Pentathlon",
+    "Resume previous Pentathlon"
+  ],
+  [
+    "Kastet ligger ikke lenger i angrehistorikken.",
+    "The visit is no longer in the undo history."
+  ],
+  [
+    "SHANGHAI · MÅL",
+    "SHANGHAI · TARGET"
+  ],
+  [
+    "HALF-IT · MÅL",
+    "HALF-IT · TARGET"
+  ],
+  [
+    "Last ned sikkerhetskopi før du lukker siden.",
+    "Download a backup before closing the page."
+  ],
+  [
+    "Bygger AI-profil fra 501-historikken…",
+    "Building AI profile from 501 match history…"
+  ],
+  [
+    "Last ned sikkerhetskopi før du forlater kampen.",
+    "Download a backup before leaving the match."
+  ],
+  [
+    "Kunne ikke lagre kampen",
+    "Could not save the match"
+  ],
+  [
+    "Digital skive støttes i online spill. Velg digital skive i profilen for å unngå fysisk kamera i venterommet.",
+    "Digital board is supported in online games. Select digital board in your profile to avoid using a physical camera in the waiting room."
+  ],
+  [
+    "Gjelder denne kampen. Bytte til eller fra digital skive kobler venterommet til på nytt.",
+    "Applies to this match. Switching to or from digital board reconnects the waiting room."
+  ]
+];
+test('December 16 audit: recovery, scoring and player UI translate in both languages',()=>{const api=load('en');for(const [no,en] of dec16Cases)a.equal(api.t(no),en,no);api.setLanguage('no');for(const [no] of dec16Cases)a.equal(api.t(no),no,no);});
+
+test('Changelog is translated throughout and page-specific copy loads before the engine',()=>{
+ const page=read('changelog.html'),source=read('changelog-translations.js');
+ const window={},document={head:{appendChild(){}},body:null,documentElement:{},title:'DartArena',readyState:'loading',createElement(){return {setAttribute(){}}},addEventListener(){},dispatchEvent(){}};
+ const ctx={window,document,localStorage:{getItem(){return 'en'},setItem(){}},CustomEvent:class{}};
+ vm.runInNewContext(source,ctx);vm.runInNewContext(read('dartarena-i18n.js'),ctx);
+ const api=window.DartArenaI18n;
+ const visible=page.split('</style>')[1].split('<script')[0].replace(/<[^>]*>/g,'\n');
+ const fragments=[...new Set(visible.split('\n').map(x=>x.replace(/&nbsp;/g,' ').replace(/&amp;/g,'&').replace(/\s+/g,' ').trim()).filter(Boolean))];
+ a.deepEqual(fragments.filter(x=>!(x in api.dictionary)),[]);
+ a.ok(page.indexOf('changelog-translations.js?v=')<page.indexOf('dartarena-i18n.js?v='));
+ for(const [no,en] of Object.entries(window.DartArenaChangelogTranslations))a.equal(api.t(no),en,no);
+ api.setLanguage('no');for(const no of Object.keys(window.DartArenaChangelogTranslations))a.equal(api.t(no),no,no);
+});
