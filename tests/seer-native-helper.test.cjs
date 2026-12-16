@@ -480,3 +480,39 @@ test('Local native X01 stores an explicit scoring choice independently of tempor
  const s=fs.readFileSync('seer-live-501.js','utf8');a.match(s,/onScoringMode\(mode\)\{if\(current\(\)\?\.status!=='finished'\)remember\(mode\)\}/);
  a.doesNotMatch(s,/remember\(next\?'seer':'manual'\)/);
 });
+
+
+test('Native slow status without problems list restores connectivity but does not replay uncertain darts',async()=>{
+ for(const status of ['slow_event','very_slow_event']){
+  const h=await nativeHarness();h.score(payload(0,0));h.score(payload(1,1));
+  h.socket.fire('board_status',{status:'no_ping',board_connected:false,problems:[]});
+  h.runTimer(120000);
+  h.socket.fire('board_status',{status,board_connected:true,last_calibration_at:123});
+  a.ok(h.events.some(e=>e.event==='board_status'&&e.status===status&&e.problemCount===null&&e.recoveryEligible===true));
+  a.ok(h.events.some(e=>e.event==='board_recovered_requires_start'));a.equal(h.get('saRearm').hidden,false);
+  h.score(freshRecoveryReset(2));a.equal(h.locked(),false);a.equal(h.commits.length,0);
+ }
+});
+test('Native slow status does not bypass an explicit device problem or missing calibration',async()=>{
+ const h=await nativeHarness();h.socket.fire('board_status',{status:'no_ping',board_connected:false,problems:[]});
+ for(const health of [
+  {status:'slow_event',board_connected:true,last_calibration_at:123,problems:['calibration_failed']},
+  {status:'slow_event',board_connected:true,last_calibration_at:123,problems:['unknown_fault']},
+  {status:'slow_event',board_connected:true},
+  {status:'slow_event',board_connected:false,last_calibration_at:123}
+ ]){
+  h.socket.fire('board_status',health);a.equal(h.get('saRearm').hidden,true);
+ }
+ a.ok(!h.events.some(e=>e.event==='board_recovered_requires_start'));
+});
+test('Native explicit initial Start can recover on a fresh verified empty snapshot without a previous capture',async()=>{
+ const h=await nativeHarness();h.get('saRearm').onclick();a.equal(h.locked(),true);
+ h.socket.fire('board_status',{status:'slow_event',board_connected:false});
+ a.ok(h.events.some(e=>e.event==='board_recovery_wait'&&e.autoEligible===true));
+ h.socket.fire('board_status',{status:'slow_event',board_connected:true,last_calibration_at:123});
+ a.equal(h.locked(),false);h.score(freshRecoveryReset(1));a.equal(h.locked(),true);a.equal(h.commits.length,0);
+});
+test('Native diagnostic logs identify the DartArena build separately from vendor version',async()=>{
+ const h=await nativeHarness();a.equal(h.events.find(e=>e.event==='connected').dartArenaVersion,'20261216-reconnect3');
+ a.match(fs.readFileSync('seer-core.js','utf8'),/native-v1',dartArenaVersion,vendorVersion:/);
+});
