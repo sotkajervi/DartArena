@@ -84,7 +84,7 @@
      if(info.output)tracks.set(info.output,info.output===info.physical?'physical':'output');
      bindTracks(tracks);
      const snapshot={mode:info.mode,physical:trackState(info.physical),output:trackState(info.output),preview:frameState(v),visibility:doc.visibilityState,online:root.navigator?.onLine,transport:root.DARTARENA_ACTIVE_MEDIA_MODE||null,matchStatus:engine()?.match?.()?.status||null};
-     // Track.stop() need not fire an ended event; polling catches state changes.
+     // Stopping a media track need not fire an ended event; polling catches state changes.
      const signature=JSON.stringify({...snapshot,preview:snapshot.preview?{ready:snapshot.preview.ready,paused:snapshot.preview.paused,width:snapshot.preview.width,height:snapshot.preview.height}:null});
      const now=Date.now();
      if(signature!==lastSignature||now-lastSample>=10000){
