@@ -19,7 +19,7 @@ test('Existing coinflip, acceptance and match scene, no waiting-room scoring but
  a.match(js,/window\.DartArenaPentathlonMatchTest=Object\.freeze\(\{\s*enter,\s*ready:/);
  a.ok(js.includes("await host.prepare()"));a.ok(js.includes("await host.enter()"));
  a.ok(read('match-scene-host.js').includes("stage.querySelector('#daMatchVideoSlot').replaceWith(video)"));
- a.ok(js.includes("const dock=scene.querySelector('#focusInputDock')"));a.ok(js.includes("dock.append(message)"));a.ok(!js.includes("scene.appendChild(dock)"));
+ a.ok(js.includes("const dock=scene.querySelector('#focusInputDock')"));a.ok(js.includes("score.append(message)"));a.ok(!js.includes("scene.appendChild(dock)"));
  a.ok(!js.includes('onclick=startGame'));a.ok(!js.includes('Math.random()'));
  a.ok(!js.includes('getUserMedia('));a.ok(!js.includes('RTCPeerConnection('));
 });
@@ -30,7 +30,7 @@ test('X01 scoreboard inherited, no custom video grid or sidebar result scroll',(
  a.ok(js.includes("sets.classList.add('hidden')"));
  a.ok(js.includes('ptResultsTable'));a.ok(js.includes('scene.append(resultOverlay)'));a.ok(js.includes('document.body.appendChild(stageOverlay)'));a.ok(css.includes('.pt-results-modal'));
  // Existing Shanghai-only sizing reserves space for the shared X01 input dock.
- const sharedShanghaiRule='body.pt-online-test.pt-shanghai-active.own-turn-focus.match-page.match-tv-layout.standard-tv-layout #videoGrid{\n   height:calc(var(--da-x01-frame-height) - var(--da-x01-input-reserve))!important;\n   max-height:calc(var(--da-x01-frame-height) - var(--da-x01-input-reserve))!important;\n   align-self:start!important;\n }';
+ const sharedShanghaiRule='body.pt-online-test.pt-shanghai-active.own-turn-focus.match-page.match-tv-layout.standard-tv-layout:not(.seer-online-active) #videoGrid{\n   height:calc(var(--da-x01-frame-height) - var(--da-x01-input-reserve))!important;\n   max-height:calc(var(--da-x01-frame-height) - var(--da-x01-input-reserve))!important;\n   align-self:start!important;\n }';
  a.ok(css.includes(sharedShanghaiRule));
  a.doesNotMatch(css.replace(sharedShanghaiRule,''),/#ptPanel \.match-score\{|#ptPanel \.match-player\{|#videoGrid\s*\{|#matchView\s*\{/);
  a.ok(js.includes("classList.toggle('own-turn-focus',live&&mine())"));

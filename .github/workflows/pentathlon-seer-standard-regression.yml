@@ -1,0 +1,16 @@
+name: Pentathlon SEER standard HUD regression
+on:
+  pull_request:
+  push:
+    branches: [main]
+jobs:
+  pentathlon-seer-standard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check pentathlon-room-test.js
+      - run: node --check seer-online-games.js
+      - run: node --test tests/pentathlon-seer-standard.test.cjs

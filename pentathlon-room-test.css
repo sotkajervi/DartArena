@@ -43,8 +43,8 @@ body.pt-online-test #ptPanel .pt-log-entry{font-size:9px;color:#a0c1c7;line-heig
 body.pt-online-test .focus-input-dock .pt-x01-turn,
 body.pt-online-test .focus-input-dock .pt-special-turn{text-align:left;color:#9ce6e9;
   font-size:11px;font-weight:900;margin:0 0 5px 2px}
-body.pt-online-test .focus-input-dock #ptMessage{font-size:11px;min-height:0;margin:3px 2px}
-body.pt-online-test .focus-input-dock #ptMessage.error{color:#ff9da9}
+body.pt-online-test #ptMessage{font-size:11px;min-height:0;margin:3px 2px}
+body.pt-online-test #ptMessage.error{color:#ff9da9}
 body.pt-online-test .focus-input-dock .pt-special{display:grid;gap:5px;
   padding:7px 10px;border-radius:12px;border:1px solid rgba(0,234,244,.28);
   background:rgba(8,22,26,.96)}
@@ -316,10 +316,10 @@ body.pt-online-test #ptThrowLog[hidden]{display:none!important}
    show the scoring dock ONLY for the current thrower.
    The opponent sees the full-height camera, without scoring controls. */
 @media (min-width:801px){
- body.pt-online-test.pt-shanghai-active.own-turn-focus.match-page.match-tv-layout.standard-tv-layout:not(:has(#cricketBoard)){
+ body.pt-online-test.pt-shanghai-active.own-turn-focus.match-page.match-tv-layout.standard-tv-layout:not(.seer-online-active):not(:has(#cricketBoard)){
    --da-x01-input-reserve:180px!important;
  }
- body.pt-online-test.pt-shanghai-active.own-turn-focus.match-page.match-tv-layout.standard-tv-layout #videoGrid{
+ body.pt-online-test.pt-shanghai-active.own-turn-focus.match-page.match-tv-layout.standard-tv-layout:not(.seer-online-active) #videoGrid{
    height:calc(var(--da-x01-frame-height) - var(--da-x01-input-reserve))!important;
    max-height:calc(var(--da-x01-frame-height) - var(--da-x01-input-reserve))!important;
    align-self:start!important;
@@ -330,7 +330,7 @@ body.pt-online-test #ptThrowLog[hidden]{display:none!important}
 body.pt-online-test.pt-shanghai-active.opponent-focus.match-page.match-tv-layout.standard-tv-layout .focus-input-dock{
  display:none!important;
 }
-body.pt-online-test.pt-shanghai-active.own-turn-focus.match-page.match-tv-layout.standard-tv-layout .focus-input-dock #ptSpecial{
+body.pt-online-test.pt-shanghai-active.own-turn-focus.match-page.match-tv-layout.standard-tv-layout:not(.seer-online-active) .focus-input-dock #ptSpecial{
  display:grid!important;
 }
 body.pt-online-test.pt-shanghai-active .focus-input-dock .pt-choices{
@@ -684,3 +684,7 @@ body.pt-online-test #ptStageOverlay.pt-standard-final .da-result-actions button{
  body.pt-online-test #ptStageOverlay.pt-standard-final .pt-final-player{padding:5px}
  body.pt-online-test #ptStageOverlay.pt-standard-final .pt-final-table{table-layout:fixed;width:100%;overflow-wrap:anywhere}
 }
+
+/* SEER uses the tournament X01 dock/HUD; manual input returns on disconnect. */
+body.pt-online-test.seer-online-active #focusInputDock #ptSpecial{display:none!important}
+body.pt-online-test.seer-online-active #focusInputDock #ptX01{display:none!important}

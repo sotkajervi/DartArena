@@ -55,6 +55,12 @@ const mine=()=>!seerUncertain&&!isCancelled()&&game()?.status==='playing'&&stage
 const readyMask=()=>Number(record?.stage_ready_mask||0);
 const ownReady=()=>player()>=0&&!!(readyMask() & (1 << player()));
 const msg=(s,bad=false)=>{const el=$('ptMessage');if(el){el.textContent=s;el.classList.toggle('error',bad)}};
+// Keep the authoritative version checks and never edit through a pending SEER visit.
+function canCorrectPentathlon(){
+ if(seerUncertain){msg('Venter på bekreftet kampstatus.',true);return false}
+ if(seerLocked&&seerPanel?.canEditPrevious?.()!==true){msg('Vent til skiven er tom og runden er registrert før du korrigerer.',true);return false}
+ return !saving&&!isCancelled();
+}
 function node(tag,cls,value){const el=document.createElement(tag);if(cls)el.className=cls;if(value!==undefined)el.textContent=value;return el}
 
 function presentCancellation(){
@@ -156,7 +162,7 @@ async function ensureScene(){
    const turn=node('div','pt-x01-turn');turn.id='ptX01Turn';
    dock.prepend(turn);
    dock.insertAdjacentHTML('beforeend',"<div id=\"ptSpecial\" class=\"pt-special\" hidden><div id=\"ptSpecialTurn\" class=\"pt-special-turn\"></div><div class=\"pt-special-target\"><small id=\"ptSpecialPhase\">SHANGHAI</small><strong id=\"ptSpecialTarget\">TALL 1</strong><span id=\"ptSpecialRemaining\">3 piler</span></div><div id=\"ptChoices\" class=\"pt-choices\"></div><div class=\"pt-pending\">Valgt: <b id=\"ptPending\">–</b></div><div class=\"pt-special-actions\"><button type=\"button\" id=\"ptRemove\" class=\"outline pt-special-action-key\" aria-label=\"Fjern siste, Backspace\"><span class=\"pt-special-action-name\">FJERN SISTE</span><span class=\"pt-special-action-shortcut\">BACKSPACE</span></button><button type=\"button\" id=\"ptSSubmit\" class=\"primary pt-special-action-key\" aria-label=\"Registrer, Enter\"><span class=\"pt-special-action-name\">REGISTRER</span><span class=\"pt-special-action-shortcut\">ENTER</span></button></div></div>");
-   dock.append(message);
+   score.append(message); // Correction messages must remain visible on the opponent's turn.
    // Keep the dock where the original X01 opponent-focus module put it.
    const cameraControl=aside.querySelector('#cameraBtn');
    // Keep the existing X01 camera control visible and functional.
@@ -496,7 +502,7 @@ function renderPentathlonThrows(s,c){
  draw('myThrowRows',own);draw('oppThrowRows',other);
 }
 async function correctPentathlonClockDart(index){
- if(seerUncertain||seerLocked){msg(seerUncertain?'Venter på bekreftet kampstatus.':'Bytt til manuell scoring for å korrigere et registrert kast.',true);return}
+ if(!canCorrectPentathlon())return;
  if(saving||!record||game()?.status!=='playing'||stage()?.kind!=='clock')return;
  const entry=stage().entries[index],me=player();
  const own=stage().entries.map((e,i)=>e.player===me&&e.type==='dart'?i:-1).filter(i=>i>=0);
@@ -521,6 +527,7 @@ async function correctPentathlonClockDart(index){
  if(!record||record.version!==version||game().stageIndex!==stageIndex){
    msg('Kastloggen er endret. Kontroller siste kast og prøv igjen.',true);return;
  }
+ if(!canCorrectPentathlon())return;
  // Validate against the regular Pentathlon clock engine before persisting.
  try{E.correctClockDart(game(),index,corrected,me)}
  catch(error){msg(error?.message||String(error),true);return}
@@ -538,7 +545,7 @@ async function correctPentathlonClockDart(index){
  }finally{saving=false;if(record)render()}
 }
 async function correctPentathlonShanghaiDart(index){
- if(seerUncertain||seerLocked){msg(seerUncertain?'Venter på bekreftet kampstatus.':'Bytt til manuell scoring for å korrigere et registrert kast.',true);return}
+ if(!canCorrectPentathlon())return;
  if(saving||!record||game()?.status!=='playing'||stage()?.kind!=='shanghai')return;
  const entry=stage().entries[index],me=player();
  const own=stage().entries.map((e,i)=>e.player===me&&e.type==='dart'?i:-1).filter(i=>i>=0);
@@ -564,6 +571,7 @@ async function correctPentathlonShanghaiDart(index){
  if(!record||record.version!==version||game().stageIndex!==stageIndex){
    msg('Kastloggen er endret. Kontroller siste kast og prøv igjen.',true);return;
  }
+ if(!canCorrectPentathlon())return;
  // Use the same engine calculation as the local Pentathlon game before
  // submitting. Supabase independently recalculates and authorizes the change.
  try{E.correctShanghaiDart(game(),index,nextMultiplier,me)}
@@ -582,7 +590,7 @@ async function correctPentathlonShanghaiDart(index){
  }finally{saving=false;if(record)render()}
 }
 async function correctPentathlonHalfDart(index){
- if(seerUncertain||seerLocked){msg(seerUncertain?'Venter på bekreftet kampstatus.':'Bytt til manuell scoring for å korrigere et registrert kast.',true);return}
+ if(!canCorrectPentathlon())return;
  if(saving||!record||isCancelled()||game()?.status!=='playing'||stage()?.kind!=='half')return;
  const entry=stage().entries[index],me=player(),version=record.version;
  const own=stage().entries.map((e,i)=>e.player===me&&e.type==='dart'?i:-1).filter(i=>i>=0);
@@ -595,6 +603,7 @@ async function correctPentathlonHalfDart(index){
  const value=String(raw).trim();if(!(fixed?/^[02]$/:/^[0123]$/).test(value)){msg('Ugyldig treffvalg.',true);return}
  if(Number(value)===key)return;
  if(!record||record.version!==version||isCancelled()){msg('Kampstatus er endret. Prøv igjen.',true);return}
+ if(!canCorrectPentathlon())return;
  let next;try{next=E.correctHalfDart(game(),index,Number(value),me)}catch(e){msg(e.message,true);return}
  saving=true;render();
  try{
@@ -606,7 +615,7 @@ async function correctPentathlonHalfDart(index){
  finally{saving=false;if(record)render()}
 }
 async function correctPentathlonVisit(index){
- if(seerUncertain||seerLocked){msg(seerUncertain?'Venter på bekreftet kampstatus.':'Bytt til manuell scoring for å korrigere et registrert kast.',true);return}
+ if(!canCorrectPentathlon())return;
  if(saving||checkoutPending||!record||game()?.status!=='playing'||stage()?.kind!=='x01')return;
  const current=game(),selected=current.current.entries[index],me=player();
  const mineEntries=current.current.entries.map((e,i)=>e.type==='visit'&&e.player===me?i:-1).filter(i=>i>=0);
@@ -647,6 +656,7 @@ async function correctPentathlonVisit(index){
    msg('Kampstatus er endret. Ingen korrigering er lagret.',true);return;
  }
  try{
+   if(!canCorrectPentathlon())return;
    const next=E.correctX01Visit(game(),index,score,me,darts);
    await save('correct',next);
  }catch(error){msg(error?.message||String(error),true)}
@@ -820,7 +830,8 @@ function render(){
  $('videoGrid')?.classList.toggle('opponent-throwing',live&&!mine());
  document.body.classList.toggle('opponent-focus',live&&!mine());
  document.body.classList.toggle('own-turn-focus',live&&mine());
- document.body.classList.toggle('pt-special-turn',live&&mine()&&c.kind!=='x01');
+ document.body.classList.toggle('pt-special-turn',live&&mine()&&c.kind!=='x01'&&!seerLocked);
+ document.body.classList.toggle('seer-online-active',live&&seerLocked);
  // Shanghai keeps its own buttons but follows X01's standard turn-based
  // scoring-dock visibility. No scoring panel on the opponent's turn.
  document.body.classList.toggle('pt-shanghai-active',live&&c.kind==='shanghai');
@@ -1106,12 +1117,12 @@ async function showFinishedResult(matchId){
 function seerContext(){
  if(!sceneReady||!record||!mine()||saving||checkoutPending||pending.length||stage()?.pending?.length||$('ptInput')?.value.trim())return null;
  if(!seerToken||seerToken.version!==record.version||seerToken.matchId!==activeMatchId)seerToken={version:record.version,matchId:activeMatchId,game:game()};
- return {state:seerToken,player:player(),stage:E.STAGES[game().stageIndex].id};
+ return {state:seerToken,player:player(),stage:E.STAGES[game().stageIndex].id,...(stage().kind==='x01'?{rest:stage().remaining[player()]}:{})};
 }
 async function mountSeer(){
  if(seerPanel||!window.DartArenaSeerOnlineGames)return;
  const id=activeMatchId;
- const panel=await window.DartArenaSeerOnlineGames.mountPentathlon({anchor:$('ptThrowLog'),userId:uid,matchId:id,engine:E,context:seerContext,
+ const panel=await window.DartArenaSeerOnlineGames.mountPentathlon({anchor:$('ptX01'),userId:uid,matchId:id,engine:E,context:seerContext,
    layout(locked){if(seerLocked===locked)return;seerLocked=locked;if(sceneReady&&!isCancelled())render()},
    async commit(expected,hits){
      if(!seerLocked||seerContext()?.state!==expected||expected.matchId!==activeMatchId)return false;
