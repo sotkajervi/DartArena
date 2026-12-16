@@ -98,14 +98,15 @@ function calibration(video,bull,d20,deviceId){
     rotation:Math.atan2(d20.x-bull.x,bull.y-d20.y),aspect:w/h};
 }
 function create(raw,config,{fps=25,video=null,
-  canvas=null,tracker=root.DartArenaAutoZoom,picture=null,onStableHit=null}={}){
-  const sourceTrack=raw?.getVideoTracks?.()[0];
+  canvas=null,tracker=root.DartArenaAutoZoom,picture=null,onStableHit=null,recoverSource=true}={}){
+  let sourceTrack=raw?.getVideoTracks?.()[0];
+  const originalSource=sourceTrack;
   if(!sourceTrack||sourceTrack.readyState!=='live'||!tracker)throw Error('Zoom-cam krever et aktivt kamera.');
   if(!canvas&&typeof document!=='undefined')canvas=document.createElement('canvas');
   if(!canvas?.captureStream)throw Error('Zoom-cam krever canvas captureStream.');
   if(!video&&typeof document!=='undefined')video=document.createElement('video');
   if(!video)throw Error('Zoom-cam mangler videospiller.');
-  const dims=sourceTrack.getSettings?.()||{};
+  let dims=sourceTrack.getSettings?.()||{};
   if(dims.width&&dims.height&&!compatible(config,sourceTrack,dims.width,dims.height))throw Error('Kalibreringen passer ikke dette kameraet eller videoformatet.');
   video.autoplay=true;video.muted=true;video.playsInline=true;video.srcObject=new MediaStream([sourceTrack]);
   const ctx=canvas.getContext('2d',{alpha:false});
@@ -115,7 +116,10 @@ function create(raw,config,{fps=25,video=null,
   const deviceId=sourceTrack.getSettings?.()?.deviceId||config?.deviceId||'';
   const visualFilter=picture!==false&&P?P.cssFilter(picture||P.load(root.localStorage,deviceId)):'none';
   const setDrawFilter=value=>{if('filter' in ctx)ctx.filter=value};
-  let out=null,loop=0,clock=0,stopped=false,prev=null,ref=null,still=0,target=null,current=null,lastRawHit=null;
+  let out=null,loop=0,stopped=false,prev=null,ref=null,still=0,target=null,current=null,lastRawHit=null;
+  const renderInterval=1000/Math.max(1,Math.min(60,Number(fps)||25));
+  let nextDrawAt=null,forceDraw=true,recoveryTimer=null,recovering=false,recoveryAttempts=0,sourceFault=false;
+  const MAX_RECOVERY=5;
   let trackingPaused=false,lastFrameAt=0,watchdog=null,backgroundTimer=null;
   const hidden=()=>typeof document!=='undefined'&&document.visibilityState==='hidden';
   function cancelDraw(){
@@ -129,6 +133,7 @@ function create(raw,config,{fps=25,video=null,
   }
   function visibilityChanged(){
     if(stopped)return;
+    nextDrawAt=null;forceDraw=true;
     cancelDraw();
     scheduleDraw();
   }
@@ -136,16 +141,60 @@ function create(raw,config,{fps=25,video=null,
   const gate=tracker.createChangeGate({stableFrames:speed.stableFrames,motionWindowMs:4000,cooldownMs:speed.cooldownMs});
   const sampled=document.createElement('canvas'),sampleCtx=sampled.getContext('2d',{willReadFrequently:true});
   let lastAnalysis=0,resetResumeAt=0,lastRenderErrorAt=-Infinity;
+  function reportSource(event,detail={}){
+    try{root.dispatchEvent?.(new CustomEvent('dartarena:zoomcam-source',{detail:{event,...detail}}))}catch{}
+  }
+  function showSourceFault(){
+    if(sourceFault)return;
+    sourceFault=true;prev=null;ref=null;still=0;gate.reset();
+    setDrawFilter('none');ctx.fillStyle='#071012';ctx.fillRect(0,0,canvas.width,canvas.height);
+    if(typeof ctx.fillText==='function'){ctx.fillStyle='#fff';ctx.font='24px sans-serif';ctx.textAlign='center';ctx.fillText('Camera reconnecting… / Kobler til kamera…',canvas.width/2,canvas.height/2)}
+    out?.requestFrame?.();reportSource('source_ended');
+  }
+  function queueRecovery(delay=0){
+    if(stopped||out?.readyState==='ended'||sourceTrack.readyState!=='ended')return;
+    showSourceFault();
+    if(!recoverSource||sourceTrack.enabled===false||!deviceId||!root.navigator?.mediaDevices?.getUserMedia||recovering||recoveryTimer!==null||recoveryAttempts>=MAX_RECOVERY)return;
+    recoveryTimer=setTimeout(()=>{recoveryTimer=null;void restoreSource()},delay);
+  }
+  async function restoreSource(){
+    if(stopped||out?.readyState==='ended'||sourceTrack.readyState!=='ended'||sourceTrack.enabled===false||recovering)return;
+    recovering=true;recoveryAttempts++;reportSource('recovery_attempt',{attempt:recoveryAttempts});
+    let replacement=null,acquired=null;
+    try{
+      acquired=await root.navigator.mediaDevices.getUserMedia({audio:false,video:{deviceId:{exact:deviceId},width:{ideal:dims.width||1280},height:{ideal:dims.height||720},frameRate:{ideal:dims.frameRate||30,max:30}}});
+      replacement=acquired.getVideoTracks()[0];
+      for(const track of acquired.getTracks?.()||[])if(track!==replacement)track.stop();
+      if(stopped||out?.readyState==='ended'||sourceTrack.enabled===false){replacement?.stop();return}
+      const settings=replacement?.getSettings?.()||{};
+      if(!replacement||replacement.readyState!=='live'||!compatible(config,replacement,settings.width||dims.width||1280,settings.height||dims.height||720))throw Error('Recovered camera does not match calibration');
+      const previous=sourceTrack;
+      // Keep the same outgoing canvas track and microphone. Only the input changes.
+      video.srcObject=new MediaStream([replacement]);
+      previous.removeEventListener?.('ended',sourceEnded);
+      sourceTrack=replacement;dims=settings;sourceTrack.addEventListener?.('ended',sourceEnded);
+      prev=null;ref=null;still=0;gate.reset();target=null;current=null;lastRawHit=null;lastAnalysis=0;
+      resetResumeAt=performance.now()+1800;nextDrawAt=null;forceDraw=true;sourceFault=false;recoveryAttempts=0;
+      video.play().catch(()=>{});reportSource('source_recovered');
+    }catch(error){
+      if(replacement&&replacement!==sourceTrack)replacement.stop();
+      if(!stopped){reportSource('recovery_failed',{attempt:recoveryAttempts,name:error?.name||'Error'});if(recoveryAttempts>=MAX_RECOVERY)reportSource('recovery_exhausted')}
+    }finally{
+      recovering=false;if(!stopped&&sourceTrack.readyState==='ended')queueRecovery(Math.min(10000,1500*recoveryAttempts));
+    }
+  }
+  function sourceEnded(){queueRecovery()}
+  function cancelRecovery(){if(recoveryTimer!==null)clearTimeout(recoveryTimer);recoveryTimer=null;sourceTrack.removeEventListener?.('ended',sourceEnded)}
   function setFraming(next){
     if(stopped)return false;
-    Object.assign(config,framingOf(next));
+    Object.assign(config,framingOf(next));forceDraw=true;
     return true;
   }
   function setHitOffset(next){
     if(stopped)return false;
     const values=hitOffsetOf(next);
     config.hitOffsetX=values.hitOffsetX;
-    config.hitOffsetY=values.hitOffsetY;
+    config.hitOffsetY=values.hitOffsetY;forceDraw=true;
     // Reposition the existing detected hit in the live preview without restarting
     // video/canvas or re-running motion detection. Keep T20 reset uncorrected.
     if(lastRawHit){
@@ -173,7 +222,7 @@ function create(raw,config,{fps=25,video=null,
     const sh=video.videoHeight||dims.height||720;
     const p=tracker.targetPoint(config.cx*sw,config.cy*sh,config.radius*sw,'T20',config.rotation);
     if(!p)return false;
-    target={...p};current={...p};
+    target={...p};current={...p};forceDraw=true;
     prev=null;ref=null;still=0;gate.reset();
     resetResumeAt=(typeof performance!=='undefined'?performance.now():0)+1800;
     return true;
@@ -191,6 +240,13 @@ function create(raw,config,{fps=25,video=null,
     if(stopped)return;
     lastFrameAt=typeof performance!=='undefined'?performance.now():now;
     try{
+    if(out?.readyState==='ended'){stop();return}
+    if(sourceTrack.readyState==='ended'){queueRecovery();return}
+    // Limit full-resolution composition to the output cadence, not display Hz.
+    // Preserve immediate redraws for explicit framing/reset controls.
+    if(!hidden()&&!forceDraw&&nextDrawAt!==null&&now>=nextDrawAt-renderInterval&&now<nextDrawAt)return;
+    forceDraw=false;
+    nextDrawAt=nextDrawAt===null||now<nextDrawAt-renderInterval||now-nextDrawAt>=renderInterval?now+renderInterval:nextDrawAt+renderInterval;
     // Some browsers report dimensions before the first drawable video frame.
     // A transient drawImage/getImageData failure must never kill the live track.
     if(video.videoWidth&&video.videoHeight&&(typeof video.readyState!=='number'||video.readyState>=2)){
@@ -209,9 +265,10 @@ function create(raw,config,{fps=25,video=null,
       if(!target){const p=tracker.targetPoint(board.x,board.y,board.radius,'T20',config.rotation);target=p;current={...p}}
       if(!trackingPaused&&now-lastAnalysis>=speed.intervalMs){
         lastAnalysis=now;
-        sampled.width=480;sampled.height=Math.max(1,Math.round(480*sh/sw));
+        const sampleHeight=Math.max(1,Math.round(480*sh/sw));
+        if(sampled.width!==480||sampled.height!==sampleHeight){sampled.width=480;sampled.height=sampleHeight;prev=null;ref=null;still=0;gate.reset()}
         sampleCtx.drawImage(video,0,0,sampled.width,sampled.height);
-        const frame=new Uint8ClampedArray(sampleCtx.getImageData(0,0,sampled.width,sampled.height).data);
+        const frame=sampleCtx.getImageData(0,0,sampled.width,sampled.height).data;
         const small={x:config.cx*sampled.width,y:config.cy*sampled.height,radius:config.radius*sampled.width};
         const opts={...tracker.sensitivityPreset(config.sensitivity),searchRadius:1.65};
         const motion=prev?tracker.motionRatio(prev,frame,sampled.width,sampled.height,small,{searchRadius:1.65}):0;
@@ -219,13 +276,15 @@ function create(raw,config,{fps=25,video=null,
         prev=frame;
         if(now<resetResumeAt){
           // Refresh the baseline as darts are collected; no zoom jumps.
-          ref=new Uint8ClampedArray(frame);still=0;gate.reset();
+          ref=frame;still=0;gate.reset();
         }else{
           if(motion>.008)still=0;else still++;
-          if(!ref)ref=new Uint8ClampedArray(frame);
+          if(!ref)ref=frame;
         }
-        const hit=now<resetResumeAt?null:gate.observe(still>=speed.quietFrames?tracker.findChange(ref,frame,sampled.width,sampled.height,small,opts):null,
-          {movement:motion>.008||!!moved,now,radius:small.radius});
+        const movement=motion>.008||!!moved;
+        const shouldScan=still>=speed.quietFrames&&!movement&&(typeof gate.canObserve!=='function'||gate.canObserve(now));
+        const hit=now<resetResumeAt?null:gate.observe(shouldScan?tracker.findChange(ref,frame,sampled.width,sampled.height,small,opts):null,
+          {movement,now,radius:small.radius});
         if(hit){
           // A camera-specific presentation correction compensates for shaft/flight
           // centroids landing above the actual tip. It never changes hit detection,
@@ -233,7 +292,7 @@ function create(raw,config,{fps=25,video=null,
           const rawHit={x:hit.x*sw/sampled.width,y:hit.y*sh/sampled.height};
           lastRawHit=rawHit;
           target=offsetHit(rawHit,board.radius,config);
-          ref=new Uint8ClampedArray(frame);still=0;
+          ref=frame;still=0;
           // Optional observer for experimental capture; normal Zoom-cam is unchanged.
           if(typeof onStableHit==='function'){
             try{onStableHit({x:rawHit.x,y:rawHit.y,width:sw,height:sh},video)}
@@ -275,31 +334,35 @@ function create(raw,config,{fps=25,video=null,
     out=capture.getVideoTracks()[0];
     if(!out)throw Error('Ingen Zoom-cam videotrack');
     video.play().catch(()=>{});
+    sourceTrack.addEventListener?.('ended',sourceEnded);
     document.addEventListener?.('visibilitychange',visibilityChanged);
     scheduleDraw();
     // A visible tab should never be left with a stalled animation callback.
     // Re-arm only this canvas compositor: do not replace WebRTC tracks.
     watchdog=setInterval(()=>{
-      if(stopped||typeof document==='undefined'||document.visibilityState==='hidden')return;
+      if(stopped)return;
+      if(out?.readyState==='ended'){stop();return}
+      if(sourceTrack.readyState==='ended')queueRecovery();
+      if(typeof document==='undefined'||document.visibilityState==='hidden')return;
       const now=typeof performance!=='undefined'?performance.now():0;
       if(lastFrameAt&&now-lastFrameAt<3500)return;
       cancelDraw();
       lastFrameAt=now;
       scheduleDraw();
     },1500);
-  }catch(error){cancelDraw();document.removeEventListener?.('visibilitychange',visibilityChanged);if(watchdog)clearInterval(watchdog);out?.stop();video.srcObject=null;throw error}
+  }catch(error){cancelDraw();cancelRecovery();document.removeEventListener?.('visibilitychange',visibilityChanged);if(watchdog)clearInterval(watchdog);out?.stop();video.srcObject=null;throw error}
+  function stop(){
+    if(stopped)return;stopped=true;
+    if(watchdog)clearInterval(watchdog);
+    cancelDraw();cancelRecovery();
+    document.removeEventListener?.('visibilitychange',visibilityChanged);
+    out?.stop();video.pause();video.srcObject=null;
+    // The caller owns its original track; the compositor owns replacement tracks.
+    if(sourceTrack!==originalSource)sourceTrack.stop();
+  }
   return{
-    track:out,sourceTrack,stream:new MediaStream([out,...raw.getAudioTracks()]),
-    resetToT20,pauseTracking,setHitOffset,setFraming,showCalibrationSample,
-    stop(){
-      if(stopped)return;stopped=true;
-      if(watchdog)clearInterval(watchdog);
-      cancelDraw();
-      document.removeEventListener?.('visibilitychange',visibilityChanged);
-      out?.stop();
-      video.pause();video.srcObject=null;
-      // Caller owns raw source track and must stop it when no longer needed.
-    }
+    track:out,get sourceTrack(){return sourceTrack},stream:new MediaStream([out,...raw.getAudioTracks()]),
+    resetToT20,pauseTracking,setHitOffset,setFraming,showCalibrationSample,stop
   };
 }
 root.DartArenaZoomCam={CONFIG_KEY,MODE_KEY,ZOOM_VALUE,saveConfig,loadConfig,hitOffsetOf,offsetHit,
