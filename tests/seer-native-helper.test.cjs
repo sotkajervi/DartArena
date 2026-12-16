@@ -201,7 +201,7 @@ test('Native idle disconnect can rejoin but occupied disconnect falls back to ma
  a.ok(h.events.some(e=>e.event==='reconnecting'));a.equal(h.locked(),false);
  h.socket.fire('connect');a.equal(h.locked(),false);h.socket.fire('board_status',{status:'in_game',board_connected:true,last_calibration_at:123,problems:[]});
  h.get('saRearm').onclick();h.firstVisit();
- h.socket.fire('disconnect');a.equal(h.events.at(-1).event,'disconnect');a.equal(h.locked(),false);
+ h.socket.fire('disconnect');a.ok(h.events.some(e=>e.event==='recovery_visit_uncertain'));a.equal(h.locked(),false);a.equal(h.commits.length,0);
 });
 
 test('Native verified reset commits two detected darts plus a bounce-out without confirmation',async()=>{
