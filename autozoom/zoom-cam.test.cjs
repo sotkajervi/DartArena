@@ -563,9 +563,9 @@ test('ZoomCam composes at output cadence instead of display refresh and reuses a
 
 test('physical source ending reacquires the same camera without replacing the output or microphone',async()=>{
  const old={media:global.MediaStream,raf:global.requestAnimationFrame,cancel:global.cancelAnimationFrame,doc:global.document,timeout:global.setTimeout,clear:global.clearTimeout,nav:Object.getOwnPropertyDescriptor(global,'navigator')};
- let cb,session,requests=[],timers=new Map(),seq=0,sourceDraws=0;
+ let cb,session,requests=[],timers=new Map(),seq=0,sourceDraws=0,resolvePending;
  const track=()=>{const listeners=new Map();return {kind:'video',readyState:'live',enabled:true,getSettings:()=>({deviceId:'webcam-1',width:1280,height:720,frameRate:30}),addEventListener:(k,fn)=>listeners.set(k,fn),removeEventListener:(k,fn)=>{if(listeners.get(k)===fn)listeners.delete(k)},stop(){this.readyState='ended'},end(){this.readyState='ended';listeners.get('ended')?.()}}};
- const source=track(),replacement=track(),out=track(),mic={kind:'audio',readyState:'live'};
+ const source=track(),replacement=track(),late=track(),out=track(),mic={kind:'audio',readyState:'live'};
  class Stream{constructor(tracks){this.tracks=tracks}getTracks(){return this.tracks}getVideoTracks(){return this.tracks.filter(t=>t.kind==='video')}getAudioTracks(){return this.tracks.filter(t=>t.kind==='audio')}}
  const ctx=()=>({fillRect(){},fillText(){},strokeRect(){},drawImage(){sourceDraws++},getImageData(){return{data:new Uint8ClampedArray(480*270*4)}}});
  const video={videoWidth:1280,videoHeight:720,readyState:2,play:async()=>{},pause(){},srcObject:null};
@@ -573,7 +573,7 @@ test('physical source ending reacquires the same camera without replacing the ou
   global.MediaStream=Stream;global.requestAnimationFrame=fn=>{cb=fn;return 1};global.cancelAnimationFrame=()=>{};
   global.document={visibilityState:'visible',createElement:()=>({getContext:ctx})};
   global.setTimeout=(fn,ms)=>{timers.set(++seq,{fn,ms});return seq};global.clearTimeout=id=>timers.delete(id);
-  Object.defineProperty(global,'navigator',{configurable:true,value:{mediaDevices:{getUserMedia:async constraints=>{requests.push(constraints);return new Stream([replacement])}}}});
+  Object.defineProperty(global,'navigator',{configurable:true,value:{mediaDevices:{getUserMedia:async constraints=>{requests.push(constraints);return requests.length===1?new Stream([replacement]):new Promise(resolve=>{resolvePending=resolve})}}}});
   session=Z.create(new Stream([source,mic]),{...sample},{video,canvas:{getContext:ctx,captureStream:()=>new Stream([out])},tracker:T});
   cb(1000);const before=sourceDraws;source.end();cb(1100);assert.equal(sourceDraws,before,'ended source is no longer drawn');
   assert.equal(timers.size,1,'only one recovery attempt queued');
@@ -582,7 +582,10 @@ test('physical source ending reacquires the same camera without replacing the ou
   assert.equal(session.sourceTrack,replacement);assert.equal(session.track,out);assert.equal(session.stream.getAudioTracks()[0],mic);
   assert.equal(video.srcObject.getVideoTracks()[0],replacement);
   cb(1200);assert.ok(sourceDraws>before);
-  session.stop();assert.equal(replacement.readyState,'ended');assert.equal(mic.readyState,'live');assert.equal(timers.size,0);
+  replacement.end();const [secondId,secondTimer]=[...timers][0];timers.delete(secondId);secondTimer.fn();
+  assert.equal(requests.length,2);session.stop();resolvePending(new Stream([late]));for(let i=0;i<10;i++)await Promise.resolve();
+  assert.equal(late.readyState,'ended','Late camera acquisition is closed after user stops');
+  assert.equal(replacement.readyState,'ended');assert.equal(mic.readyState,'live');assert.equal(timers.size,0);
  }finally{session?.stop();global.MediaStream=old.media;global.requestAnimationFrame=old.raf;global.cancelAnimationFrame=old.cancel;global.document=old.doc;global.setTimeout=old.timeout;global.clearTimeout=old.clear;if(old.nav)Object.defineProperty(global,'navigator',old.nav);else delete global.navigator}
 });
 test('reference scan is gated by a recent movement event and cooldown',()=>{
