@@ -231,9 +231,12 @@
     mediaChannel=clientDb.channel(`match-player-sfu-${id}`)
       .on('broadcast',{event:'media-state'},async({payload})=>{
         if(!payload||payload.from!==o)return;
-        const changed=payload.publication?.sessionId&&payload.publication.sessionId!==remotePublication?.sessionId;
+        const previousId=remotePublication?.sessionId||null;
+        const nextId=payload.publication?.sessionId||null;
+        const changed=nextId&&nextId!==previousId;
         remotePublication=payload.publication||null;
-        note('REMOTE publication',remotePublication?.sessionId||'none');
+        // Heartbeat announcements still drive recovery, but only log actual changes.
+        if(nextId!==previousId)note('REMOTE publication',nextId||'none');
         if(changed){
           subscribedPublicationId=null;
           subscribedAt=0;
