@@ -39,7 +39,7 @@ test('ordinary waiting room before handoff and unrelated pages remain inactive',
  }
 });
 test('all supported navigation paths load diagnostics and expose read-only source getters',()=>{
- for(const path of ['match.html','tournament-match-room.html','challenge-same-page-handoff-dev.js'])a.match(fs.readFileSync(path,'utf8'),/tournament-camera-diagnostic\.js\?v=20261216-online1/);
+ for(const path of ['match.html','tournament-match-room.html','challenge-same-page-handoff-dev.js'])a.match(fs.readFileSync(path,'utf8'),/tournament-camera-diagnostic\.js\?v=20261216-zoomrecover1/);
  a.match(fs.readFileSync('match.js','utf8'),/cameraDiagnosticSource:\(\)=>\(\{zoom:zoomCamSession,picture:pictureSession/);
  a.match(fs.readFileSync('tournament-room-preferred-media.js','utf8'),/DartArenaTournamentCameraDiagnosticSource=\(\)=>\(\{zoom:zoomSession,picture:pictureSession/);
  const src=fs.readFileSync('tournament-camera-diagnostic.js','utf8');

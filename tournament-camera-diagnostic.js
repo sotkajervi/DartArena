@@ -132,7 +132,7 @@
  }
  function download(){
    if(state.active)sample();
-   const blob=new Blob([JSON.stringify({schema:1,exportedAt:new Date().toISOString(),rows:state.rows},null,2)],{type:'application/json'});
+   const blob=new Blob([JSON.stringify({schema:1,dartArenaVersion:'20261216-zoomrecover1',exportedAt:new Date().toISOString(),rows:state.rows},null,2)],{type:'application/json'});
    const url=URL.createObjectURL(blob),a=doc.createElement('a');a.href=url;a.download='dartarena-camera-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';doc.body.append(a);a.click();a.remove();root.setTimeout(()=>URL.revokeObjectURL(url),1000);
  }
  root.DartArenaTournamentCameraDiagnostic={start,stop,download};
@@ -146,6 +146,7 @@
  root.navigator?.mediaDevices?.addEventListener?.('devicechange',note('devicechange'));
  root.addEventListener('online',note('online'));root.addEventListener('offline',note('offline'));
  root.addEventListener('dartarena:media-mode',note('media_mode_changed'));
+  root.addEventListener('dartarena:zoomcam-source',event=>{if(state.active){const d=event.detail||{};append('zoomcam_source',{sourceEvent:String(d.event||''),attempt:Number.isFinite(d.attempt)?d.attempt:null,errorName:d.name||null});sample()}});
  root.addEventListener('pagehide',()=>{if(state.active){append('pagehide');persist()}if(timer!==null)root.clearInterval(timer);timer=null;epoch++;});
  // The match scene replaces the waiting-room controls in the same document.
  let mountTimer=root.setInterval(mount,1500);

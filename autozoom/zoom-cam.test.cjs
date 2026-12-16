@@ -96,14 +96,14 @@ test('Zoom-cam has fallback when captureStream is unsupported',()=>{
 });
 test('main lobby Cam-test includes calibration code and the physical camera selector',()=>{
   const html=fs.readFileSync(path.join(root,'index.html'),'utf8');
-  assert.match(html,/autozoom\/camera-calibration\.js\?v=20261211-guided9/);
-  assert.match(html,/autozoom\/zoom-cam\.js\?v=20261127-background1/);
+  assert.match(html,/autozoom\/camera-calibration\.js\?v=20261216-zoomrecover1/);
+  assert.match(html,/autozoom\/zoom-cam\.js\?v=20261216-zoomrecover1/);
   assert.match(html,/id="cameraTestCameraSelect"/);
 });
 test('waiting room includes calibrated Zoom-cam selection and real sender.replaceTrack',()=>{
   const html=fs.readFileSync(path.join(root,'room.html'),'utf8');
   const js=fs.readFileSync(path.join(root,'room-device-selector.js'),'utf8');
-  assert.match(html,/autozoom\/zoom-cam\.js\?v=20261127-background1/);
+  assert.match(html,/autozoom\/zoom-cam\.js\?v=20261216-zoomrecover1/);
   assert.match(js,/ZOOM_VALUE/);
   assert.match(js,/option\.textContent='Zoom-cam \(kalibrert\)'/);
   assert.match(js,/sender\.replaceTrack\(next\.track\)/);
@@ -113,7 +113,7 @@ test('waiting room includes calibrated Zoom-cam selection and real sender.replac
 test('X01 match reloads physical input and composes actual outbound video',()=>{
   const html=fs.readFileSync(path.join(root,'match.html'),'utf8');
   const js=fs.readFileSync(path.join(root,'match.js'),'utf8');
-  assert.match(html,/autozoom\/zoom-cam\.js\?v=20261127-background1/);
+  assert.match(html,/autozoom\/zoom-cam\.js\?v=20261216-zoomrecover1/);
   assert.match(js,/Z\.create\(raw,config\)/);
   assert.match(js,/stream=zoomCamSession\.stream/);
   assert.match(js,/deviceId:\{exact:config\.deviceId\}/);
@@ -266,12 +266,12 @@ test('Cam-test offers zoom, draggable positioning, reset and optional inset guid
   assert.match(ui,/pointermove/);
   assert.match(ui,/\.\.\.settings,\.\.\.framing/);
   const match=fs.readFileSync(path.join(root,'match.html'),'utf8');
-  assert.match(match,/autozoom\/zoom-cam\.js\?v=20261127-background1/);
+  assert.match(match,/autozoom\/zoom-cam\.js\?v=20261216-zoomrecover1/);
 });
 
 test('Cam-test picture controls load after calibration and stay separate from detection',()=>{
   const html=fs.readFileSync(path.join(root,'index.html'),'utf8');
-  const i=html.indexOf('autozoom/camera-calibration.js?v=20261211-guided9');
+  const i=html.indexOf('autozoom/camera-calibration.js?v=20261216-zoomrecover1');
   const pic=html.indexOf('camera-picture.js?v=20261023-picture2');
   assert.ok(i>0&&pic>i);
   assert.match(html,/autozoom\/camera-calibration\.css\?v=20261027-turncal1/);
@@ -539,4 +539,59 @@ test('hidden Zoom-cam schedules limited canvas draws; visible mode and stop canc
   session?.stop();
   global.MediaStream=old.media;global.requestAnimationFrame=old.raf;global.cancelAnimationFrame=old.cancel;global.document=old.doc;global.setTimeout=old.timeout;global.clearTimeout=old.clear;
  }
+});
+
+
+test('ZoomCam composes at output cadence instead of display refresh and reuses analysis canvas',()=>{
+ const old={media:global.MediaStream,raf:global.requestAnimationFrame,cancel:global.cancelAnimationFrame,doc:global.document};
+ let draws=0,resizes=0,cb,session;
+ class Stream{constructor(tracks){this.tracks=tracks}getVideoTracks(){return this.tracks.filter(t=>t.kind==='video')}getAudioTracks(){return this.tracks.filter(t=>t.kind==='audio')}}
+ const source={kind:'video',readyState:'live',enabled:true,getSettings:()=>({deviceId:'webcam-1',width:1280,height:720})};
+ const out={kind:'video',readyState:'live',stop(){this.readyState='ended'}};
+ const render={fillRect(){},strokeRect(){},drawImage(){draws++}};
+ const sampleCtx={drawImage(){},getImageData(){return{data:new Uint8ClampedArray(480*270*4)}}};
+ let w=0,h=0;const sampleCanvas={get width(){return w},set width(v){w=v;resizes++},get height(){return h},set height(v){h=v;resizes++},getContext:()=>sampleCtx};
+ try{
+  global.MediaStream=Stream;global.requestAnimationFrame=fn=>{cb=fn;return 1};global.cancelAnimationFrame=()=>{};
+  global.document={visibilityState:'visible',createElement:()=>sampleCanvas};
+  session=Z.create(new Stream([source]),{...sample},{video:{videoWidth:1280,videoHeight:720,readyState:2,play:async()=>{},pause(){}},canvas:{getContext:()=>render,captureStream:()=>new Stream([out])},tracker:T});
+  for(let i=0;i<60;i++)cb(1000+i*1000/60);
+  assert.ok(draws>=46&&draws<=52,'25 output compositions per second (two draws each), got '+draws);
+  assert.equal(resizes,2,'sample canvas only resized at first analysis');
+ }finally{session?.stop();global.MediaStream=old.media;global.requestAnimationFrame=old.raf;global.cancelAnimationFrame=old.cancel;global.document=old.doc}
+});
+
+test('physical source ending reacquires the same camera without replacing the output or microphone',async()=>{
+ const old={media:global.MediaStream,raf:global.requestAnimationFrame,cancel:global.cancelAnimationFrame,doc:global.document,timeout:global.setTimeout,clear:global.clearTimeout,nav:Object.getOwnPropertyDescriptor(global,'navigator')};
+ let cb,session,requests=[],timers=new Map(),seq=0,sourceDraws=0,resolvePending;
+ const track=()=>{const listeners=new Map();return {kind:'video',readyState:'live',enabled:true,getSettings:()=>({deviceId:'webcam-1',width:1280,height:720,frameRate:30}),addEventListener:(k,fn)=>listeners.set(k,fn),removeEventListener:(k,fn)=>{if(listeners.get(k)===fn)listeners.delete(k)},stop(){this.readyState='ended'},end(){this.readyState='ended';listeners.get('ended')?.()}}};
+ const source=track(),replacement=track(),late=track(),out=track(),mic={kind:'audio',readyState:'live'};
+ class Stream{constructor(tracks){this.tracks=tracks}getTracks(){return this.tracks}getVideoTracks(){return this.tracks.filter(t=>t.kind==='video')}getAudioTracks(){return this.tracks.filter(t=>t.kind==='audio')}}
+ const ctx=()=>({fillRect(){},fillText(){},strokeRect(){},drawImage(){sourceDraws++},getImageData(){return{data:new Uint8ClampedArray(480*270*4)}}});
+ const video={videoWidth:1280,videoHeight:720,readyState:2,play:async()=>{},pause(){},srcObject:null};
+ try{
+  global.MediaStream=Stream;global.requestAnimationFrame=fn=>{cb=fn;return 1};global.cancelAnimationFrame=()=>{};
+  global.document={visibilityState:'visible',createElement:()=>({getContext:ctx})};
+  global.setTimeout=(fn,ms)=>{timers.set(++seq,{fn,ms});return seq};global.clearTimeout=id=>timers.delete(id);
+  Object.defineProperty(global,'navigator',{configurable:true,value:{mediaDevices:{getUserMedia:async constraints=>{requests.push(constraints);return requests.length===1?new Stream([replacement]):new Promise(resolve=>{resolvePending=resolve})}}}});
+  session=Z.create(new Stream([source,mic]),{...sample},{video,canvas:{getContext:ctx,captureStream:()=>new Stream([out])},tracker:T});
+  cb(1000);const before=sourceDraws;source.end();cb(1100);assert.equal(sourceDraws,before,'ended source is no longer drawn');
+  assert.equal(timers.size,1,'only one recovery attempt queued');
+  const [id,t]=[...timers][0];timers.delete(id);t.fn();for(let i=0;i<10;i++)await Promise.resolve();
+  assert.equal(requests.length,1);assert.equal(requests[0].audio,false);assert.equal(requests[0].video.deviceId.exact,'webcam-1');
+  assert.equal(session.sourceTrack,replacement);assert.equal(session.track,out);assert.equal(session.stream.getAudioTracks()[0],mic);
+  assert.equal(video.srcObject.getVideoTracks()[0],replacement);
+  cb(1200);assert.ok(sourceDraws>before);
+  replacement.end();const [secondId,secondTimer]=[...timers][0];timers.delete(secondId);secondTimer.fn();
+  assert.equal(requests.length,2);session.stop();resolvePending(new Stream([late]));for(let i=0;i<10;i++)await Promise.resolve();
+  assert.equal(late.readyState,'ended','Late camera acquisition is closed after user stops');
+  assert.equal(replacement.readyState,'ended');assert.equal(mic.readyState,'live');assert.equal(timers.size,0);
+ }finally{session?.stop();global.MediaStream=old.media;global.requestAnimationFrame=old.raf;global.cancelAnimationFrame=old.cancel;global.document=old.doc;global.setTimeout=old.timeout;global.clearTimeout=old.clear;if(old.nav)Object.defineProperty(global,'navigator',old.nav);else delete global.navigator}
+});
+test('reference scan is gated by a recent movement event and cooldown',()=>{
+ const gate=T.createChangeGate({stableFrames:1,motionWindowMs:1000,cooldownMs:500});
+ assert.equal(gate.canObserve(100),false);gate.observe(null,{movement:true,now:100});assert.equal(gate.canObserve(101),true);
+ gate.observe({x:10,y:10,changedSamples:10,localSamples:10},{now:102,radius:90});
+ assert.equal(gate.canObserve(103),false);gate.observe(null,{movement:true,now:200});
+ assert.equal(gate.canObserve(300),false);assert.equal(gate.canObserve(700),true);assert.equal(gate.canObserve(1201),false);
 });

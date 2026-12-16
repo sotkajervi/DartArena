@@ -120,7 +120,7 @@ function createChangeGate({stableFrames=5,motionWindowMs=4000,cooldownMs=1800}={
     armedUntil=-1;lastHit=null;stable=0;
     return hit;
   }
-  return{observe,reset};
+  return{observe,reset,canObserve:now=>now<=armedUntil&&now-lastAccepted>=cooldownMs};
 }
 function zoomCrop(videoWidth,videoHeight,x,y,boardRadius,aspect=4/3){
   // Tighter inset only: 0.65 vs 0.9 of the board radius (~38% more zoom).
