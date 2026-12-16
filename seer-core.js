@@ -122,7 +122,7 @@
      if(!batch.length){key=current;timer=schedule(flush,windowMs)}
      batch.push({time,stamp,run,sequence:sequence++});
    }
-   return {push,clear,flush};
+   return {push,clear,flush,hasPending:()=>batch.length>0};
  }
  function handTiming(input){
    if(typeof input==='string'){try{input=JSON.parse(input)}catch{return null}}
@@ -695,6 +695,37 @@
    for(let i=0;i<3;i++)$('saTile'+i).onclick=()=>openPicker(i);
    let owner=true,socket=null,connecting=false,connected=false,timer=null,visit=null,phase='guard',bound=null,overrides=[null,null,null],records=[],aliases=Core.aliaser(),boardIndex=0,board=null,authEpoch=0,committing=false,notice='',picker=null,pending=null,occupied=false,sawMiss=false,sawOther=false,lastCompleteEmpty=false,lastPing=0,autoAttempted=false,recoveryHint='',verifiedRecovery=null,firstStartPending=false,startupAllowed=false,confirmationPending=false,holdUntil=0,commitDirty=false,hasData=false,fault='',health=null,collecting=false;
    let cancelAccessWatch=()=>{};
+   // Reconnect only a clean visit boundary. Never arm recovered scoring
+   // until the player explicitly verifies an empty physical board.
+   let retryTimer=null,retryLimit=null,retryUntil=0,retryAttempt=0,resumeRequired=false,recoverySeen=null;
+   function clearRetryTimer(){if(retryTimer!==null){clearTimeout(retryTimer);retryTimer=null}}
+   function clearRetryWindow(){clearRetryTimer();if(retryLimit!==null)clearTimeout(retryLimit);retryLimit=null;retryUntil=0;retryAttempt=0}
+   function cancelRecovery(){clearRetryWindow();resumeRequired=false;recoverySeen=null}
+   function recoverTransport(reason){
+     if(!owner)return;
+     const atRisk=committing||confirmationPending||!!picker||phase==='resolve'||occupied||collecting||tracked().some(Boolean)||overrides.some(h=>h!==null)||sawMiss||!!captureOrder?.hasPending();
+     if(atRisk){
+       record('reconnect_requires_manual_review',{reason,proposal:proposal(),tracked:tracked()});
+       stop(reason);
+       notice=tr('SEER frakoblet under runden. Kontroller kastloggen og registrer manuelt ved behov.','SEER disconnected during the visit. Check the visit log and score manually if needed.');
+       sync();return;
+     }
+     if(!retryUntil){
+       retryUntil=Date.now()+120000;retryAttempt=0;
+       retryLimit=setTimeout(()=>{
+         stop('recovery_timeout');
+         notice=tr('SEER kunne ikke gjenoppkobles. Manuell scoring aktiv.','SEER could not reconnect. Manual scoring active.');sync();
+       },120000);
+     }
+     resumeRequired=true;
+     if(visit)recoverySeen=new Set([...(recoverySeen||[]),...visit.seen]);
+     const delay=Math.min(1000*2**Math.min(retryAttempt++,3),8000);
+     if(Date.now()+delay>=retryUntil){stop('recovery_timeout');notice=tr('SEER kunne ikke gjenoppkobles. Manuell scoring aktiv.','SEER could not reconnect. Manual scoring active.');sync();return}
+     clearRetryTimer();
+     record('reconnect_scheduled',{reason,delay});
+     stop(reason,true);
+     retryTimer=setTimeout(()=>{retryTimer=null;if(owner&&resumeRequired&&Date.now()<retryUntil)void connect()},delay);
+   }
    const recovery=Core.createSingleDartRecovery(),diagnostic=Core.createRemovalDiagnostic(),hitDiagnostic=Core.createHitEvidenceDiagnostic();
    const proposal=()=>visit?[1,2,3].map(n=>Core.select(visit.darts.get(n),SeerVisit)):[null,null,null];
    const tracked=()=>[1,2,3].map(n=>!!visit?.darts.has(n));
@@ -780,10 +811,10 @@
      const c=context(),now=Date.now();
      if(!committing&&!autoAttempted&&c&&account?.defaultEnabled&&account.board){autoAttempted=true;void connect()}
      if(!committing&&['capture','resolve'].includes(phase)&&(!c||c.state!==bound))guard(tr('Turen er endret. Tøm skiven.','Turn changed. Clear the board.'));
-     if(connected&&now-lastPing>Core.timing.heartbeatTimeoutMs){stop('heartbeat_timeout');return}
-     if(!committing&&connected&&phase==='guard'&&c&&now>=holdUntil&&(!visit.awaitEmpty||visit.ready(now)||Core.tryStartupRearm(visit,startupAllowed,now))){phase='capture';holdUntil=0;bound=c.state;notice='';firstStartPending=false;startupAllowed=false}
+     if(connected&&now-lastPing>Core.timing.heartbeatTimeoutMs){recoverTransport('heartbeat_timeout');return}
+     if(!committing&&!resumeRequired&&connected&&phase==='guard'&&c&&now>=holdUntil&&(!visit.awaitEmpty||visit.ready(now)||Core.tryStartupRearm(visit,startupAllowed,now))){phase='capture';holdUntil=0;bound=c.state;notice='';firstStartPending=false;startupAllowed=false}
      const capture=active(),h=hits(),result=resultFor(c);
-     layout?.(committing||connected||connecting,!!socket);
+     layout?.(committing||!resumeRequired&&(connected||connecting),!resumeRequired&&!!socket);
      // Optional display-only hook; never changes tracking, removal or scoring.
      renderPreview?.(capture?{context:c,hits:h.slice(),tracked:tracked()}:null);
      Core.renderConnectionStatus($('saConnection'),tr,{connected,connecting,hasData,ready:capture&&!calibrationReview,fault,health});
@@ -806,9 +837,10 @@
      $('saStatus').textContent=initialStart?tr('Sørg for at skiven er tom før du starter.','Make sure the board is empty before starting.'):
        notice||(committing?tr('Lagrer score …','Saving score …'):connecting?tr('Kobler til …','Connecting …'):!connected?tr('Manuell scoring aktiv.','Manual scoring active.'):!(hasData||health?.ready)?tr('Venter på kastdata fra SEER. Første kast kan registreres etter Start.','Waiting for SEER board data. First throw can be captured after Start.'):!c?tr('Venter på spillerens tur.','Waiting for human turn.'):phase==='guard'?tr('Venter på stabil tom skive.','Waiting for stable empty board.'):phase==='resolve'?tr('Kontroller uavklarte piler.','Check unresolved darts.'):collecting?tr('Piluttak – venter på tom skive.','Collecting darts – waiting for empty board.'):occupied?tr('Ta ut pilene for å registrere runden.','Remove darts to register the visit.'):tr('Klar for kast.','Ready for throws.'));
      if(initialStart&&!(hasData||health?.ready))$('saStatus').textContent=tr('Bekreft tom skive med Start. Venter fortsatt på kastdata.','Confirm empty board with Start. Still waiting for board data.');
+     if(resumeRequired)$('saStatus').textContent=connected?tr('SEER tilbake – kontroller siste runde, tøm skiven og trykk Start!','SEER restored – check the last visit, clear the board and press Start!'):(fault?fault+' · ':'')+tr('Prøver å gjenoppkoble SEER. Manuell scoring aktiv.','Retrying SEER connection. Manual scoring active.');
      if(connected&&recoveryHint)$('saStatus').textContent+=' · '+recoveryHint;
      $('saResume').hidden=!!socket||connecting||committing||!account?.board;
-     $('saManual').hidden=!socket&&!connecting;
+     $('saManual').hidden=!socket&&!connecting&&!resumeRequired;
      $('saEnd').hidden=!capture;
      $('saEnd').disabled=confirmationPending||!capture||!!picker||phase==='resolve'&&!result||(calibrationReview&&(phase!=='resolve'||!removalEvidence()));
      $('saEnd').textContent=phase==='resolve'?tr('Bekreft runden','Confirm visit'):tr('Avslutt runden','End visit');
@@ -819,7 +851,8 @@
        if(pending===null)pending=setTimeout(()=>{pending=null;const live=context();if(!calibrationReview&&live?.state===c.state&&phase==='resolve'&&lastCompleteEmpty&&removalEvidence()&&!picker&&!confirmationPending)apply(live,resultFor(live),'empty_board')},Core.timing.commitQuietMs);
      }else clearPending();
    }
-   function stop(reason='manual_disconnect'){
+   function stop(reason='manual_disconnect',keepRecovery=false){
+     if(!keepRecovery)cancelRecovery();
      cancelAccessWatch();cancelAccessWatch=()=>{};
      captureOrder?.clear();captureOrder=null;
      if(socket||connecting)record(reason);
@@ -833,24 +866,25 @@
    }
    async function connect(){
      if(!owner||socket||connecting||committing||!account?.board)return;
-     autoAttempted=true;const ticket=++authEpoch;connecting=true;notice='';fault='';hasData=false;health=null;sync();
+     clearRetryTimer();autoAttempted=true;const ticket=++authEpoch;connecting=true;notice='';fault='';hasData=false;health=null;sync();
      try{
        const A=window.DartArenaSeerAccount;const fresh=await (A.loadPlayer||A.load)();if(ticket!==authEpoch||!owner)return;
        if(!fresh?.board||fresh.userId!==account.userId)throw Error('Owner');
        await Core.loadDependencies();if(ticket!==authEpoch||!owner)return;
        performance=Core.createPerformance(fresh.userId,logPrefix||'shared');
-       captureGuard=Core.createCaptureGuard();visit=Core.createTracker(SeerTrackingV2,{stablePlurality:true});guard();board='board-'+(++boardIndex);record('connect_attempt');
+       if(!resumeRequired)captureGuard=Core.createCaptureGuard();visit=Core.createTracker(SeerTrackingV2,{stablePlurality:true});if(resumeRequired&&recoverySeen)for(const id of recoverySeen)visit.seen.add(id);guard();board='board-'+(++boardIndex);record('connect_attempt');
        const s=Core.createSocket();socket=s;connecting=false;
        cancelAccessWatch=Core.watchPlayerAccess(db,fresh,()=>{if(socket===s)stop('access_revoked')});
        s.on('connect',()=>{if(socket!==s||!owner)return;connected=true;hasData=false;health=null;lastPing=Date.now();guard();firstStartPending=true;startupAllowed=!!context();record('connected');Core.join(s,fresh.board);sync()});
-       s.on('disconnect',()=>{if(socket===s)stop('disconnected')});
-       s.on('connect_error',()=>{if(socket===s)stop('connect_error')});
+       s.on('disconnect',()=>{if(socket===s)recoverTransport('disconnected')});
+       s.on('connect_error',()=>{if(socket===s)recoverTransport('connect_error')});
        s.on('ping',()=>{if(socket===s){lastPing=Date.now();record('ping');sync()}});
        s.on('board_status',input=>{
          if(socket!==s||!connected)return;
          const status=Core.readBoardStatus(input);if(!status)return;
          health=status;record('board_status',status);
-         if(status.fault){stop(status.fault);return}
+         if(status.fault){if(status.fault==='board_offline')recoverTransport(status.fault);else stop(status.fault);return}
+         if(resumeRequired&&status.ready)clearRetryWindow();
          sync();
        });
        s.on('join_refused',()=>{if(socket===s)stop('join_refused')});
@@ -887,6 +921,7 @@
          if(score.calibrationError){record('score',{score,proposal:proposal(),phase});stop('calibration_error');return}
          if(!hasData&&Core.hasScoreData(score)){hasData=true;record('board_data_received',{calibrationId:score.calibrationId});}
          const empty=Core.completeEmptySnapshot(score);
+         if(resumeRequired){visit.seen.add(score.throwId);if(Core.hasScoreData(score))clearRetryWindow();record('recovery_score_ignored',{score});sync();return}
          if(committing){
            // Frames received while a write is in flight must not create
            // another visit or replay after the acknowledgement.
@@ -968,7 +1003,7 @@
      if(!connected||phase!=='guard'||!context()||!visit?.canManualRearm()||confirmationPending)return;
      const initial=firstStartPending,expected=context().state,tracker=visit,epoch=authEpoch;
      const valid=()=>connected&&authEpoch===epoch&&visit===tracker&&phase==='guard'&&context()?.state===expected&&visit.canManualRearm();
-     const action=()=>{if(visit.manualRearm()){visit.closed=false;startupAllowed=false;record('manual_rearm',{reason:initial?'start_button':'board_clear_button'});sync()}};
+     const action=()=>{if(visit.manualRearm()){const recovered=resumeRequired;cancelRecovery();visit.closed=false;startupAllowed=false;record('manual_rearm',{reason:recovered?'recovery_start':initial?'start_button':'board_clear_button'});sync()}};
      if(initial){action();return}
      void confirmAction(tr('Er skiven helt tom?','Is the board completely empty?'),tr('Bekreft tom skive','Confirm empty board'),valid,action);
    };
