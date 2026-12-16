@@ -71,7 +71,7 @@ test('All socket adapters start and cancel the player watcher and preserve manua
  a.match(live,/cancelAccessWatch=Core\.watchPlayerAccess\(/);
  a.equal((core.match(/cancelAccessWatch\(\);cancelAccessWatch=\(\)=>\{\}/g)||[]).length,2);
  a.match(live,/cancelAccessWatch\(\);cancelAccessWatch=\(\)=>\{\}/);
- a.match(core,/layout\(busy\|\|!boardRecovery/);a.match(core,/layout\?\.\(committing\|\|connected\|\|connecting/);
+ a.match(core,/layout\(busy\|\|!boardRecovery/);a.match(core,/layout\?\.\(committing\|\|!resumeRequired&&\(connected\|\|connecting\),!resumeRequired&&!!socket\)/);
 });
 test('Staged control starts in pilot mode, requires Owner and preserves expiring pilot grants',()=>{
  const s=fs.readFileSync('sql/seer_emergency_access_stage.sql','utf8');
