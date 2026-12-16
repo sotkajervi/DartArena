@@ -1,6 +1,6 @@
-/* Barrier for seamless SFU handoff: keep waiting-room transport alive
-   until both authenticated match clients have new published/subscribed media.
-   Broadcasts carry only match id and a validated player id, no media data. */
+/* Keep waiting-room transport alive until both match clients have new media.
+   Keep the readiness channel alive briefly after local success so a missed
+   reciprocal broadcast does not strand the other client. */
 (()=>{
   'use strict';
   if(window.DartArenaHandoffBarrier)return;
@@ -9,47 +9,59 @@
     if(!client||!valid(matchId)||!valid(me)||!valid(opponent)||me===opponent)
       throw new Error('Invalid handoff synchronization participants');
     const channel=client.channel('match-handoff-ready-'+matchId);
-    let interval=null,deadline=null,settled=false,subscribed=false;
+    const trace=(label,detail={})=>window.DartArenaMediaTrace?.mark(label,{matchId:matchId.slice(0,8),...detail});
+    let interval=null,deadline=null,linger=null,settled=false,closed=false,subscribed=false,sending=null;
+    let peerSeen=false,attempts=0,sendFailures=0;
     let resolveDone,rejectDone;
     const done=new Promise((resolve,reject)=>{resolveDone=resolve;rejectDone=reject});
     function cleanup(){
-      clearInterval(interval);clearTimeout(deadline);
+      if(closed)return;
+      closed=true;clearInterval(interval);clearTimeout(deadline);clearTimeout(linger);
       try{client.removeChannel(channel).catch?.(()=>{})}catch{}
     }
     function finish(error){
       if(settled)return;
-      settled=true;cleanup();
-      if(error)rejectDone(error);else resolveDone(true);
-    }
-    const send=async()=>{
-      if(!subscribed||settled)return false;
-      try{
-        const result=await channel.send({type:'broadcast',event:'ready',payload:{matchId,from:me}});
-        return result==='ok';
-      }catch(error){
-        console.debug('[HANDOFF BARRIER] broadcast retry',error?.message||error);
-        return false;
+      settled=true;clearTimeout(deadline);
+      if(error){
+        trace('HANDOFF_BARRIER_FAILED',{reason:error.message,peerSeen,attempts,sendFailures});
+        cleanup();rejectDone(error);return;
       }
-    };
-    channel.on('broadcast',{event:'ready'},async({payload})=>{
-      if(payload?.matchId!==matchId||payload?.from!==opponent||settled)return;
-      // Ensure our reciprocal ready has been handed to the channel before
-      // releasing the waiting-room connection.
-      if(!await send())return;
-      window.DartArenaMediaTrace?.mark('HANDOFF_BOTH_CLIENTS_READY',{matchId:matchId.slice(0,8)});
-      finish();
+      trace('HANDOFF_BOTH_CLIENTS_READY',{attempts,sendFailures});
+      // Resolve now, but continue responding for a bounded grace period.
+      linger=setTimeout(cleanup,4000);
+      resolveDone(true);
+    }
+    function send(){
+      if(!subscribed||closed)return Promise.resolve(false);
+      if(sending)return sending;
+      attempts++;
+      sending=Promise.resolve().then(()=>channel.send({type:'broadcast',event:'ready',payload:{matchId,from:me}}))
+        .then(result=>{if(result==='ok')return true;sendFailures++;return false})
+        .catch(()=>{sendFailures++;return false})
+        .finally(()=>{sending=null});
+      return sending;
+    }
+    async function tick(){
+      const ok=await send();
+      if(ok&&peerSeen&&!settled&&!closed)finish();
+    }
+    deadline=setTimeout(()=>finish(new Error('Both-player SFU readiness timeout')),timeout);
+    channel.on('broadcast',{event:'ready'},({payload})=>{
+      if(payload?.matchId!==matchId||payload?.from!==opponent||closed)return;
+      if(!peerSeen){peerSeen=true;trace('HANDOFF_PEER_READY_RECEIVED')}
+      void tick();
     }).subscribe(status=>{
-      if(settled)return;
+      if(closed)return;
       if(status==='SUBSCRIBED'){
-        subscribed=true;
-        window.DartArenaMediaTrace?.mark('HANDOFF_LOCAL_SFU_READY',{matchId:matchId.slice(0,8)});
-        send();
-        interval=setInterval(send,400);
+        if(subscribed)return;
+        subscribed=true;trace('HANDOFF_LOCAL_SFU_READY');
+        interval=setInterval(()=>void tick(),400);
+        void tick();
       }else if(status==='CHANNEL_ERROR'||status==='TIMED_OUT'||status==='CLOSED'){
-        finish(new Error('Handoff synchronization channel: '+status));
+        if(settled)cleanup();
+        else finish(new Error('Handoff synchronization channel: '+status));
       }
     });
-    deadline=setTimeout(()=>finish(new Error('Both-player SFU readiness timeout')),timeout);
     return done;
   }
   window.DartArenaHandoffBarrier=Object.freeze({wait});
