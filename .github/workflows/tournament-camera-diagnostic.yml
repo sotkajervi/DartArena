@@ -1,0 +1,33 @@
+name: Tournament camera diagnostics
+on:
+  pull_request:
+    paths:
+      - 'tournament-camera-diagnostic.js'
+      - 'tests/tournament-camera-diagnostic.test.cjs'
+      - 'match.js'
+      - 'tournament-room-preferred-media.js'
+      - 'match.html'
+      - 'tournament-match-room.html'
+      - '.github/workflows/tournament-camera-diagnostic.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'tournament-camera-diagnostic.js'
+      - 'tests/tournament-camera-diagnostic.test.cjs'
+      - 'match.js'
+      - 'tournament-room-preferred-media.js'
+      - 'match.html'
+      - 'tournament-match-room.html'
+      - '.github/workflows/tournament-camera-diagnostic.yml'
+permissions:
+  contents: read
+jobs:
+  diagnostic:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check tournament-camera-diagnostic.js && node --check match.js && node --check tournament-room-preferred-media.js
+      - run: node --test tests/tournament-camera-diagnostic.test.cjs
