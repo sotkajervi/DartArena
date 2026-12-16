@@ -14,6 +14,7 @@
   const P = window.DartArenaCameraPicture;
   const pictureSession=()=>window.DartArenaRoomPictureSession||null;
   let zoomSession = null;
+  let handedOff=false;
   let switching = false;
   let meterContext = null;
   let meterSource = null;
@@ -48,6 +49,7 @@
 
   async function startMeter(track) {
     await stopMeter();
+    if(handedOff)return;
     if (!track || track.readyState !== 'live') {
       if (micLevelText) micLevelText.textContent = 'Ingen mikrofon';
       return;
@@ -62,6 +64,7 @@
     try {
       meterContext = new AudioContextCtor();
       await meterContext.resume().catch(() => {});
+      if(handedOff||!meterContext){await stopMeter();return}
       meterSource = meterContext.createMediaStreamSource(new MediaStream([track]));
       meterAnalyser = meterContext.createAnalyser();
       meterAnalyser.fftSize = 512;
@@ -178,7 +181,7 @@
   }
 
   async function replaceDevice(kind, deviceId, save = true) {
-    if (!deviceId || switching || !navigator.mediaDevices?.getUserMedia || !roomStreamReady()) return;
+    if (handedOff || !deviceId || switching || !navigator.mediaDevices?.getUserMedia || !roomStreamReady()) return;
     if(kind==='video'&&window.DartArenaChallengeRoomState?.digitalSource?.())return;
     if(kind==='video'&&deviceId===Z?.ZOOM_VALUE){
       if(!Z||zoomSession)return;
@@ -328,6 +331,7 @@
   }
 
   waitForRoomStream();
+  window.DartArenaRoomDeviceHandoff=()=>{handedOff=true;zoomSession=null;void stopMeter()};
   window.addEventListener('beforeunload',()=>{
     const raw=zoomSession?.sourceTrack;
     zoomSession?.stop();raw?.stop();
