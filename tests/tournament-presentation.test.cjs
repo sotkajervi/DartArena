@@ -56,6 +56,7 @@ test('Group match names wrap without clipping; score, AVG and accessible edit ac
  await p.context().route('https://test.invalid/**',r=>r.fulfill({contentType:'text/html',body:html}));
  await p.goto('https://test.invalid/tournament.html?id=test');
  await p.addStyleTag({content:read('style.css')});
+ await p.addStyleTag({content:read('button-theme.css')});
  const game=read('tournament.js'),editor=read('tournament-result-edit.js');
  const matchCode=game.slice(game.indexOf('function matchHtml('),game.indexOf('async function startGroups('));
  const stylesCode=editor.slice(editor.indexOf('  function ensureStyles('),editor.indexOf('  async function namesFor('));
@@ -80,9 +81,13 @@ test('Group match names wrap without clipping; score, AVG and accessible edit ac
  }
  a.equal(await p.evaluate(()=>testEdits()),3);
  await p.evaluate(()=>{testGroupFixture(560);const row=document.querySelector('.group-match-compact');const names=row.querySelectorAll('.group-match-player strong');names[0].textContent='Stian Stabell';names[1].textContent='TheWoolf'});
- a.ok((await p.locator('.group-match-compact').boundingBox()).height<=64,'Short-name match should fit in a compact single row');
+ const shortHeight=(await p.locator('.group-match-compact').boundingBox()).height;
+ a.ok(shortHeight<=64,'Short-name match height '+shortHeight+' exceeds 64px');
+ a.equal(await p.locator('.match-score').evaluate(el=>getComputedStyle(el).fontSize),'17px');
+ a.equal(await p.locator('.edit-result-btn').evaluate(el=>getComputedStyle(el).backgroundColor),'rgba(0, 0, 0, 0)');
  await p.locator('.edit-result-btn').evaluate(el=>el.remove());
- a.ok((await p.locator('.group-match-compact').boundingBox()).height<=64,'Non-admin match should stay compact');
+ const plainHeight=(await p.locator('.group-match-compact').boundingBox()).height;
+ a.ok(plainHeight<=64,'Non-admin match height '+plainHeight+' exceeds 64px');
  await p.evaluate(()=>testGroupFixture(288,'live'));
  a.equal(await p.locator('.match-score').textContent(),'1–2');
  await p.evaluate(()=>testGroupFixture(288,'pending'));
