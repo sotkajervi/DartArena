@@ -19,7 +19,8 @@
       .cup-match .edit-result-btn{display:block;width:100%;margin-top:7px;padding:7px 9px;font-size:11px}
       .match-row .edit-result-btn{padding:7px 10px;font-size:11px}
       @media(max-width:850px){.match-row .edit-result-btn{padding:6px 8px;font-size:10px}}
-      .group-match-compact>.edit-result-btn.group-edit-icon{display:inline-grid;place-items:center;width:34px;min-width:34px;min-height:34px;height:34px;padding:0;font-size:20px;line-height:1}
+      .group-match-compact>.edit-result-btn.group-edit-icon{display:inline-grid;place-items:center;width:30px;min-width:30px;min-height:30px;height:30px;padding:0!important;font-size:16px;line-height:1;border-color:transparent!important;background:transparent!important;color:var(--muted)!important;box-shadow:none!important}
+      .group-match-compact>.group-edit-icon:hover:not(:disabled){color:#00eaf4!important;border-color:rgba(0,234,244,.35)!important;background:rgba(0,234,244,.06)!important;box-shadow:none!important}
       .group-edit-icon:focus-visible{outline:2px solid #00eaf4;outline-offset:2px}
     `;
     document.head.appendChild(style);

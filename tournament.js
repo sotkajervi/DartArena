@@ -691,8 +691,8 @@ function matchHtml(m){
   const p1Winner=done&&m.winner_id===m.player1_id;
   const p2Winner=done&&m.winner_id===m.player2_id;
   return `<div class="match-row group-match-compact ${live?'live-match':''} ${canStartAI?'ai-rival-ready':''}" ${m.is_ai_rival?'data-ai-match="'+esc(m.id)+'" data-ai-model="'+esc(m.model_player_id)+'" data-ai-best-of="'+Number(m.best_of)+'" data-ai-status="'+esc(m.status)+'" data-ai-human="'+esc(humanId)+'"':'data-match="'+esc(m.id)+'"'}>
-    <div class="match-players"><span class="group-match-player ${p1Winner?'winner':''}"><strong>${p1}</strong>${avg(m._player1_avg)}</span><span class="group-match-result match-score">${score}</span><span class="group-match-player ${p2Winner?'winner':''}"><strong>${p2}</strong>${avg(m._player2_avg)}</span></div>
-    <div class="match-meta">${canStartAI?'<button type="button" class="primary ai-rival-start-btn" aria-label="Start AI-kamp mot '+esc(tournamentDisplayName(AI_RIVAL_ID,'AI Rival'))+'">Start AI-kamp</button>':''}<div class="match-state">${state}</div></div>
+    <div class="match-players"><span class="group-match-player ${p1Winner?'winner':''}"><strong>${p1}</strong>${avg(m._player1_avg)}</span><div class="group-match-center"><span class="group-match-result match-score">${score}</span><div class="match-state">${state}</div></div><span class="group-match-player ${p2Winner?'winner':''}"><strong>${p2}</strong>${avg(m._player2_avg)}</span></div>
+    ${canStartAI?'<button type="button" class="primary ai-rival-start-btn" aria-label="Start AI-kamp mot '+esc(tournamentDisplayName(AI_RIVAL_ID,'AI Rival'))+'">Start AI-kamp</button>':''}
   </div>`;
 }
 
