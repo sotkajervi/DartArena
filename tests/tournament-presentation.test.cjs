@@ -48,3 +48,39 @@ test('Presentation is separate from ranking and shared across tournament surface
  a.match(chat,/tournamentPage&&window.DartArenaProfileLink/);
  a.ok(read('tournament.html').indexOf('profile-name-link.js')<read('tournament.html').indexOf('tournament.js?'));
 });
+
+test('Group match names wrap without clipping; score, AVG and accessible edit action remain visible',async()=>{
+ const browser=await chromium.launch({headless:true});try{
+ const p=await browser.newPage({viewport:{width:1280,height:900}});
+ const html=read('tournament.html').replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,'').replace(/<link\b[^>]*>/gi,'');
+ await p.context().route('https://test.invalid/**',r=>r.fulfill({contentType:'text/html',body:html}));
+ await p.goto('https://test.invalid/tournament.html?id=test');
+ await p.addStyleTag({content:read('style.css')});
+ const game=read('tournament.js'),editor=read('tournament-result-edit.js');
+ const matchCode=game.slice(game.indexOf('function matchHtml('),game.indexOf('async function startGroups('));
+ const stylesCode=editor.slice(editor.indexOf('  function ensureStyles('),editor.indexOf('  async function namesFor('));
+ const buttonCode=editor.slice(editor.indexOf('  function attachButton('),editor.indexOf('  async function decorateFinishedRows('));
+ await p.addScriptTag({content:`(()=>{const esc=v=>String(v),AI_RIVAL_ID='ai',me='p1',tournament={status:'groups'},tournamentDisplayName=uid=>({'p1':'Finn Einar Mørkved Langt Navn','p2':'Runar Sawa Ekstra Langt Navn','ai':'AI Rival'}[uid]||uid);let edits=0;const correctResult=()=>{edits++};${matchCode}\n${stylesCode}\n${buttonCode}
+ window.testGroupFixture=(width,status='finished')=>{document.body.innerHTML='<main style="padding:0;max-width:none;margin:0"><div class="group-rounds" style="width:'+width+'px;max-width:100%;box-sizing:border-box"></div></main>';const root=document.querySelector('.group-rounds');root.innerHTML=matchHtml({id:'match',player1_id:'p1',player2_id:'p2',status,winner_id:'p2',player1_legs:0,player2_legs:3,_player1_avg:39.7,_player2_avg:46.5,_live_player1_legs:1,_live_player2_legs:2});const row=root.querySelector('.match-row');row.querySelector('.match-state').textContent='Se statistikk';ensureStyles();attachButton(row);return row.outerHTML};window.testEdits=()=>edits;})()`});
+ for(const width of [560,410,288]){
+  await p.evaluate(w=>testGroupFixture(w),width);
+  const row=p.locator('.group-match-compact');
+  a.equal(await row.locator('.match-score').count(),1);
+  a.equal(await row.locator('.match-score').textContent(),'0–3');
+  a.deepEqual(await row.locator('.group-match-avg').allTextContents(),['39,7 AVG','46,5 AVG']);
+  a.deepEqual(await row.locator('.group-match-player strong').allTextContents(),['Finn Einar Mørkved Langt Navn','Runar Sawa Ekstra Langt Navn']);
+  a.equal(await row.locator('.group-match-player.winner strong').textContent(),'Runar Sawa Ekstra Langt Navn');
+  const layout=await row.evaluate(el=>{const bounds=el.getBoundingClientRect(),score=el.querySelector('.match-score').getBoundingClientRect();return {overflow:el.scrollWidth>el.clientWidth+1,center:Math.abs((score.left+score.right)/2-(bounds.left+bounds.right)/2),names:[...el.querySelectorAll('.group-match-player strong')].map(n=>({clipped:n.scrollWidth>n.clientWidth+1,whiteSpace:getComputedStyle(n).whiteSpace}))}});
+  a.equal(layout.overflow,false);a.ok(layout.center<2);
+  a.deepEqual(layout.names,[{clipped:false,whiteSpace:'normal'},{clipped:false,whiteSpace:'normal'}]);
+  const edit=row.getByRole('button',{name:'Rediger resultat'});
+  a.equal(await edit.textContent(),'✎');a.ok((await edit.boundingBox()).width<=36);await edit.click();
+  a.equal(await row.locator('.match-state').textContent(),'Se statistikk');
+ }
+ a.equal(await p.evaluate(()=>testEdits()),3);
+ await p.evaluate(()=>testGroupFixture(288,'live'));
+ a.equal(await p.locator('.match-score').textContent(),'1–2');
+ await p.evaluate(()=>testGroupFixture(288,'pending'));
+ a.equal(await p.locator('.match-score').textContent(),'VS');
+ }finally{await browser.close()}
+});

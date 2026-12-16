@@ -19,6 +19,8 @@
       .cup-match .edit-result-btn{display:block;width:100%;margin-top:7px;padding:7px 9px;font-size:11px}
       .match-row .edit-result-btn{padding:7px 10px;font-size:11px}
       @media(max-width:850px){.match-row .edit-result-btn{padding:6px 8px;font-size:10px}}
+      .group-match-compact>.edit-result-btn.group-edit-icon{display:inline-grid;place-items:center;width:34px;min-width:34px;min-height:34px;height:34px;padding:0;font-size:20px;line-height:1}
+      .group-edit-icon:focus-visible{outline:2px solid #00eaf4;outline-offset:2px}
     `;
     document.head.appendChild(style);
   }
@@ -43,7 +45,10 @@
   async function correctResult(matchId,button){
     button.disabled=true;
     const oldText=button.textContent;
-    button.textContent='Lagrer…';
+    const oldLabel=button.getAttribute('aria-label');
+    const compact=button.classList.contains('group-edit-icon');
+    button.textContent=compact?'…':'Lagrer…';
+    if(compact)button.setAttribute('aria-label','Lagrer resultat');
     try{
       const {data:match,error}=await client
         .from('tournament_matches')
@@ -129,6 +134,7 @@
     }finally{
       button.disabled=false;
       button.textContent=oldText;
+      if(compact&&oldLabel)button.setAttribute('aria-label',oldLabel);
     }
   }
 
@@ -137,14 +143,17 @@
     const button=document.createElement('button');
     button.type='button';
     button.className='small-btn edit-result-btn';
-    button.textContent=row.dataset.editPending==='1'?'Legg inn resultat':'Rediger resultat';
-    button.title='Registrer eller korriger kampresultat';
+    const label=row.dataset.editPending==='1'?'Legg inn resultat':'Rediger resultat';
+    const compact=row.classList.contains('group-match-compact');
+    button.textContent=compact?'✎':label;
+    button.title=compact?label:'Registrer eller korriger kampresultat';
+    if(compact){button.classList.add('group-edit-icon');button.setAttribute('aria-label',label)}
     button.addEventListener('click',event=>{
       event.preventDefault();
       event.stopPropagation();
       correctResult(row.dataset.match,button);
     });
-    if(row.classList.contains('match-row'))row.style.gridTemplateColumns='minmax(0,1fr) auto auto';
+    if(row.classList.contains('match-row')&&!compact)row.style.gridTemplateColumns='minmax(0,1fr) auto auto';
     row.appendChild(button);
   }
 
