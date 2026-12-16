@@ -78,7 +78,7 @@ test('Pentathlon result cards translate all seven numbered events and both dialo
  assert.match(onlineTable,/\(i\+1\)\+'\. '\+item\.label/);
  for(const page of ['pentathlon-2p.html','room.html'])assert.match(read(page),/dartarena-i18n\.js\?v=20261216-languageaudit2/);
  assert.match(read('pentathlon-2p.html'),/pentathlon-2p\.js\?v=20261216-reconnect1/);
- assert.match(read('room.html'),/pentathlon-room-test\.js\?v=20261215-seerrecover1/);
+ assert.match(read('room.html'),/pentathlon-room-test\.js\?v=20261217-pentahud1/);
 });
 
 test('Pentathlon correction to checkout preserves previous visits, computes bonus and rejects later turns',()=>{
@@ -117,13 +117,14 @@ test('Online Pentathlon correction requests standard checkout darts and rechecks
  assert.ok(start>=0&&end>start);
  let s=E.create({name1:'A',name2:'B',starter:0});
  for(const n of [180,0,180,0,125,0,1])s=E.submitX01(s,{score:n});
- for(const mode of ['ok','cancel','stale','later','uncertain','uncertain-during-dialog']){
+ for(const mode of ['ok','cancel','stale','later','uncertain','uncertain-during-dialog','seer-safe','seer-busy','seer-busy-during-dialog']){
   const game=mode==='later'?E.submitX01(s,{score:60}):s,record={version:10};
   let saved=null,asked=0;
-  const ctx={E,record,game:()=>game,stage:()=>game.current,player:()=>0,saving:false,seerLocked:false,seerUncertain:mode==='uncertain',checkoutPending:false,isCancelled:()=>false,msg(){},save:async(action,next)=>{saved={action,next}},window:{DartArenaDialog:{prompt:async()=> '16'},DartArenaCheckout:{possibleDarts:()=>[1,2,3],askDarts:async()=>{asked++;if(mode==='stale')record.version++;if(mode==='uncertain-during-dialog')ctx.seerUncertain=true;return mode==='cancel'?null:1}}}};
-  await vm.runInNewContext(src.slice(start,end)+'\ncorrectPentathlonVisit('+ (s.current.entries.length-1) +')',ctx);
-  assert.equal(asked,['later','uncertain'].includes(mode)?0:1);
-  if(mode==='ok'){assert.equal(saved.action,'correct');assert.equal(saved.next.status,'review');assert.equal(saved.next.current.used[0],10)}else assert.equal(saved,null);
+  const ctx={E,record,game:()=>game,stage:()=>game.current,player:()=>0,saving:false,seerLocked:mode.startsWith('seer-'),seerPanel:{canEditPrevious:()=>mode!=='seer-busy'},seerUncertain:mode==='uncertain',checkoutPending:false,isCancelled:()=>false,msg(){},save:async(action,next)=>{saved={action,next}},window:{DartArenaDialog:{prompt:async()=> '16'},DartArenaCheckout:{possibleDarts:()=>[1,2,3],askDarts:async()=>{asked++;if(mode==='stale')record.version++;if(mode==='uncertain-during-dialog')ctx.seerUncertain=true;if(mode==='seer-busy-during-dialog')ctx.seerPanel.canEditPrevious=()=>false;return mode==='cancel'?null:1}}}};
+  const guard=src.match(/function canCorrectPentathlon\(\)\{[\s\S]*?\n\}/)[0];
+  await vm.runInNewContext(guard+'\n'+src.slice(start,end)+'\ncorrectPentathlonVisit('+ (s.current.entries.length-1) +')',ctx);
+  assert.equal(asked,['later','uncertain','seer-busy'].includes(mode)?0:1);
+  if(['ok','seer-safe'].includes(mode)){assert.equal(saved.action,'correct');assert.equal(saved.next.status,'review');assert.equal(saved.next.current.used[0],10)}else assert.equal(saved,null);
  }
 });
 
@@ -149,8 +150,8 @@ test('online SEER Pentathlon uses existing engine and handles physical busts wit
  assert.match(js,/seerContext\(\)\?\.state!==expected/);
  assert.match(js,/save\('turn',turnState\(next\),true\)/);
  assert.match(js,/seerLocked\|\|!mine\(\)\|\|saving/);
- assert.ok(h.includes('seer-online-games.js?v=20261216-reconnect1'));
- assert.ok(h.indexOf('seer-online-games.js?v=20261216-reconnect1')<h.indexOf('pentathlon-room-test.js?v=20261215-seerrecover1'));
+ assert.ok(h.includes('seer-online-games.js?v=20261217-pentahud1'));
+ assert.ok(h.indexOf('seer-online-games.js?v=20261217-pentahud1')<h.indexOf('pentathlon-room-test.js?v=20261217-pentahud1'));
  assert.match(read('seer-online-games.js'),/defaultEnabled:a\.mediaMode==='digital'/);
 });
 
