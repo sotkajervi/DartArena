@@ -10,8 +10,8 @@ const i18nSrc=fs.readFileSync(path.join(root,'dartarena-i18n.js'),'utf8');
 const dict=JSON.parse(langSrc.match(/Object\.freeze\(([\s\S]*?)\);/)?.[1]||'{}');
 const constant=new Set(['1','2','3','4','5','6','X01','DIDO','SIDO','MPR:','3-dart AVG:','First 9 AVG:','BETA','T20','Bull','D20','Chicago Style','Zoom-cam','Cam-test','Available','Unavailable','↑','↓','←','→','.',',','Cricket, Half-It, 61 og JDC','DartArena','100 %','+','−']);
 test('English Help translations load before the existing bilingual engine',()=>{
-  assert.ok(html.indexOf('help-translations.js?v=20261215-guideupdate3')>0);
-  assert.ok(html.indexOf('help-translations.js?v=20261215-guideupdate3')<html.indexOf('dartarena-i18n.js?v=20261215-languageaudit1'));
+  assert.ok(html.indexOf('help-translations.js?v=20261216-helpupdate1')>0);
+  assert.ok(html.indexOf('help-translations.js?v=20261216-helpupdate1')<html.indexOf('dartarena-i18n.js?v=20261215-languageaudit1'));
   assert.match(i18nSrc,/\.\.\.\(window\.DartArenaHelpTranslations\|\|\{\}\)/);
   assert.match(i18nSrc,/localStorage\.setItem\(KEY,lang\)/);
 });
@@ -47,4 +47,14 @@ test('Help does not advertise a removed Zoom-cam speed selector',()=>{
   assert.doesNotMatch(html,/Velg hastighet etter behov/);
   assert.ok(!('Velg hastighet etter behov:' in dict));
   assert.match(html,/Normal \(stabil\)/);
+});
+
+test('New December help topics are linked and bilingual',()=>{
+  for(const id of ['kameralogg','pilforpil','heatmap']){
+    assert.ok(html.includes('id="'+id+'"'));
+    assert.ok(html.includes('href="#'+id+'"'));
+  }
+  assert.equal(dict['Kameralogg'],'Camera log');
+  assert.equal(dict['Pil for pil'],'Dart by dart');
+  assert.equal(dict['Heatmap'],'Heatmap');
 });
