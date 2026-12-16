@@ -1295,6 +1295,7 @@ const label=d=>!d?.detected?'':d.score===50&&(d.baseScore===25||d.baseScore===50
 function makePanel(Core,args){
  const {element,account,context,layout,commit,resolveResult,renderPreview,showTotal=()=>true,db}=args;
  const mode=modeFor(args),localMode=/^(local|solo)-/.test(mode)||mode==='tournament-rival';
+ const dartArenaVersion='20261216-reconnect3';
  const en=root.DartArenaI18n?.getLanguage?.()==='en',tr=(no,yes)=>en?yes:no;
  const $=Core.buildCompactPanel(element,tr);
  element.setAttribute('data-no-i18n','');
@@ -1366,12 +1367,14 @@ function makePanel(Core,args){
    fault=Core.connectionFault(reason,tr)||reason;
    if(!boardRecovery){
      const uncertain=visitAtRisk(),c=context();
-     recoveryAutoState=!uncertain&&online&&valid()&&boardReady&&lastCapture!==null?c.state:null;
+     // An explicit Start also verifies the pre-fault empty-board boundary.
+     // Automatic recovery still requires a fresh, verified reset after healthy status.
+     recoveryAutoState=!uncertain&&online&&valid()&&boardReady?c.state:null;
      recoveryHealthyAt=null;
      if(uncertain)record('recovery_visit_uncertain',{reason,proposal:shown().slice(),rest:c?.rest??null});
      if(newer(lastCapture,recoveryFloor))recoveryFloor=lastCapture;
      boardRecovery=true;recoveryArm=true;online=false;connecting=false;clearTurn();layout(false,false);renderPreview?.(null);details.open=true;
-     record('board_recovery_wait',{reason,uncertain});
+     record('board_recovery_wait',{reason,uncertain,autoEligible:recoveryAutoState!==null});
      // Two minutes is a diagnostic threshold, not a socket shutdown.
      recoveryTimer=setTimeout(()=>{recoveryTimer=null;if(boardRecovery){record('board_recovery_timeout');sync()}},120000);
    }else record('board_recovery_status',{reason});
@@ -1395,7 +1398,7 @@ function makePanel(Core,args){
    clearBoardRecovery();online=true;connecting=false;lastPing=Date.now();fault='';
    board=new vendor.AutoscoringBoard();cal=null;retiredCal=new Set();lastCapture=null;clearTurn();recoveryArm=true;
    recoveryHealthyAt=BigInt(Date.now())*1000000n;
-   record('board_recovered_requires_start');sync()
+   record('board_recovered_requires_start',{autoEligible:recoveryAutoState!==null});sync()
  }
  function recordIdentity(){if(identityLogged||typeof args.logIdentity!=='function')return;try{const info=args.logIdentity();if(!info?.opponent||!info?.game||/^(motstander|opponent|spiller(?: [12])?|player(?: [12])?|venter|waiting)$/i.test(String(info.opponent).trim()))return;identityLogged=true;record('match_context',{opponent:String(info.opponent).slice(0,100),game:String(info.game).slice(0,40),matchId:String(info.matchId||'').slice(0,64),mode:mode.startsWith('tournament')?'tournament':'online'})}catch{}}
  const archiveNotice=document.createElement('p');archiveNotice.setAttribute('role','status');archiveNotice.hidden=true;details.querySelector('.seer-compact-content').append(archiveNotice);
@@ -1454,7 +1457,7 @@ function makePanel(Core,args){
  function closePicker(){picker=null;if(dialog.open)dialog.close()}
  for(let i=0;i<3;i++)$('saTile'+i).onclick=()=>{if(!valid()||busy||!['capture','review'].includes(phase)||collecting&&phase==='capture')return;cancelAuto();picker={i,turn};$('saPickerTitle').textContent=tr('Korriger pil ','Correct dart ')+(i+1);for(const b of dialog.querySelectorAll('[data-hit]'))b.setAttribute('aria-pressed',String(b.dataset.hit===shown()[i]));dialog.showModal()};
  $('saPickerClose').onclick=closePicker;dialog.addEventListener('cancel',e=>{e.preventDefault();closePicker()});dialog.addEventListener('close',()=>{picker=null;sync()});dialog.addEventListener('click',e=>{const b=e.target.closest('[data-hit]');if(!b||!picker)return;if(valid()&&picker.turn===turn&&!busy&&['capture','review'].includes(phase)){if((checkoutLock===turn||bustLock===turn)&&b.dataset.hit!==shown()[picker.i]){terminalEdited=true;handUncertain=true;autoReview=false;record('terminal_lock_edited',{dart:picker.i+1,hit:b.dataset.hit})}overrides[picker.i]=b.dataset.hit;feedbackExplicit[picker.i]=true;record('correction_selected',{dart:picker.i+1,hit:b.dataset.hit});}closePicker();sync()});
- function downloadLog(){if(stopped||!log.length)return;recordIdentity();const a=document.createElement('a');const data={format:'dartarena-seer-helper-'+mode+'-native-v1',vendorVersion:'0.1.3',vendorCommit:'4256da00aa0bafa38241a83f5cb6935450c7e533',events:log};const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));a.href=url;a.download=Core.logFilename(data,'seer-helper-'+mode+'-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json');a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+ function downloadLog(){if(stopped||!log.length)return;recordIdentity();const a=document.createElement('a');const data={format:'dartarena-seer-helper-'+mode+'-native-v1',dartArenaVersion,vendorVersion:'0.1.3',vendorCommit:'4256da00aa0bafa38241a83f5cb6935450c7e533',events:log};const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));a.href=url;a.download=Core.logFilename(data,'seer-helper-'+mode+'-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json');a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
  download.onclick=downloadLog;
  element.addEventListener('keydown',e=>e.stopPropagation());element.hidden=false;
  function valid(){return !!turn&&context()?.state===turn}
@@ -1536,14 +1539,22 @@ function makePanel(Core,args){
    lobbyMetrics?.close();lobbyMetrics=Core.createLobbyMetrics(account.userId,mode);
    board=new vendor.AutoscoringBoard();seen=new Set();cal=null;retiredCal=new Set();lastCapture=null;recoverAfter=null;lastSubmitted=null;recoveryFloor=null;transportReady=false;const s=Core.createSocket();socket=s;
    cancelAccessWatch=Core.watchPlayerAccess(db,a,()=>{if(socket===s)stop('access_revoked')});
-   s.on('connect',()=>{if(s!==socket)return;transportReady=true;online=!boardRecovery;connecting=false;lastPing=Date.now();clearTurn();details.open=boardRecovery;Core.join(s,a.board);recordIdentity();record('connected');sync()});
+   s.on('connect',()=>{if(s!==socket)return;transportReady=true;online=!boardRecovery;connecting=false;lastPing=Date.now();clearTurn();details.open=boardRecovery;Core.join(s,a.board);recordIdentity();record('connected',{dartArenaVersion});sync()});
    s.on('ping',()=>{if(s===socket&&transportReady)lastPing=Date.now()});
-   s.on('board_status',input=>{if(s!==socket||!transportReady)return;const st=Core.readBoardStatus(input);if(st){lobbyMetrics?.status(st.status);record('board_status',{status:st.status,fault:st.fault,connected:st.connected,slow:st.slow,lastCalibrationAt:st.lastCalibrationAt});if(st.fault)boardFault(st.fault);else if(boardRecovery&&st.connected===true&&(st.ready||st.slow&&st.lastCalibrationAt!==null&&st.problemCount===0))boardRecovered()}});
+   s.on('board_status',input=>{
+     if(s!==socket||!transportReady)return;
+     const st=Core.readBoardStatus(input);if(!st)return;
+     // Slow response is not a device fault. Some relays omit the problems list.
+     // This establishes connectivity only; scoring remains guarded by Start or a fresh verified reset.
+     const recoveryEligible=!st.fault&&st.connected===true&&(st.ready||st.slow&&st.lastCalibrationAt!==null&&(st.problemCount===0||st.problemCount===null));
+     lobbyMetrics?.status(st.status);record('board_status',{status:st.status,fault:st.fault,connected:st.connected,slow:st.slow,lastCalibrationAt:st.lastCalibrationAt,ready:st.ready,problemCount:st.problemCount,recoveryEligible});
+     if(st.fault)boardFault(st.fault);else if(boardRecovery&&recoveryEligible)boardRecovered()
+   });
    // Socket transport and physical board share the same recovery deadline.
    s.on('disconnect',()=>{if(s===socket&&!restartingTransport)transportLost('disconnect')});
    s.on('connect_error',()=>{if(s===socket&&!boardRecovery)stop('connect_error')});
    s.on('calibration-successfully',input=>{
-     if(s!==socket||!online)return;
+     if(s!==socket||!transportReady)return;
      let data;try{data=typeof input==='string'?vendor.parsePayload(input):input}catch{}
      const time=typeof data?.time==='number'&&Number.isFinite(data.time)?data.time:null;
      const lastCalibrationTime=typeof data?.last_calibration_time==='number'&&Number.isFinite(data.last_calibration_time)?data.last_calibration_time:null;
