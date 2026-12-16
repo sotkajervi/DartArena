@@ -13,6 +13,13 @@
   const notifyRoles=()=>window.dispatchEvent(new Event('dartarena:results-rendered'));
   const isBye=m=>m?.stage==='cup'&&!!m.player1_id!==!!m.player2_id&&['finished','wo'].includes(m.status);
   function topRows(items,render){return items.length?items.slice(0,3).map((x,i)=>render(x,i)).join(''):empty('Ingen registrerte data.')}
+  // Competition ranking: players with equal 180 totals share their place.
+  // Keep all players at the third-place cutoff, not merely three rows.
+  function top180Ranks(rows){
+    const sorted=rows.filter(x=>x.c180>0).sort((a,b)=>b.c180-a.c180||a.name.localeCompare(b.name,'nb')||String(a.id).localeCompare(String(b.id)));
+    let rank=0,previous=null;
+    return sorted.map((player,i)=>{if(player.c180!==previous){rank=i+1;previous=player.c180}return {player,rank}}).filter(x=>x.rank<=3);
+  }
   function openMatch(tournamentMatchId){if(tournamentMatchId)location.href=`tournament-match-stats.html?id=${encodeURIComponent(tournamentMatchId)}`}
   async function fetchAllThrows(liveIds){
     if(!liveIds.length)return{data:[],error:null};
@@ -101,8 +108,8 @@
       const topMpr=[...rows].sort((a,b)=>b.mpr-a.mpr||b.wins-a.wins).filter(x=>x.mpr>0);
       $('top180').innerHTML=topRows(topMpr,(x,i)=>`<div class="highlight-row"><div class="highlight-rank">${i+1}</div><div><div class="highlight-name">${person(x.name,x.id)}</div><div class="highlight-note">Cricket • turneringen totalt</div></div><div class="highlight-value">${x.mpr.toFixed(2)}</div></div>`);
     }else{
-      const top180=[...rows].sort((a,b)=>b.c180-a.c180||b.avg-a.avg).filter(x=>x.c180>0);
-      $('top180').innerHTML=topRows(top180,(x,i)=>`<div class="highlight-row"><div class="highlight-rank">${i+1}</div><div><div class="highlight-name">${person(x.name,x.id)}</div><div class="highlight-note">Turneringen totalt</div></div><div class="highlight-value">${x.c180}</div></div>`);
+      const top180=top180Ranks(rows);
+      $('top180').innerHTML=top180.length?top180.map(({player:x,rank})=>`<div class="highlight-row"><div class="highlight-rank">${rank}</div><div><div class="highlight-name">${person(x.name,x.id)}</div><div class="highlight-note">Turneringen totalt</div></div><div class="highlight-value">${x.c180}</div></div>`).join(''):empty('Ingen registrerte data.');
     }
     document.addEventListener('click',e=>{if(e.target.closest('a.da-profile-link'))return;const row=e.target.closest('.highlight-row[data-match]');if(row?.dataset.match)openMatch(row.dataset.match)});
     void window.DartArenaProfileLink?.paint(db,document);
