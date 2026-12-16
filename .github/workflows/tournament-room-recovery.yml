@@ -1,0 +1,27 @@
+name: Tournament waiting room recovery
+on:
+  pull_request:
+    paths:
+      - 'tournament-match-room.js'
+      - 'tournament-match-room.html'
+      - 'tests/tournament-room-recovery.test.cjs'
+      - '.github/workflows/tournament-room-recovery.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'tournament-match-room.js'
+      - 'tournament-match-room.html'
+      - 'tests/tournament-room-recovery.test.cjs'
+      - '.github/workflows/tournament-room-recovery.yml'
+permissions:
+  contents: read
+jobs:
+  recovery:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check tournament-match-room.js
+      - run: node --test tests/tournament-room-recovery.test.cjs

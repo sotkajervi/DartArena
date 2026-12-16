@@ -39,7 +39,13 @@ let remoteLastFrames=0;
 let remoteLastTime=0;
 let remoteLastProgress=Date.now();
 let remoteRetryAfter=0;
-let queuedRemotePublication=null;
+let remoteFailurePublicationId=null;
+let remoteFailureCount=0;
+let lastRemoteRefreshRequest=0;
+let lastLocalRefresh=0;
+const REMOTE_SUBSCRIBE_TIMEOUT=18000;
+const REMOTE_RETRY_DELAY=2500;
+const REPUBLISH_COOLDOWN=30000;
 let embeddedPreMatchControls=null;
 let preferredCameraStarter=null;
 window.DartArenaTournamentRoomState=Object.freeze({
@@ -55,7 +61,7 @@ window.DartArenaTournamentRoomState=Object.freeze({
   setPublisher:next=>{sfu=next||null;return sfu},
   publication:()=>publication,
   setPublication:next=>{publication=next||null;return publication},
-  resetSubscription:()=>{subscribedPublicationId=null},
+  resetSubscription:()=>resetRemoteVideo(),
   ready:()=>({local:localReady,remote:remoteReady,connected:roomConnected}),
   isStarting:()=>starting,
   isHandoffStarted:()=>roomHandoffStarted,
@@ -123,7 +129,7 @@ function freezeWaitingRoomSfu(reason){
   if(roomHandoffStarted)return;
   roomHandoffStarted=true;
   remoteSubscribeGeneration++; // Ignore callbacks from old in-flight subscriptions.
-  queuedRemotePublication=null;
+  remoteSubscribeBusy=false;
   clearInterval(remoteVideoWatchdog);
   remoteVideoWatchdog=null;
   clearInterval(heartbeat);
@@ -337,6 +343,22 @@ function resetRemoteVideo(message='Venter på motstanderens kamera…'){
   const placeholder=$('remotePlaceholder');
   if(placeholder){placeholder.textContent=message;placeholder.classList.remove('hidden');}
 }
+function recordRemoteFailure(pub){
+  if(roomHandoffStarted||!pub?.sessionId||pub.sessionId!==remotePublication?.sessionId)return;
+  if(remoteFailurePublicationId!==pub.sessionId){
+    remoteFailurePublicationId=pub.sessionId;
+    remoteFailureCount=0;
+  }
+  remoteFailureCount++;
+  if(remoteFailureCount<2||!roomConnected||!channel||
+    Date.now()-lastRemoteRefreshRequest<REPUBLISH_COOLDOWN&&lastRemoteRefreshRequest)return;
+  lastRemoteRefreshRequest=Date.now();
+  // A stale publisher can accept a subscription but never deliver frames.
+  // Ask only the current opponent to renew the advertised publication.
+  channel.send({type:'broadcast',event:'video-refresh-request',
+    payload:{from:me,sessionId:pub.sessionId,instanceId:remoteInstanceId}})
+    .catch(error=>console.warn('Remote video refresh request failed',error));
+}
 function monitorRemoteVideo(){
   if(roomHandoffStarted)return;
   const video=$('remoteVideo');
@@ -348,19 +370,24 @@ function monitorRemoteVideo(){
     remoteLastFrames=frames;
     remoteLastTime=playbackTime;
     remoteLastProgress=Date.now();
+    remoteFailureCount=0;
     return;
   }
   if(Date.now()-remoteLastProgress<7000||Date.now()<remoteRetryAfter)return;
-  remoteRetryAfter=Date.now()+6500;
   remoteLastProgress=Date.now();
+  recordRemoteFailure(remotePublication);
   subscribedPublicationId=null;
+  remoteRetryAfter=0;
   subscribeRemote(remotePublication).catch(error=>console.warn('Remote video watchdog retry failed',error));
 }
 function setupChannel(){
-  channel=db.channel(`tournament-room-${tournamentMatchId}`)
+  const activeChannel=db.channel(`tournament-room-${tournamentMatchId}`);
+  channel=activeChannel;
+  activeChannel
     .on('broadcast',{event:'state'},async({payload})=>{
-      if(roomHandoffStarted||payload.from!==other)return;
+      if(roomHandoffStarted||channel!==activeChannel||payload.from!==other)return;
       const selected=await window.DartArenaMediaMode?.getMode?.()||'legacy';
+      if(roomHandoffStarted||channel!==activeChannel)return;
       if(payload.mediaMode!==selected){
         const wasReady=localReady;
         remoteTransportMismatch=true;
@@ -381,19 +408,37 @@ function setupChannel(){
       if(payload.instanceId&&remoteInstanceId&&payload.instanceId!==remoteInstanceId){
         remoteReady=false;
         remotePublication=null;
+        remoteRetryAfter=0;
+        remoteFailureCount=0;
         resetRemoteVideo('Motstanderen kobler til kamera på nytt…');
       }
       remoteInstanceId=payload.instanceId||remoteInstanceId;
       remoteReady=!!payload.ready;
       setReadyUi();
       if(payload.publication?.sessionId){
+        if(remotePublication?.sessionId!==payload.publication.sessionId){
+          remoteRetryAfter=0;
+          remoteFailureCount=0;
+        }
         remotePublication=payload.publication;
         await subscribeRemote(remotePublication);
+      }else if(remotePublication){
+        remotePublication=null;
+        resetRemoteVideo('Venter på motstanderens kamera…');
       }
-      await maybeStart();
+      if(!roomHandoffStarted&&channel===activeChannel)await maybeStart();
+    })
+    .on('broadcast',{event:'video-refresh-request'},({payload})=>{
+      if(roomHandoffStarted||channel!==activeChannel||!roomConnected||payload?.from!==other||
+        !publication?.sessionId||payload.sessionId!==publication.sessionId||
+        (payload.instanceId&&payload.instanceId!==roomInstanceId)||
+        (lastLocalRefresh&&Date.now()-lastLocalRefresh<REPUBLISH_COOLDOWN))return;
+      lastLocalRefresh=Date.now();
+      // Use the existing camera starter, retaining its capture and source preference.
+      startCamera().catch(error=>console.warn('Local video renewal failed',error));
     })
     .on('broadcast',{event:'room-leave'},({payload})=>{
-      if(roomHandoffStarted||payload?.from!==other)return;
+      if(roomHandoffStarted||channel!==activeChannel||payload?.from!==other)return;
       if(payload.instanceId&&remoteInstanceId&&payload.instanceId!==remoteInstanceId)return;
       remoteReady=false;
       remotePublication=null;
@@ -432,7 +477,7 @@ function setupChannel(){
       }
     })
     .subscribe(async status=>{
-      if(roomHandoffStarted)return;
+      if(roomHandoffStarted||channel!==activeChannel)return;
       if(status==='SUBSCRIBED'){
         roomConnected=true;
         clearTimeout(roomRetryTimer);
@@ -444,7 +489,11 @@ function setupChannel(){
         heartbeat=setInterval(()=>sendState().catch(error=>console.warn('Room heartbeat failed',error)),1800);
         await sendState();
         if(me===tm.player1_id)await broadcastStarterChoice();
-        startCamera().catch(error=>console.warn('Camera startup failed',error));
+        if(roomHandoffStarted||channel!==activeChannel)return;
+        const peerState=sfu?.publisher?.connectionState;
+        if(publication&&sfu?.publisher&&!['failed','closed','disconnected'].includes(peerState)){
+          if(remotePublication)subscribeRemote(remotePublication).catch(error=>console.warn('Video reconnect failed',error));
+        }else startCamera().catch(error=>console.warn('Camera startup failed',error));
         return;
       }
       if(['CHANNEL_ERROR','TIMED_OUT','CLOSED'].includes(status)){
@@ -453,6 +502,9 @@ function setupChannel(){
         remoteVideoWatchdog=null;
         remoteReady=false;
         remoteInstanceId=null;
+        remotePublication=null;
+        remoteRetryAfter=0;
+        resetRemoteVideo('Kobler til venterommet på nytt…');
         setReadyUi();
         $('roomMessage').textContent='Forbindelsen til venterommet ble brutt. Prøver å koble til igjen…';
         clearTimeout(roomRetryTimer);
@@ -489,7 +541,9 @@ async function startCamera(){
     setStatus('Publiserer kamera via Cloudflare…');
     const selected=await window.DartArenaMediaMode?.getMode?.()||'legacy';
     if(roomHandoffStarted)return; // Match status may change during async mode lookup.
+    resetRemoteVideo();
     sfu?.close();
+    publication=null;
     const SfuClient=window.DartArenaSecureSFU;
     if(!SfuClient)throw Error('Valgt videosystem er ikke tilgjengelig');
     sfu=new SfuClient(window.DARTARENA_SFU.secureWorkerUrl,
@@ -513,16 +567,15 @@ async function startCamera(){
 
 async function subscribeRemote(pub){
   if(roomHandoffStarted)return;
-  if(!pub?.sessionId||!Array.isArray(pub.tracks)||!sfu)return;
-  if(remoteSubscribeBusy){
-    if(pub.sessionId!==subscribedPublicationId)queuedRemotePublication=pub;
-    return;
-  }
-  // Broadcast heartbeats must not replace an active (or still starting)
-  // subscription. Only a new publication ID or the watchdog may reset it.
-  if(subscribedPublicationId===pub.sessionId)return;
+  if(!pub?.sessionId||!Array.isArray(pub.tracks)||!sfu||!roomConnected)return;
+  if(pub.sessionId!==remotePublication?.sessionId)return;
+  // Same-publication heartbeats do not restart a healthy/in-flight subscriber.
+  // A new publication may immediately supersede a stuck old attempt.
+  if(subscribedPublicationId===pub.sessionId||Date.now()<remoteRetryAfter)return;
   resetRemoteVideo('Kobler til motstanderens kamerabilde…');
   const generation=remoteSubscribeGeneration;
+  const client=sfu;
+  let timeout;
   remoteSubscribeBusy=true;
   subscribedPublicationId=pub.sessionId;
   remoteLastFrames=0;
@@ -530,8 +583,8 @@ async function subscribeRemote(pub){
   remoteLastProgress=Date.now();
   setStatus(`Kobler til ${names[other]||'motstander'}…`);
   try{
-    await sfu.subscribe(pub,async event=>{
-      if(generation!==remoteSubscribeGeneration)return;
+    const subscribe=client.subscribe(pub,async event=>{
+      if(generation!==remoteSubscribeGeneration||client!==sfu)return;
       const v=$('remoteVideo');
       let rs=v.srcObject;
       if(!(rs instanceof MediaStream)){rs=new MediaStream();v.srcObject=rs;}
@@ -560,20 +613,21 @@ async function subscribeRemote(pub){
         setStatus(`Tilkoblet ${names[other]||'motstander'} via Cloudflare`);
       }
     });
+    await Promise.race([subscribe,new Promise((_,reject)=>{
+      timeout=setTimeout(()=>reject(new Error('Tournament video subscription timed out')),REMOTE_SUBSCRIBE_TIMEOUT);
+    })]);
   }catch(error){
-    if(!roomHandoffStarted&&generation===remoteSubscribeGeneration){
+    if(!roomHandoffStarted&&generation===remoteSubscribeGeneration&&client===sfu){
       console.error('Tournament room subscribe error',error);
+      recordRemoteFailure(pub);
       resetRemoteVideo('Video ikke tilgjengelig. Prøver å koble til igjen…');
+      remoteRetryAfter=Date.now()+REMOTE_RETRY_DELAY;
       setStatus('Kunne ikke koble til motstanderens video. Prøver igjen…');
     }
   }finally{
-    if(generation===remoteSubscribeGeneration)remoteSubscribeBusy=false;
-    else remoteSubscribeBusy=false;
-    const next=queuedRemotePublication;
-    queuedRemotePublication=null;
-    if(!roomHandoffStarted&&next&&roomConnected&&next.sessionId===remotePublication?.sessionId){
-      subscribeRemote(next).catch(error=>console.warn('Queued remote video failed',error));
-    }
+    clearTimeout(timeout);
+    // An old promise must never unlock or mutate the new subscription.
+    if(generation===remoteSubscribeGeneration&&client===sfu)remoteSubscribeBusy=false;
   }
 }
 
@@ -722,6 +776,8 @@ function cleanup({preserveCapture=false,keepCapture=false}={}){
   clearTimeout(roomRetryTimer);
   roomRetryTimer=null;
   roomConnected=false;
+  remoteSubscribeGeneration++;
+  remoteSubscribeBusy=false;
   clearTimeout(coinFlipFallback);
   coinFlipFallback=null;
   clearTimeout(directStartTimer);directStartTimer=null;
