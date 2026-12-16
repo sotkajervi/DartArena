@@ -48,8 +48,7 @@
     deadline=setTimeout(()=>finish(new Error('Both-player SFU readiness timeout')),timeout);
     channel.on('broadcast',{event:'ready'},({payload})=>{
       if(payload?.matchId!==matchId||payload?.from!==opponent||closed)return;
-      if(!peerSeen){peerSeen=true;trace('HANDOFF_PEER_READY_RECEIVED')}
-      void tick();
+      if(!peerSeen){peerSeen=true;trace('HANDOFF_PEER_READY_RECEIVED');void tick()}
     }).subscribe(status=>{
       if(closed)return;
       if(status==='SUBSCRIBED'){
