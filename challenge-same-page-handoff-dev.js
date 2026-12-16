@@ -188,7 +188,7 @@
        // has passed the readiness barrier; a network error cannot restart play.
        void (async()=>{
          // Camera diagnostics are optional and must never block media handoff.
-         try{await script('tournament-camera-diagnostic.js?v=20261216-online1')}
+         try{await script('tournament-camera-diagnostic.js?v=20261216-zoomrecover1')}
          catch(error){console.warn('[match camera diagnostics]',error)}
          // Heatmaps are optional: keep the match and media alive even if a
          // dependency fails to load. Use the same versions as match.html.
