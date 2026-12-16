@@ -56,10 +56,17 @@ function resetDetection(){
 }
 function hasVideo(v){return !!v&&v.readyState>=2&&v.videoWidth>0&&v.videoHeight>0&&!v.paused}
 function source(){
- const local=$('localVideo'),raw=window.DartArenaX01ZoomSession?.sourceTrack;
- if(raw?.readyState==='live')return{key:'raw:'+raw.id,track:raw,clone:true};
+ const local=$('localVideo');
+ const media=window.DartArenaMatchEngineState?.cameraDiagnosticSource?.();
+ // A digital SEER board is not a physical camera. Do not infer coordinates
+ // from its rendered graphics or from an ended/disabled processor input.
+ if(media?.digital)return null;
+ const processor=media?.zoom||media?.picture||window.DartArenaX01ZoomSession;
+ const raw=processor?.sourceTrack;
+ const usable=t=>t?.readyState==='live'&&t.enabled!==false&&!t.muted;
+ if(processor)return usable(raw)?{key:'raw:'+raw.id,track:raw,clone:true}:null;
  const track=local?.srcObject?.getVideoTracks?.()?.[0];
- return track?.readyState==='live'?{key:'local:'+track.id,track,clone:false,video:local}:null;
+ return usable(track)?{key:'local:'+track.id,track,clone:false,video:local}:null;
 }
 function attach(){
  const s=source();
@@ -89,8 +96,12 @@ function configure(){
  return true;
 }
 function ownTurn(){
- // Match state, not translated label, determines camera sampling.
- return m?.status==='playing'&&$('matchScoreInput')?.disabled===false;
+ // SEER and per-dart input can disable the manual score field during our
+ // own turn. Use the same reconciled match state as the scoring engine.
+ if(m?.status==='finished'||m?.status==='cancelled')return false;
+ const engineRow=window.DartArenaMatchEngineState?.match?.();
+ const row=engineRow?.id===matchId?engineRow:m;
+ return row?.status==='playing'&&row.turn_player_id===userId;
 }
 function record(frame,w,h,hit,small){
  const point=H.infer(reference,frame,w,h,hit,small);
@@ -106,11 +117,11 @@ function record(frame,w,h,hit,small){
 }
 function sample(){
  if(!userId||!m||m.status==='cancelled'||m.status==='finished')return;
- if(!attach()||!configure())return;
  if(!ownTurn()){
    if(turnActive!==false){turnActive=false;turnHits=0;turnAt=0;resetDetection()}
    return;
  }
+ if(!attach()||!configure())return;
  const now=performance.now();
  if(turnActive!==true){
    turnActive=true;turnHits=0;turnAt=now;resetDetection();
@@ -231,7 +242,7 @@ async function start(){
  const {data:auth,error:authError}=await db.auth.getSession();
  if(authError||!auth?.session?.user)return;
  userId=auth.session.user.id;
- const {data:row,error}=await db.from('matches').select('id,player1_id,player2_id,turn_player_id,status,game_variant,game_config').eq('id',matchId).single();
+ const {data:row,error}=await db.from('matches').select('id,player1_id,player2_id,turn_player_id,status,game_variant,game_config,updated_at').eq('id',matchId).single();
  if(error||!row||![row.player1_id,row.player2_id].includes(userId))return;
  if(row.game_variant&&row.game_variant!=='x01')return;
  if(String(row?.game_config?.chicago||'false')==='true')return;
@@ -249,8 +260,11 @@ async function start(){
       if(payload?.matchId===matchId&&payload.from!==userId&&playerIds.includes(payload.from))sendPoints();
    })
    .on('postgres_changes',{event:'UPDATE',schema:'public',table:'matches',filter:'id=eq.'+matchId},({new:updated})=>{
-      if(!updated)return;
-      m.status=updated.status;
+      if(!updated||updated.id!==matchId)return;
+      // Never reopen a completed match because of a delayed playing update.
+      if(m.status==='finished'||m.status==='cancelled')return;
+      if(updated.updated_at&&m.updated_at&&Date.parse(updated.updated_at)<Date.parse(m.updated_at))return;
+      m={...m,...updated};
       if(updated.status==='finished'){sendPoints();requestPoints();refreshResult();saveCloud();loadCloud()}
    })
    .subscribe(state=>{

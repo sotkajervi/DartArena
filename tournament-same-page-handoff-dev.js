@@ -127,7 +127,7 @@
          // Heatmaps are optional: keep the match and media alive even if a
          // dependency fails to load. Use the same versions as match.html.
          try{
-           for(const src of ['autozoom/heatmap-math.js?v=20261023-final2','online-heatmap-chart.js?v=20261125-weighted1','heatmap-storage.js?v=20261125-persistent2','online-heatmap-result.js?v=20261125-persistent2']){
+           for(const src of ['autozoom/heatmap-math.js?v=20261023-final2','online-heatmap-chart.js?v=20261125-weighted1','heatmap-storage.js?v=20261125-persistent2','online-heatmap-result.js?v=20261216-turnsource1']){
              const path=src.split('?')[0];
              if([...document.scripts].some(el=>el.src&&new URL(el.src).pathname.endsWith('/'+path)))continue;
              try{await script(src)}catch(error){

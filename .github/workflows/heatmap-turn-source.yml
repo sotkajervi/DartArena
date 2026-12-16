@@ -1,0 +1,25 @@
+name: Heatmap turn and camera source
+on:
+  pull_request:
+    paths:
+      - 'online-heatmap-result.js'
+      - 'tests/heatmap-turn-source.test.cjs'
+      - '.github/workflows/heatmap-turn-source.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'online-heatmap-result.js'
+      - 'tests/heatmap-turn-source.test.cjs'
+      - '.github/workflows/heatmap-turn-source.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check online-heatmap-result.js
+      - run: node --test tests/heatmap-turn-source.test.cjs
