@@ -7,6 +7,8 @@ on:
       - 'match.js'
       - 'tournament-room-preferred-media.js'
       - 'match.html'
+      - 'challenge-same-page-handoff-dev.js'
+      - 'room.html'
       - 'tournament-match-room.html'
       - '.github/workflows/tournament-camera-diagnostic.yml'
   push:
@@ -17,6 +19,8 @@ on:
       - 'match.js'
       - 'tournament-room-preferred-media.js'
       - 'match.html'
+      - 'challenge-same-page-handoff-dev.js'
+      - 'room.html'
       - 'tournament-match-room.html'
       - '.github/workflows/tournament-camera-diagnostic.yml'
 permissions:
