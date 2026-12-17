@@ -143,7 +143,7 @@
     if(!data?.length){host.innerHTML='<p class="muted">Ingen sendte utfordringer.</p>';return}
     const ids=[...new Set((data||[]).map(c=>c.challenged_id))],{data:people}=await db.from('profiles').select('id,username').in('id',ids);
     if(profile?.id!==userId||activeMatch)return;
-    const names=await resolveChallengeDisplayNames(people||[]);
+    const names=typeof resolveChallengeDisplayNames==='function'?await resolveChallengeDisplayNames(people||[]):Object.fromEntries((people||[]).map(p=>[p.id,p.username]));
     if(profile?.id!==userId||activeMatch)return;
     host.innerHTML=data.map(c=>{
       const name=esc(names[c.challenged_id]||'Spiller');
