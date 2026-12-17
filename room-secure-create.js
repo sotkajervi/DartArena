@@ -108,7 +108,7 @@
       const legs=chicago?3:(jdc||raw==='pentathlon')?1:Number(document.getElementById('roomLegs').value),mode=special?'legs':matchMode;
       const sets=special?1:(mode==='sets'?Number(document.getElementById('roomSets').value):1);
       const durationMinutes=sixty?Number(document.getElementById('room61Time').value):null;
-      const warmup=raw==='pentathlon'||!!document.getElementById('roomWarmup')?.checked;
+      const warmup=!!document.getElementById('roomWarmup')?.checked;
       const live=document.getElementById('roomLive')?.checked!==false;
       if(legs<1||legs>21||legs%2===0||sets<1||sets>11||sets%2===0){document.getElementById('roomMessage').textContent='Best of må være et gyldig oddetall.';return}
       if(sixty&&![10,20,30,45,60].includes(durationMinutes)){document.getElementById('roomMessage').textContent='Velg gyldig tid per leg.';return}
@@ -127,14 +127,14 @@
         const serverChicago=String(data.game_config?.chicago??chicago).toLowerCase()==='true';
         const payload={proposalId:data.id,game:raw,gameVariant:variant,isChicago:serverChicago,gameConfig:data.game_config||gameConfig,halfItMode:half?halfModeFor(raw):null,legs:Number(data.legs),sets:Number(data.best_of_sets),mode:data.match_mode,starter:raw==='pentathlon'?'random':data.starter_id||'random',durationMinutes,isWarmup:!!data.is_warmup,isLive:data.is_live!==false};
         await send('proposal',payload);
-        const label=labelFor(raw),prefix=warmup?'Oppvarming • ':'',liveText=live?'Live PÅ':'Live AV';
+        const label=labelFor(raw),prefix=payload.isWarmup?'Oppvarming • ':'',liveText=payload.isLive?'Live PÅ':'Live AV';
         const core=raw==='pentathlon'?`${prefix}Pentathlon • 7 øvelser • ikke ranket`
           :chicago
           ?`${prefix}Chicago Style • 301 DI/DO → Cricket → 501 DO`
           :half
           ?`${prefix}${label} • Best of ${legs} legs • 12 runder/leg`
           :sixty?`${prefix}61 • Best of ${legs} legs • ${durationMinutes} min/leg`
-          :jdc?`${prefix}JDC Challenge • 57 piler hver${warmup?' • teller ikke på Top 10/tier':' • offisiell online-score'}`
+          :jdc?`${prefix}JDC Challenge • 57 piler hver${payload.isWarmup?' • teller ikke på Top 10/tier':' • offisiell online-score'}`
           :mode==='sets'?`${prefix}${label} • Best of ${sets} sets • Best of ${legs} legs`
           :`${prefix}${label} • Best of ${legs} legs`;
         document.getElementById('roomMessage').textContent=`Forslag sendt: ${core} • ${liveText}`;

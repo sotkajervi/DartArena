@@ -7,7 +7,8 @@ test('Pentathlon chosen in waiting room; server receives configured starter and 
  a.match(router,/pentathlon:\{variant:'pentathlon'/);
  a.match(proposal,/p_game_variant:variant/);
  a.ok(proposal.includes("starterChoice==='me'?profile.id:starterChoice==='opponent'?other:null"));
- a.ok(proposal.includes("raw==='pentathlon'||!!document.getElementById('roomWarmup')"));
+ a.ok(proposal.includes("const warmup=!!document.getElementById('roomWarmup')?.checked;"));
+ a.ok(!proposal.includes("raw==='pentathlon'||!!document.getElementById('roomWarmup')"));
  a.ok(js.includes("variant==='pentathlon'?"));
 });
 test('Existing coinflip, acceptance and match scene, no waiting-room scoring button',()=>{
