@@ -141,11 +141,14 @@
     pendingSentIds=new Set((data||[]).map(c=>c.challenged_id));
     applySentButtonState();
     if(!data?.length){host.innerHTML='<p class="muted">Ingen sendte utfordringer.</p>';return}
-    const ids=[...new Set((data||[]).map(c=>c.challenged_id))],{data:people}=await db.from('profiles').select('id,username').in('id',ids),names=Object.fromEntries((people||[]).map(p=>[p.id,p.username]));
+    const ids=[...new Set((data||[]).map(c=>c.challenged_id))],{data:people}=await db.from('profiles').select('id,username').in('id',ids);
+    if(profile?.id!==userId||activeMatch)return;
+    const names=await resolveChallengeDisplayNames(people||[]);
+    if(profile?.id!==userId||activeMatch)return;
     host.innerHTML=data.map(c=>{
       const name=esc(names[c.challenged_id]||'Spiller');
-      if(c.status==='room')return `<div class="challenge-row"><div><div class="player-name">${name}</div><div class="status">Godtatt · venterom klart</div></div><div class="challenge-actions"><button class="small-btn accept open-room-challenge" data-id="${c.id}">Åpne</button></div></div>`;
-      return `<div class="challenge-row"><div><div class="player-name">${name}</div><div class="status">Venter på svar</div></div><div class="challenge-actions"><button class="small-btn decline withdraw-challenge" data-id="${c.id}">Trekk tilbake</button></div></div>`;
+      if(c.status==='room')return `<div class="challenge-row"><div><div class="player-name" data-user-id="${esc(c.challenged_id)}" data-no-i18n>${name}</div><div class="status">Godtatt · venterom klart</div></div><div class="challenge-actions"><button class="small-btn accept open-room-challenge" data-id="${c.id}">Åpne</button></div></div>`;
+      return `<div class="challenge-row"><div><div class="player-name" data-user-id="${esc(c.challenged_id)}" data-no-i18n>${name}</div><div class="status">Venter på svar</div></div><div class="challenge-actions"><button class="small-btn decline withdraw-challenge" data-id="${c.id}">Trekk tilbake</button></div></div>`;
     }).join('');
     host.querySelectorAll('.withdraw-challenge').forEach(b=>b.onclick=()=>withdrawChallenge(b));
     host.querySelectorAll('.open-room-challenge').forEach(b=>b.onclick=()=>openAcceptedRoom(b.dataset.id));
