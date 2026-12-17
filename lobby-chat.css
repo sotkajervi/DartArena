@@ -52,7 +52,7 @@ main.shell:has(#tName)>section.card:not(#dartArenaChat){grid-column:1/-1;margin-
 /* Role colors and compact-feed accessibility in main and tournament chat. */
 #dartArenaChat .dart-chat-message.dart-chat-role-owner .dart-chat-author{color:#00eaf4!important}
 #dartArenaChat .dart-chat-message.dart-chat-role-admin .dart-chat-author{color:#ff9f43!important}
-#dartArenaChat .dart-chat-message.dart-chat-role-user .dart-chat-author{color:#c1d1e1!important}
+#dartArenaChat .dart-chat-message.dart-chat-role-user .dart-chat-author{color:#fff!important}
 #dartArenaChat .dart-chat-role-badge{display:inline-flex;font-size:9px;font-weight:900;letter-spacing:.07em;line-height:1.2;padding:2px 6px;border-radius:999px;border:1px solid currentColor}
 #dartArenaChat .dart-chat-role-owner .dart-chat-role-badge{color:#00eaf4;background:rgba(0,234,244,.09)}
 #dartArenaChat .dart-chat-role-admin .dart-chat-role-badge{color:#ff9f43;background:rgba(255,159,67,.09)}
@@ -112,3 +112,18 @@ main.shell:has(#tName)>section.card:not(#dartArenaChat){grid-column:1/-1;margin-
   #dartArenaChat .dart-chat-meta-right{gap:5px;min-width:65px}
   #dartArenaChat .dart-chat-meta-left .dart-chat-role-badge{font-size:8px;padding:2px 4px}
 }
+
+/* Same name-pill treatment as Issue Center. Color is driven by the trusted role class. */
+#dartArenaChat .dart-chat-meta-left .dart-chat-author{
+  display:inline-block;box-sizing:border-box;padding:2px 10px;border-radius:999px;
+  border:1px solid color-mix(in srgb,currentColor 48%,transparent);
+  background:color-mix(in srgb,currentColor 9%,transparent);
+  font-size:12px;font-weight:700;line-height:1.4;text-decoration:none;
+}
+#dartArenaChat .dart-chat-meta-left a.dart-chat-author:link,
+#dartArenaChat .dart-chat-meta-left a.dart-chat-author:visited{text-decoration:none}
+#dartArenaChat .dart-chat-meta-left a.dart-chat-author:hover,
+#dartArenaChat .dart-chat-meta-left a.dart-chat-author:focus-visible{
+  border-color:currentColor;background:color-mix(in srgb,currentColor 17%,transparent);text-decoration:underline;
+}
+#dartArenaChat .dart-chat-meta-left a.dart-chat-author:focus-visible{outline:2px solid currentColor;outline-offset:-2px}
