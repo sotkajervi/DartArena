@@ -29,3 +29,13 @@ test('technical reporter names use one deduplicated profile lookup and preserve 
  assert.equal((await reporterNames({from(){throw Error('denied')}},rows)).size,0);
  assert.equal((await reporterNames(c,[])).size,0);assert.equal(calls,1);
 });
+
+test('admin center retires legacy SEER test link but keeps operational controls and current reporter UI',()=>{
+ const fs=require('node:fs'),path=require('node:path');
+ const read=name=>fs.readFileSync(path.join(__dirname,'..',name),'utf8');
+ const html=read('admin-center.html'),js=read('admin-center.js');
+ assert.doesNotMatch(html,/daSeerTestLink|owner-seer-test\.html/);
+ assert.doesNotMatch(js,/daSeerTestLink|\bseerLink\b/);
+ for(const id of ['daSeerPerformanceLink','daSeerHistoryLink','daSeerAccessControl'])assert.ok(html.includes(id)&&js.includes(id),id);
+ assert.match(html,/issue-center\.js\?v=20261217-reporter1/);
+});
