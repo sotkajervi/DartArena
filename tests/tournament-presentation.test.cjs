@@ -61,11 +61,14 @@ test('Group match names wrap without clipping; score, AVG and accessible edit ac
  const matchCode=game.slice(game.indexOf('function matchHtml('),game.indexOf('async function startGroups('));
  const stylesCode=editor.slice(editor.indexOf('  function ensureStyles('),editor.indexOf('  async function namesFor('));
  const buttonCode=editor.slice(editor.indexOf('  function attachButton('),editor.indexOf('  async function decorateFinishedRows('));
- await p.addScriptTag({content:`(()=>{const esc=v=>String(v),AI_RIVAL_ID='ai',me='p1',tournament={status:'groups'},tournamentDisplayName=uid=>({'p1':'Finn Einar Mørkved Langt Navn','p2':'Runar Sawa Ekstra Langt Navn','ai':'AI Rival'}[uid]||uid);let edits=0;const correctResult=()=>{edits++};${matchCode}\n${stylesCode}\n${buttonCode}
+ await p.addScriptTag({content:`(()=>{const esc=v=>String(v),AI_RIVAL_ID='ai',me='p1',tournament={status:'groups'},tournamentDisplayName=uid=>({'p1':'Finn Einar Mørkved Langt Navn','p2':'Runar Sawa Ekstra Langt Navn','ai':'AI Rival'}[uid]||uid),tournamentMatchDisplayName=tournamentDisplayName;let edits=0;const correctResult=()=>{edits++};${matchCode}\n${stylesCode}\n${buttonCode}
  window.testGroupFixture=(width,status='finished')=>{document.body.innerHTML='<main style="padding:0;max-width:none;margin:0"><div class="group-rounds" style="width:'+width+'px;max-width:100%;box-sizing:border-box"></div></main>';const root=document.querySelector('.group-rounds');root.innerHTML=matchHtml({id:'match',player1_id:'p1',player2_id:'p2',status,winner_id:'p2',player1_legs:0,player2_legs:3,_player1_avg:39.7,_player2_avg:46.5,_live_player1_legs:1,_live_player2_legs:2});const row=root.querySelector('.match-row');row.querySelector('.match-state').textContent='Se statistikk';ensureStyles();attachButton(row);return row.outerHTML};window.testEdits=()=>edits;})()`});
+ const heights=[];
  for(const width of [560,410,288]){
   await p.evaluate(w=>testGroupFixture(w),width);
   const row=p.locator('.group-match-compact');
+  heights.push((await row.boundingBox()).height);
+  a.equal(await row.locator('.group-match-name').first().getAttribute('title'),'Finn Einar Mørkved Langt Navn');
   a.equal(await row.locator('.match-score').count(),1);
   a.equal(await row.locator('.match-score').textContent(),'0–3');
   a.deepEqual(await row.locator('.group-match-avg').allTextContents(),['39,7 AVG','46,5 AVG']);
@@ -80,17 +83,28 @@ test('Group match names wrap without clipping; score, AVG and accessible edit ac
   a.equal(await row.locator('.match-state').textContent(),'Se statistikk');
  }
  a.equal(await p.evaluate(()=>testEdits()),3);
+ a.deepEqual(heights,[64,64,64]);
  await p.evaluate(()=>{testGroupFixture(560);const row=document.querySelector('.group-match-compact');const names=row.querySelectorAll('.group-match-player strong');names[0].textContent='Stian Stabell';names[1].textContent='TheWoolf'});
  const shortHeight=(await p.locator('.group-match-compact').boundingBox()).height;
- a.ok(shortHeight<=64,'Short-name match height '+shortHeight+' exceeds 64px');
+ a.equal(shortHeight,heights[0],'Short and long names must have identical card heights');
  a.equal(await p.locator('.match-score').evaluate(el=>getComputedStyle(el).fontSize),'17px');
  a.equal(await p.locator('.edit-result-btn').evaluate(el=>getComputedStyle(el).backgroundColor),'rgba(0, 0, 0, 0)');
  await p.locator('.edit-result-btn').evaluate(el=>el.remove());
  const plainHeight=(await p.locator('.group-match-compact').boundingBox()).height;
- a.ok(plainHeight<=64,'Non-admin match height '+plainHeight+' exceeds 64px');
+ a.equal(plainHeight,shortHeight,'Non-admin match must keep the same height');
  await p.evaluate(()=>testGroupFixture(288,'live'));
  a.equal(await p.locator('.match-score').textContent(),'1–2');
  await p.evaluate(()=>testGroupFixture(288,'pending'));
  a.equal(await p.locator('.match-score').textContent(),'VS');
  }finally{await browser.close()}
+});
+
+test('Single-name group fixture resolution preserves nickname-only preferences and the normal display elsewhere',async()=>{
+ const link=require('../profile-name-link.js');
+ const players=[{id:'a1111111-1111-4111-8111-111111111111',username:'Lord'},{id:'b1111111-1111-4111-8111-111111111111',username:'OnlyNick'},{id:'c1111111-1111-4111-8111-111111111111',username:'Fallback'},{id:'d1111111-1111-4111-8111-111111111111',username:'FullNick'}];
+ let reads=0;const db={from(){return {select(){return this},async in(){reads++;return {data:[{user_id:players[0].id,full_name:'Finn Einar Mørch Bakken',display_mode:'both'},{user_id:players[1].id,full_name:'Hidden Name',display_mode:'nick'},{user_id:players[2].id,full_name:'',display_mode:'both'},{user_id:players[3].id,full_name:'Full Name',display_mode:'full'}]}}}}};
+ const normal=await link.resolve(db,players),compact=await link.resolve(db,players,{singleName:true});
+ a.deepEqual(players.map(p=>normal[p.id]),['Finn Einar Mørch Bakken «Lord»','OnlyNick','Fallback','Full Name']);
+ a.deepEqual(players.map(p=>compact[p.id]),['Finn Einar Mørch Bakken','OnlyNick','Fallback','Full Name']);
+ a.equal(reads,1);
 });
