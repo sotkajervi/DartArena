@@ -32,3 +32,33 @@ test('permanent HTTP refusal is not retried and sign-out clears pending logs',as
 test('same-account reload delivers pending event only after authentication',async()=>{
  const h=await harness();h.offline();h.api.enqueue({message:'pending'});const h2=await harness({storage:h.storage});await h2.advance();assert.equal(h2.calls.length,1);assert.equal(h2.calls[0].message,'pending');assert.equal(h2.storage.has(key),false);
 });
+
+
+test('resource bursts are grouped only within a ten-second window and matching user, page and match',()=>{
+ const src=fs.readFileSync('admin-error-log.js','utf8');
+ const group=vm.runInNewContext(src.slice(src.indexOf('  function classify('),src.indexOf('  function renderRows('))+';groupRows');
+ const row=(id,sec,extra={})=>({id,user_id:'a',page:'tournament-match-room.html',match_id:'m',message:'Ressursfeil: SCRIPT',source:'script-'+id+'.js',created_at:new Date(1796910000000+sec*1000).toISOString(),...extra});
+ const rows=Array.from({length:26},(_,i)=>row(i+1,i/10));
+ rows.push(row(27,3,{message:'Ressursfeil: LINK'}),row(28,4,{user_id:'b'}),row(29,5,{match_id:'other'}),row(30,6,{message:'Ressursfeil: IMG'}),row(31,11),row(32,7,{message:'Uncaught TypeError',source:'a.js',line_no:872}),row(33,8,{message:'Uncaught TypeError',source:'a.js',line_no:883}));
+ const groups=group(rows.reverse());
+ assert.equal(groups.length,7);
+ const burst=groups.find(g=>g.count===27);
+ assert.equal(burst.resourceCount,27);assert.equal(burst.events.length,27);
+ assert.equal(burst.events[0].id,1);assert.equal(burst.events[26].id,27);
+ assert.equal(groups.filter(g=>g.message==='Uncaught TypeError').length,2);
+ assert.equal(groups.find(g=>g.message==='Ressursfeil: IMG').count,1);
+ assert.equal(rows.length,33);
+});
+
+test('avatar failure renews signed URL once and keeps fallback after a second failure',async()=>{
+ const id='50000000-0000-4000-8000-000000000001';
+ let current=null,signs=0;
+ const node={isConnected:true,dataset:{avatarId:id},style:{},matches:()=>true,querySelectorAll:()=>[],querySelector:()=>current,append(img){current=img}};
+ const w={document:{createElement:()=>({dataset:{},style:{},getAttribute(k){return this[k]},remove(){if(current===this)current=null}})}};
+ const context={window:w};vm.runInNewContext(fs.readFileSync('profile-avatars.js','utf8'),context);
+ const db={from:()=>({select:()=>({in:async()=>({data:[{user_id:id}]})})}),storage:{from:()=>({createSignedUrls:async()=>({data:[{path:id+'/avatar.jpg',signedUrl:'signed-'+(++signs)}]})})}};
+ await w.DartArenaIdentity.paint(db,node);assert.equal(current.src,'signed-1');
+ await current.onerror();assert.equal(current.src,'signed-2');assert.equal(current.loading,'eager');
+ await current.onerror();assert.equal(current,null);assert.equal(signs,2);
+ await w.DartArenaIdentity.paint(db,node);assert.equal(current,null);assert.equal(signs,2);
+});
