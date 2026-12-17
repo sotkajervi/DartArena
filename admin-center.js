@@ -3,7 +3,7 @@
 const w=window,d=document,button=d.getElementById('daAdminCenterBtn'),panel=d.getElementById('daAdminCenterContent'),status=d.getElementById('daAdminCenterStatus');
 if((!button&&!panel)||!w.supabase)return;
 const db=w.DartArenaSupabaseClient||(w.DartArenaSupabaseClient=w.supabase.createClient('https://jqpxlbhwvskhjbqrbidk.supabase.co','sb_publishable_aqx1Q36C3cznImJ5KMDk3w_I1uUTHQK'));
-const seerLink=d.getElementById('daSeerTestLink'),performanceLink=d.getElementById('daSeerPerformanceLink'),historyLink=d.getElementById('daSeerHistoryLink');
+const performanceLink=d.getElementById('daSeerPerformanceLink'),historyLink=d.getElementById('daSeerHistoryLink');
 const fxLink=d.getElementById('daFxStudioLink');
 const seerControl=d.getElementById('daSeerAccessControl'),seerStatus=d.getElementById('daSeerAccessStatus');
 const seerButtons=Array.from(seerControl?.querySelectorAll('[data-seer-mode]')||[]);
@@ -11,7 +11,7 @@ let seerMode=null,seerBusy=false,seerOwner=false;
 const setSeerButtons=()=>seerButtons.forEach(b=>{b.disabled=!seerOwner||seerBusy||!seerMode||b.dataset.seerMode===seerMode;b.setAttribute('aria-pressed',String(b.dataset.seerMode===seerMode))});
 let serial=0,verifiedUser=null,pending=null;
 const tr=(no,en)=>w.DartArenaI18n?.getLanguage()==='en'?en:no;
-function hide(){seerOwner=false;seerMode=null;if(seerControl)seerControl.hidden=true;setSeerButtons();verifiedUser=null;if(fxLink)fxLink.hidden=true;if(seerLink)seerLink.hidden=true;if(performanceLink)performanceLink.hidden=true;if(historyLink)historyLink.hidden=true;if(button)button.hidden=true;if(panel)panel.hidden=true;}
+function hide(){seerOwner=false;seerMode=null;if(seerControl)seerControl.hidden=true;setSeerButtons();verifiedUser=null;if(fxLink)fxLink.hidden=true;if(performanceLink)performanceLink.hidden=true;if(historyLink)historyLink.hidden=true;if(button)button.hidden=true;if(panel)panel.hidden=true;}
 async function readSeerMode(token){
  if(!seerControl||!seerOwner)return;
  try{const {data,error}=await db.rpc('seer_access_mode');if(token!==serial||!seerOwner)return;if(error||!['owner_only','pilot','public'].includes(data))throw Error('Unavailable');seerMode=data;seerStatus.textContent=({owner_only:tr('Nødstopp aktiv · kun Owner','Emergency stop · Owner only'),pilot:tr('Pilotmodus · Public Beta stengt','Pilot mode · Public Beta closed'),public:tr('Public Beta åpen','Public Beta open')})[data]}
@@ -47,7 +47,6 @@ async function check(expectedUser){
   verifiedUser=userId;
   seerOwner=o.data===true;if(seerControl){seerControl.hidden=!seerOwner;if(seerOwner)void readSeerMode(token);else{seerMode=null;setSeerButtons()}}
   if(fxLink)fxLink.hidden=o.data!==true;
-  if(seerLink)seerLink.hidden=o.data!==true;
   if(performanceLink)performanceLink.hidden=o.data!==true;if(historyLink){historyLink.hidden=o.data!==true;historyLink.textContent=tr('SEER-historikk','SEER history');}
   if(button)button.hidden=false;
   if(panel)panel.hidden=false;
