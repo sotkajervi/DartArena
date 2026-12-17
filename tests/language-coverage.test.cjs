@@ -760,3 +760,13 @@ test('Changelog is translated throughout and page-specific copy loads before the
  for(const [no,en] of Object.entries(window.DartArenaChangelogTranslations))a.equal(api.t(no),en,no);
  api.setLanguage('no');for(const no of Object.keys(window.DartArenaChangelogTranslations))a.equal(api.t(no),no,no);
 });
+
+test('tournament darts average explicitly means won legs in both languages',()=>{
+ const source=read('tournament-stats.js'),html=read('tournament.html');
+ a.ok(source.includes('<th title="Gjennomsnittlig antall piler per vunnet leg">Snitt piler/vunnet leg</th>'));
+ a.equal(load('en').t('Snitt piler/vunnet leg'),'Avg darts/won leg');
+ a.equal(load('en').t('Gjennomsnittlig antall piler per vunnet leg'),'Average darts per won leg');
+ a.equal(load('no').t('Snitt piler/vunnet leg'),'Snitt piler/vunnet leg');
+ a.match(html,/tournament-stats\.js\?v=20261217-wonleg1/);
+ a.match(html,/dartarena-i18n\.js\?v=20261217-wonleg1/);
+});
