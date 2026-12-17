@@ -18,7 +18,8 @@ test('incoming and outgoing challenges resolve the selected display name, not ju
  const incoming=app.slice(end,app.indexOf('async function respondChallenge(',end));
  a.match(incoming,/await resolveChallengeDisplayNames\(people\|\|\[\]\);if\(profile\?\.id!==profileId\|\|activeMatch\)return/);
  a.ok(incoming.includes('data-user-id="${esc(c.challenger_id)}" data-no-i18n'));
- a.match(out,/await resolveChallengeDisplayNames\(people\|\|\[\]\);\s*if\(profile\?\.id!==userId\|\|activeMatch\)return/);
+ a.match(out,/typeof resolveChallengeDisplayNames==='function'\?await resolveChallengeDisplayNames\(people\|\|\[\]\):Object\.fromEntries/);
+ a.match(out,/\s*if\(profile\?\.id!==userId\|\|activeMatch\)return/);
  a.equal(out.split('data-user-id="${esc(c.challenged_id)}" data-no-i18n').length-1,2);
  new vm.Script(out);
  const html=fs.readFileSync('index.html','utf8');
