@@ -37,7 +37,7 @@ test('admin center retires legacy SEER test link but keeps operational controls 
  assert.doesNotMatch(html,/daSeerTestLink|owner-seer-test\.html/);
  assert.doesNotMatch(js,/daSeerTestLink|\bseerLink\b/);
  for(const id of ['daSeerPerformanceLink','daSeerHistoryLink','daSeerAccessControl'])assert.ok(html.includes(id)&&js.includes(id),id);
- assert.match(html,/issue-center\.js\?v=20261217-reportertags1/);
+ assert.match(html,/issue-center\.js\?v=20261217-counts1/);
 });
 
 test('reporter pills use public roles by author ID, owner precedence and neutral fallback',async()=>{

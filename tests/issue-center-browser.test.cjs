@@ -127,3 +127,41 @@ test('Admin Center groups operations, SEER and developer tools, hides owner sect
  assert.ok(sections.every((y,i)=>!i||y>sections[i-1]));
  }finally{await browser.close()}
 });
+
+
+test('staff counters show new reports, unreviewed incident groups and their total; update without reload',async()=>{
+ const browser=await chromium.launch({headless:true});
+ try{
+ const page=await browser.newPage({viewport:{width:390,height:844}});
+ await page.route('**/*',r=>r.fulfill({contentType:'text/html',body:'<!doctype html><html><head></head><body><button id="daAdminCenterBtn">Admin Center</button><div id="lobbyStatsActions"></div></body></html>'}));
+ await page.goto('https://issue.invalid/admin-center.html');
+ await page.evaluate(()=>{
+  window.mock={admin:true,user:'staff',reports:2,players:1,reviews:[],calls:0};
+  const stamp=new Date().toISOString();
+  mock.rows=[{id:1,user_id:'a',page:'room.html',message:'Ressursfeil: SCRIPT',source:'a.js',created_at:stamp},{id:2,user_id:'a',page:'room.html',message:'Ressursfeil: LINK',source:'b.css',created_at:stamp},{id:3,user_id:'a',page:'room.html',message:'Other',created_at:stamp}];
+  window.supabase={};window.DartArenaSupabaseClient={
+   auth:{getSession:async()=>({data:{session:mock.user?{user:{id:mock.user}}:null}}),onAuthStateChange(fn){mock.listener=fn}},
+   rpc:async n=>({data:n==='is_admin'?mock.admin:mock.rows}),
+   from(table){mock.calls++;return {select(cols,opts){return {eq:async(k,v)=>({count:table==='issue_reports'?mock.reports:mock.players}),in:async()=>({data:mock.reviews.map(log_id=>({log_id}))})}}}}
+  };
+ });
+ await page.addScriptTag({path:path.join(__dirname,'../admin-notification-counts.js')});
+ await page.locator('#daAdminCenterBtn .da-admin-count').getByText('5',{exact:true}).waitFor();
+ await page.evaluate(()=>{for(const id of ['daIssueAdminBtn','adminErrorLogBtn']){const b=document.createElement('button');b.id=id;b.textContent=id;document.getElementById('lobbyStatsActions').append(b)}});
+ await page.locator('#daIssueAdminBtn .da-admin-count').getByText('3',{exact:true}).waitFor();
+ await page.locator('#adminErrorLogBtn .da-admin-count').getByText('2',{exact:true}).waitFor();
+ await page.evaluate(()=>{mock.reports=0;mock.players=0;mock.reviews=[1,2];window.dispatchEvent(new Event('dartarena:admin-counts-changed'))});
+ await page.locator('#daAdminCenterBtn .da-admin-count').getByText('1',{exact:true}).waitFor();
+ assert.equal(await page.locator('#daIssueAdminBtn .da-admin-count').count(),0);
+ await page.evaluate(()=>{mock.reviews=[1,2,3];window.dispatchEvent(new Event('dartarena:admin-counts-changed'))});
+ await page.locator('#daAdminCenterBtn .da-admin-count').waitFor({state:'detached'});
+ assert.equal(await page.locator('.da-admin-count').count(),0);
+ await page.evaluate(()=>{mock.reports=4;mock.admin=false;mock.listener('SIGNED_IN');});
+ await page.waitForTimeout(100);
+ assert.equal(await page.locator('.da-admin-count').count(),0);
+ await page.evaluate(()=>{mock.admin=true;mock.listener('SIGNED_IN')});
+ await page.locator('#daAdminCenterBtn .da-admin-count').getByText('4',{exact:true}).waitFor();
+ await page.evaluate(()=>{mock.user=null;mock.listener('SIGNED_OUT')});
+ assert.equal(await page.locator('.da-admin-count').count(),0);
+ }finally{await browser.close()}
+});
