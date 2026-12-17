@@ -45,7 +45,8 @@ test('Presentation is separate from ranking and shared across tournament surface
  a.match(stats,/a.name.localeCompare\(b.name,'nb'\)/);
  a.match(stats,/esc\(row.displayName\)/);a.match(stats,/esc\(r.displayName\)/);
  a.match(cup,/tournamentDisplayName\(playerId\)/);a.match(cup,/tournamentDisplayName\(final.winner_id\)/);
- a.match(chat,/tournamentPage&&window.DartArenaProfileLink/);
+ a.match(chat,/window\.DartArenaProfileLink\?\.resolve\?\.\(db,data\|\|\[\],\{fresh\}\)/);
+ a.doesNotMatch(chat,/tournamentPage&&window\.DartArenaProfileLink/);
  a.ok(read('tournament.html').indexOf('profile-name-link.js')<read('tournament.html').indexOf('tournament.js?'));
 });
 
