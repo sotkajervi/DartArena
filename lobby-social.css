@@ -212,7 +212,7 @@
   margin:0 0 3px;font-size:11px;
 }
 #lobbyView #daSocialLobby .dart-chat-author{
-  font-size:12px;line-height:1.15;letter-spacing:.005em;
+  font-size:12px;line-height:1.4;letter-spacing:.005em;
   min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
 }
 #lobbyView #daSocialLobby .dart-chat-time{
@@ -257,7 +257,7 @@
 /* Role hierarchy in both shared-chat surfaces (main lobby + tournament). */
 #dartArenaChat .dart-chat-message.dart-chat-role-owner .dart-chat-author{color:#00eaf4!important}
 #dartArenaChat .dart-chat-message.dart-chat-role-admin .dart-chat-author{color:#ff9f43!important}
-#dartArenaChat .dart-chat-message.dart-chat-role-user .dart-chat-author{color:#c1d1e1!important}
+#dartArenaChat .dart-chat-message.dart-chat-role-user .dart-chat-author{color:#fff!important}
 #dartArenaChat .dart-chat-role-badge{
   font-size:9px;font-weight:900;letter-spacing:.07em;line-height:1.2;
   border:1px solid currentColor;border-radius:999px;padding:2px 6px;
