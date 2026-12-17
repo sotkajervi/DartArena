@@ -11,14 +11,27 @@
     return 'system';
   }
   function groupRows(rows){
-    const groups=new Map();
-    for(const r of rows){
-      const key=JSON.stringify([r.user_id||r.username||'',r.match_id||'',r.page||'',r.message||'']);
+    const groups=new Map(),bursts=new Map();
+    const sorted=[...rows].sort((a,b)=>Date.parse(a.created_at)-Date.parse(b.created_at));
+    for(const r of sorted){
+      const identity=[r.user_id||r.username||'',r.match_id||'',r.page||''];
+      const resource=/^Ressursfeil: (SCRIPT|LINK)$/.test(r.message||'');
+      const at=Date.parse(r.created_at);
+      let key=JSON.stringify([...identity,r.message||'',r.source||'',r.line_no||null]);
+      if(resource&&Number.isFinite(at)&&(r.user_id||r.username)){
+        const scope=JSON.stringify(identity);
+        let burst=bursts.get(scope);
+        if(!burst||at-burst.first>10000){
+          burst={first:at,key:JSON.stringify(['resource',...identity,r.id])};bursts.set(scope,burst);
+        }
+        key=burst.key;
+      }
       let g=groups.get(key);
-      if(!g){g={...r,count:0,first:r.created_at,last:r.created_at,events:[],type:classify(r.message||'')};groups.set(key,g)}
-      g.count++;g.events.push(r);
-      if(Date.parse(r.created_at)<Date.parse(g.first))g.first=r.created_at;
-      if(Date.parse(r.created_at)>Date.parse(g.last))g.last=r.created_at;
+      if(!g){g={...r,count:0,first:r.created_at,last:r.created_at,events:[],type:classify(r.message||''),resource};groups.set(key,g)}
+      g.count++;g.events.push(r);g.last=r.created_at;
+    }
+    for(const g of groups.values()){
+      if(g.resource&&g.count>1){g.resourceCount=new Set(g.events.map(e=>e.source||e.message)).size;g.message='Ressursfeil: sidelasting · '+g.resourceCount+' ulike ressurser'}
     }
     return [...groups.values()].sort((a,b)=>Date.parse(b.last)-Date.parse(a.last));
   }
@@ -34,7 +47,7 @@
       <div style="margin:7px 0;color:${colors[g.type]};overflow-wrap:anywhere">${esc(g.message)}</div><small>Siste: ${esc(date(g.last))}${g.count>1?' · Første: '+esc(date(g.first)):''}</small>
       <details style="margin-top:8px"><summary style="cursor:pointer;color:#9cb4b8;font-size:12px">Detaljer og registreringer</summary>
       <div class="muted" style="font-size:11px;overflow-wrap:anywhere;margin:6px 0">Kamp-ID: ${esc(g.match_id||'–')} · Kilde: ${esc(g.source||'–')}</div>
-      ${g.events.map(e=>'<div class="muted" style="font-size:11px;padding:3px 0">'+esc(date(e.created_at))+(e.reviewed?' · Behandlet':'')+'</div>').join('')}</details>${g.events.some(e=>!e.reviewed)?'<button type="button" class="outline" data-review-group="'+visible.indexOf(g)+'" style="margin-top:8px">Marker som behandlet</button>':''}</div>`).join(''):'<p class="muted">Ingen registreringer i denne kategorien.</p>');
+      ${g.events.map(e=>'<div class="muted" style="font-size:11px;padding:3px 0;overflow-wrap:anywhere">'+esc(date(e.created_at))+' · '+esc(e.message||'')+(e.source?' · '+esc(e.source):'')+(e.line_no?':'+esc(e.line_no)+(e.column_no?':'+esc(e.column_no):''):'')+(e.reviewed?' · Behandlet':'')+'</div>').join('')}</details>${g.events.some(e=>!e.reviewed)?'<button type="button" class="outline" data-review-group="'+visible.indexOf(g)+'" style="margin-top:8px">Marker som behandlet</button>':''}</div>`).join(''):'<p class="muted">Ingen registreringer i denne kategorien.</p>');
     for(const b of list.querySelectorAll('[data-review-group]'))b.onclick=async()=>{
       const g=visible[Number(b.dataset.reviewGroup)],ids=g?.events.filter(e=>!e.reviewed).map(e=>e.id)||[];
       if(!ids.length||ids.some(id=>!Number.isSafeInteger(Number(id))||Number(id)<=0))return;

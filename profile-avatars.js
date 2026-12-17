@@ -19,11 +19,40 @@ async function getUrls(db,ids){
  }
  await Promise.all([...new Set(ids.map(id=>pending.get(id)).filter(Boolean))]);return new Map(ids.map(id=>[id,cache.get(id)?.url||null]));
 }
+const painted=new WeakMap();
+function attachAvatar(db,n,id,url,retried=false){
+ if(!n.isConnected||n.dataset.avatarId!==id)return;
+ const img=w.document.createElement('img');img.dataset.playerAvatar='1';img.alt='';img.decoding='async';img.loading=retried?'eager':'lazy';img.style.cssText='width:100%;height:100%;object-fit:cover;border-radius:inherit;display:block;position:absolute;inset:0';
+ n.querySelector('img[data-player-avatar]')?.remove();
+ const state={id,url,img,retried};painted.set(n,state);
+ img.onerror=async()=>{
+   if(painted.get(n)!==state)return;
+   img.remove();
+   if(retried){state.failed=true;return}
+   state.retrying=true;
+   // Only evict the failed URL, never a newer result from a parallel request.
+   if(cache.get(id)?.url===url)invalidate(id);
+   try{
+     const fresh=(await getUrls(db,[id])).get(id);
+     if(painted.get(n)!==state||!n.isConnected||n.dataset.avatarId!==id)return;
+     if(fresh&&fresh!==url){attachAvatar(db,n,id,fresh,true);return}
+   }catch{}finally{state.retrying=false}
+   state.failed=true;
+ };
+ n.style.position='relative';img.src=url;n.append(img);
+}
 async function paint(db,host){
  if(!host||!db)return;
  const nodes=[...(host.matches?.('[data-avatar-id]')?[host]:[]),...host.querySelectorAll('[data-avatar-id]')];
  const urls=await getUrls(db,nodes.map(n=>n.dataset.avatarId));
- for(const n of nodes){if(!n.isConnected)continue;const url=urls.get(n.dataset.avatarId);const old=n.querySelector('img[data-player-avatar]');if(!url){old?.remove();continue}if(old?.getAttribute('src')===url)continue;old?.remove();const img=w.document.createElement('img');img.dataset.playerAvatar='1';img.alt='';img.decoding='async';img.loading='lazy';img.style.cssText='width:100%;height:100%;object-fit:cover;border-radius:inherit;display:block';img.onerror=()=>img.remove();img.src=url;n.style.position='relative';img.style.position='absolute';img.style.inset='0';n.append(img)}
+ for(const n of nodes){
+   if(!n.isConnected)continue;
+   const id=n.dataset.avatarId,url=urls.get(id),old=n.querySelector('img[data-player-avatar]'),state=painted.get(n);
+   if(state?.id===id&&state.retrying)continue;
+   if(!url){old?.remove();painted.delete(n);continue}
+   if(old?.getAttribute('src')===url||state?.id===id&&state.url===url&&state.failed)continue;
+   attachAvatar(db,n,id,url);
+ }
 }
 async function encodeCanvas(c){
  for(const q of [.86,.72,.58,.44,.3]){const blob=await new Promise(resolve=>c.toBlob(resolve,'image/jpeg',q));if(blob&&blob.type==='image/jpeg'&&blob.size<=MAX)return blob}throw Error('invalid_avatar');
