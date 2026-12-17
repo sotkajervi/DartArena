@@ -4,7 +4,7 @@ on:
     branches: ['test/lobby-display-names-20261127']
   pull_request:
     branches: [main]
-    paths: ['app.js','lobby-welcome.js','role-visuals.js','profile-name-link.js','tournaments.js','tournament-finish-summary.js','index.html','tournament.html','tests/lobby-display-names.test.cjs','.github/workflows/lobby-display-names.yml']
+    paths: ['app.js','challenge-outgoing.js','lobby-welcome.js','role-visuals.js','profile-name-link.js','tournaments.js','tournament-finish-summary.js','index.html','tournament.html','tests/lobby-display-names.test.cjs','.github/workflows/lobby-display-names.yml']
 permissions:
   contents: read
 jobs:
