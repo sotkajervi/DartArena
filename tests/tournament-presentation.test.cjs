@@ -124,7 +124,7 @@ test('Compact lobby shows 24 participants, separate status and right chat on des
   }
   document.getElementById('ownerActions').classList.remove('hidden');document.getElementById('leaveBtn').classList.remove('hidden');
   document.getElementById('tInfo').textContent='Spillere og turneringsleder kan melde seg på og av frem til påmeldingen stenges.';
-  const chat=document.createElement('section');chat.id='dartArenaChat';chat.className='card dart-chat-card';chat.innerHTML='<div class="dart-chat-messages"></div>';
+  const chat=document.createElement('section');chat.id='dartArenaChat';chat.className='card dart-chat-card';chat.innerHTML='<div class="dart-chat-messages">'+['owner','admin','user'].map((role,i)=>'<div class="dart-chat-message dart-chat-role-'+role+(i===0?' own':'')+'"><div class="dart-chat-meta"><div class="dart-chat-meta-left"><a class="dart-chat-author" href="#profile">Finn Einar Mørch Bakken «Lord»</a>'+(i<2?'<span class="dart-chat-role-badge">'+role.toUpperCase()+'</span>':'')+'</div><div class="dart-chat-meta-right"><time class="dart-chat-time">20:18</time><span class="dart-chat-delete-slot">×</span></div></div><div class="dart-chat-body">Kort melding</div></div>').join('')+'</div>';
   document.querySelector('.tournament-participant-grid').after(chat);
  });
  const measure=()=>p.evaluate(()=>{
@@ -135,6 +135,12 @@ test('Compact lobby shows 24 participants, separate status and right chat on des
   await p.setViewportSize({width,height:1000});
   const m=await measure();a.equal(m.count,24);a.equal(m.cols,cols);a.equal(m.overflow,false);a.equal(m.cardOverflow,false);
   a.ok(m.status.bottom<=m.players.top);if(desktop){a.ok(Math.abs(m.chat.top-m.players.top)<2);a.ok(m.chat.left>=m.players.right)}else a.ok(m.chat.top>=m.players.bottom);
+  const chatLayout=await p.evaluate(()=>[...document.querySelectorAll('#dartArenaChat .dart-chat-message')].map(el=>{
+   const name=el.querySelector('.dart-chat-author'),left=el.querySelector('.dart-chat-meta-left'),right=el.querySelector('.dart-chat-meta-right'),bounds=el.getBoundingClientRect(),parent=el.parentElement;
+   return {clipped:name.scrollWidth>name.clientWidth+1||name.scrollHeight>name.clientHeight+1,whiteSpace:getComputedStyle(name).whiteSpace,overlap:left.getBoundingClientRect().right>right.getBoundingClientRect().left+1,fullWidth:bounds.width>=parent.clientWidth-parseFloat(getComputedStyle(parent).paddingLeft)-parseFloat(getComputedStyle(parent).paddingRight)-2};
+  }));
+  for(const row of chatLayout){a.equal(row.clipped,false);a.equal(row.whiteSpace,'normal');a.equal(row.overlap,false);a.equal(row.fullWidth,true)}
+  if(width===1600)a.ok(m.chat.width>=460,'Desktop chat should have more room');
  }
  const detail=p.locator('.tournament-leader-transfer');a.equal(await detail.getAttribute('open'),null);
  await detail.locator('summary').click();a.notEqual(await detail.getAttribute('open'),null);a.ok(await p.locator('#leaderTransferSelect').isVisible());
