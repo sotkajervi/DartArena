@@ -10,8 +10,8 @@ const i18nSrc=fs.readFileSync(path.join(root,'dartarena-i18n.js'),'utf8');
 const dict=JSON.parse(langSrc.match(/Object\.freeze\(([\s\S]*?)\);/)?.[1]||'{}');
 const constant=new Set(['1','2','3','4','5','6','X01','DIDO','SIDO','MPR:','3-dart AVG:','First 9 AVG:','BETA','T20','Bull','D20','Chicago Style','Zoom-cam','Cam-test','Available','Unavailable','↑','↓','←','→','.',',','Cricket, Half-It, 61 og JDC','DartArena','100 %','+','−']);
 test('English Help translations load before the existing bilingual engine',()=>{
-  assert.ok(html.indexOf('help-translations.js?v=20261216-helpupdate1')>0);
-  assert.ok(html.indexOf('help-translations.js?v=20261216-helpupdate1')<html.indexOf('dartarena-i18n.js?v=20261215-languageaudit1'));
+  assert.ok(html.indexOf('help-translations.js?v=20261217-helpupdate1')>0);
+  assert.ok(html.indexOf('help-translations.js?v=20261217-helpupdate1')<html.indexOf('dartarena-i18n.js?v=20261215-languageaudit1'));
   assert.match(i18nSrc,/\.\.\.\(window\.DartArenaHelpTranslations\|\|\{\}\)/);
   assert.match(i18nSrc,/localStorage\.setItem\(KEY,lang\)/);
 });
@@ -57,4 +57,13 @@ test('New December help topics are linked and bilingual',()=>{
   assert.equal(dict['Kameralogg'],'Camera log');
   assert.equal(dict['Pil for pil'],'Dart by dart');
   assert.equal(dict['Heatmap'],'Heatmap');
+});
+
+test('December 17 help explains current tournament layout and labels recovery as beta',()=>{
+ assert.match(html,/Snitt piler\/vunnet leg: gjennomsnittlig/);
+ assert.match(html,/Den lille ×-knappen/);
+ assert.match(html,/Sendte og mottatte utfordringer viser spillerens valgte visningsnavn/);
+ assert.match(html,/Pentathlon online \(SEER-beta\)/);
+ assert.match(html,/Automatisk gjenoppkobling er fortsatt under praktisk betatesting/);
+ assert.match(html,/Gjenoppkobling er fortsatt under praktisk betatesting/);
 });
