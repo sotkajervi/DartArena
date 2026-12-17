@@ -513,6 +513,35 @@ test('Native explicit initial Start can recover on a fresh verified empty snapsh
  a.equal(h.locked(),false);h.score(freshRecoveryReset(1));a.equal(h.locked(),true);a.equal(h.commits.length,0);
 });
 test('Native diagnostic logs identify the DartArena build separately from vendor version',async()=>{
- const h=await nativeHarness();a.equal(h.events.find(e=>e.event==='connected').dartArenaVersion,'20261216-reconnect3');
+ const h=await nativeHarness();a.equal(h.events.find(e=>e.event==='connected').dartArenaVersion,'20261217-emptyrevision1');
  a.match(fs.readFileSync('seer-core.js','utf8'),/native-v1',dartArenaVersion,vendorVersion:/);
+});
+
+test('Native correction retains verified empty board and scores next visit without Start',async()=>{
+ for(const beforeFrame of [true,false]){
+  const h=await nativeHarness({actualRules:true});
+  h.score(payload(0,0));h.changeContext();
+  if(beforeFrame)h.advance(500);
+  h.score(payload(1,1));h.score(payload(2,2));h.score(payload(3,3));h.score(payload(4,0));
+  h.runTimer(0);await h.flush();
+  a.deepEqual(h.commits,[['S19','T19','T7']]);
+  a.ok(h.events.some(e=>e.event==='turn_changed'&&e.emptyBoundaryPreserved===true));
+  a.equal(h.counts().connectCount,1);
+ }
+});
+test('Native temporarily unavailable context preserves empty board but not a partial visit',async()=>{
+ const h=await nativeHarness({actualRules:true});
+ h.score(payload(0,0));h.setAvailable(false);h.advance(500);
+ a.equal(h.preview(),null);h.changeContext();h.setAvailable(true);h.advance(500);
+ a.ok(h.preview());a.equal(h.get('saRearm').hidden,true);
+ h.score(payload(1,1));h.changeContext();h.advance(500);
+ a.equal(h.preview(),null);a.equal(h.get('saRearm').hidden,false);
+ a.ok(h.events.some(e=>e.event==='turn_changed'&&e.emptyBoundaryPreserved===false));
+ a.equal(h.commits.length,0);
+});
+test('Native manual empty-board confirmation remains valid after remote correction',async()=>{
+ const h=await nativeHarness();h.get('saRearm').onclick();h.changeContext();h.advance(500);
+ a.ok(h.preview());a.equal(h.get('saRearm').hidden,true);
+ a.ok(h.events.some(e=>e.event==='turn_changed'&&e.emptyBoundaryPreserved===true));
+ a.equal(h.commits.length,0);
 });
