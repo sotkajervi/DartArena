@@ -24,11 +24,11 @@ async function fetchNames(db,ids){
  }
  await Promise.all([...new Set(ids.map(id=>inflight.get(id)).filter(Boolean))]);
 }
-async function resolve(db,players,{fresh=false}={}){
+async function resolve(db,players,{fresh=false,singleName=false}={}){
  const ids=players.map(p=>p.id).filter(valid);
  if(fresh)ids.forEach(invalidate);
  if(db)await fetchNames(db,ids);
- return Object.fromEntries(players.map(p=>{const row=names.get(p.id)?.row;return [p.id,display(p.username,row?.full_name,row?.display_mode)]}));
+ return Object.fromEntries(players.map(p=>{const row=names.get(p.id)?.row;return [p.id,display(p.username,row?.full_name,singleName&&row?.display_mode==='both'?'full':row?.display_mode)]}));
 }
 async function paint(db,host,options={}){
  if(!db||!host)return;
