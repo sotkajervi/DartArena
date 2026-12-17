@@ -27,7 +27,7 @@
     if(document.querySelector('link[data-dartarena-chat-style]'))return;
     const link=document.createElement('link');
     link.rel='stylesheet';
-    link.href='lobby-chat.css?v=20261027-chatclock1';
+    link.href='lobby-chat.css?v=20261217-chatpills1';
     link.dataset.dartarenaChatStyle='1';
     document.head.appendChild(link);
   }
@@ -218,9 +218,12 @@
       // Reserve the moderator slot on every account so timestamps never move.
       const meta=document.createElement('div');meta.className='dart-chat-meta';
       const left=document.createElement('div');left.className='dart-chat-meta-left';
-      const sender=document.createElement('strong');
+      const sender=document.createElement('a');
+      sender.href='player.html?id='+encodeURIComponent(row.sender_id);
+      sender.target='_blank';sender.rel='noopener noreferrer';
       sender.className='dart-chat-author';
       sender.textContent=names[row.sender_id]||'Spiller';
+      sender.title=sender.textContent;
       sender.setAttribute('data-no-i18n','');
       left.appendChild(sender);
       if(role==='owner'||role==='admin'){
