@@ -35,8 +35,7 @@ test('same-account reload delivers pending event only after authentication',asyn
 
 
 test('resource bursts are grouped only within a ten-second window and matching user, page and match',()=>{
- const src=fs.readFileSync('admin-error-log.js','utf8');
- const group=vm.runInNewContext(src.slice(src.indexOf('  function classify('),src.indexOf('  function renderRows('))+';groupRows');
+ const group=require('../admin-notification-counts.js').groupRows;
  const row=(id,sec,extra={})=>({id,user_id:'a',page:'tournament-match-room.html',match_id:'m',message:'Ressursfeil: SCRIPT',source:'script-'+id+'.js',created_at:new Date(1796910000000+sec*1000).toISOString(),...extra});
  const rows=Array.from({length:26},(_,i)=>row(i+1,i/10));
  rows.push(row(27,3,{message:'Ressursfeil: LINK'}),row(28,4,{user_id:'b'}),row(29,5,{match_id:'other'}),row(30,6,{message:'Ressursfeil: IMG'}),row(31,11),row(32,7,{message:'Uncaught TypeError',source:'a.js',line_no:872}),row(33,8,{message:'Uncaught TypeError',source:'a.js',line_no:883}));
