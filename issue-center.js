@@ -71,6 +71,21 @@
     }catch{/* A missing profile or denied lookup must never hide the report. */}
     return result;
   }
+  // Use the same authoritative role source as role-visuals.js, never a nickname.
+  async function reporterRoles(c,rows){
+    const ids=new Set((rows||[]).map(r=>uuid(r.user_id)).filter(Boolean));
+    const result=new Map();
+    if(!ids.size)return result;
+    try{
+      const {data,error}=await c.rpc('get_public_user_roles');
+      if(error)throw error;
+      for(const r of data||[]){
+        if(!ids.has(r.user_id)||!['owner','admin'].includes(r.role))continue;
+        if(result.get(r.user_id)!=='owner')result.set(r.user_id,r.role);
+      }
+    }catch{/* Role lookup failure leaves names in the neutral style. */}
+    return result;
+  }
   function boot(w){
     const d=w.document;if(!d?.body)return;
     const errors=[];
@@ -86,7 +101,7 @@
     const btn=(text,fn,cls='da-issue-button')=>{const b=el('button',text,cls);b.type='button';b.addEventListener('click',fn);return b};
     const client=()=>{try{if(w.DartArenaSupabaseClient)return w.DartArenaSupabaseClient;if(typeof db!=='undefined'&&db)return db}catch{}return w.supabase?(w.DartArenaSupabaseClient=w.supabase.createClient('https://jqpxlbhwvskhjbqrbidk.supabase.co','sb_publishable_aqx1Q36C3cznImJ5KMDk3w_I1uUTHQK')):null};
     const style=el('style');
-    style.textContent='.da-issue-launch{position:fixed;right:10px;bottom:10px;z-index:1000;font:600 12px system-ui;opacity:.9}.da-issue-button,.da-issue-dialog button{border:1px solid #287982;border-radius:8px;background:#102b30;color:#eaffff;padding:8px 12px;cursor:pointer;font:inherit}.da-issue-dialog{box-sizing:border-box;background:#0c1b20;color:#eaffff;border:1px solid #27858d;border-radius:14px;width:min(580px,94vw);max-height:88vh;overflow:auto;padding:20px;font:14px system-ui;z-index:2147483640}.da-issue-dialog::backdrop{background:#000a}.da-issue-dialog h2{margin:0 0 15px;color:#5be6e7;font-size:21px}.da-issue-dialog label{display:block;margin:12px 0}.da-issue-dialog select,.da-issue-dialog textarea{display:block;width:100%;box-sizing:border-box;padding:9px;background:#071416;border:1px solid #375c62;color:#eaffff;border-radius:7px;font:inherit}.da-issue-dialog input[type=checkbox]{margin-right:7px}.da-issue-dialog p{margin:10px 0;overflow-wrap:anywhere}.da-issue-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}.da-issue-dialog .da-issue-primary{background:#55dddd;color:#062023;font-weight:700}.da-issue-dialog button:disabled{opacity:.5;cursor:default}.da-issue-dialog [hidden]{display:none!important}.da-issue-dialog button[aria-pressed=true]{border-color:#00eaf4;color:#00eaf4}.da-issue-row{border:1px solid #285057;border-radius:8px;padding:12px;margin:10px 0}.da-issue-dialog pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:220px;overflow:auto;font-size:11px}.da-issue-muted{color:#b4c9cb;font-size:12px}.da-issue-admin-header{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:15px}.da-issue-dialog .da-issue-admin-header h2{margin:0;min-width:0;overflow-wrap:anywhere}.da-issue-admin-header-actions{display:flex;align-items:center;justify-content:flex-end;flex:0 0 auto;gap:8px;margin-left:auto}.da-issue-admin-header-actions button{white-space:nowrap}';
+    style.textContent='.da-issue-launch{position:fixed;right:10px;bottom:10px;z-index:1000;font:600 12px system-ui;opacity:.9}.da-issue-button,.da-issue-dialog button{border:1px solid #287982;border-radius:8px;background:#102b30;color:#eaffff;padding:8px 12px;cursor:pointer;font:inherit}.da-issue-dialog{box-sizing:border-box;background:#0c1b20;color:#eaffff;border:1px solid #27858d;border-radius:14px;width:min(580px,94vw);max-height:88vh;overflow:auto;padding:20px;font:14px system-ui;z-index:2147483640}.da-issue-dialog::backdrop{background:#000a}.da-issue-dialog h2{margin:0 0 15px;color:#5be6e7;font-size:21px}.da-issue-dialog label{display:block;margin:12px 0}.da-issue-dialog select,.da-issue-dialog textarea{display:block;width:100%;box-sizing:border-box;padding:9px;background:#071416;border:1px solid #375c62;color:#eaffff;border-radius:7px;font:inherit}.da-issue-dialog input[type=checkbox]{margin-right:7px}.da-issue-dialog p{margin:10px 0;overflow-wrap:anywhere}.da-issue-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}.da-issue-dialog .da-issue-primary{background:#55dddd;color:#062023;font-weight:700}.da-issue-dialog button:disabled{opacity:.5;cursor:default}.da-issue-dialog [hidden]{display:none!important}.da-issue-dialog button[aria-pressed=true]{border-color:#00eaf4;color:#00eaf4}.da-issue-row{border:1px solid #285057;border-radius:8px;padding:12px;margin:10px 0}.da-issue-dialog pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:220px;overflow:auto;font-size:11px}.da-issue-dialog .da-issue-reporter-tag{--reporter-color:#fff;display:inline-flex;align-items:center;max-width:100%;box-sizing:border-box;padding:2px 10px;border:1px solid color-mix(in srgb,var(--reporter-color) 48%,transparent);border-radius:999px;background:color-mix(in srgb,var(--reporter-color) 9%,transparent);font-weight:700;line-height:1.4;vertical-align:middle;overflow-wrap:anywhere}.da-issue-dialog .da-issue-reporter-tag.owner{--reporter-color:#00eaf4}.da-issue-dialog .da-issue-reporter-tag.admin{--reporter-color:#ff9f43}.da-issue-dialog .da-issue-reporter-tag,.da-issue-dialog a.da-issue-reporter-tag:link,.da-issue-dialog a.da-issue-reporter-tag:visited{color:var(--reporter-color);text-decoration:none}.da-issue-dialog a.da-issue-reporter-tag:hover,.da-issue-dialog a.da-issue-reporter-tag:focus-visible{color:var(--reporter-color);border-color:var(--reporter-color);background:color-mix(in srgb,var(--reporter-color) 17%,transparent);text-decoration:underline}.da-issue-dialog a.da-issue-reporter-tag:focus-visible{outline:2px solid var(--reporter-color);outline-offset:2px}.da-issue-muted{color:#b4c9cb;font-size:12px}.da-issue-admin-header{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:15px}.da-issue-dialog .da-issue-admin-header h2{margin:0;min-width:0;overflow-wrap:anywhere}.da-issue-admin-header-actions{display:flex;align-items:center;justify-content:flex-end;flex:0 0 auto;gap:8px;margin-left:auto}.da-issue-admin-header-actions button{white-space:nowrap}';
     d.head.append(style);
     const dialog=()=>{const x=el('dialog',undefined,'da-issue-dialog');x.setAttribute('data-da-issue','');x.addEventListener('keydown',e=>e.stopPropagation());x.addEventListener('close',()=>x.remove());d.body.append(x);return x};
     const show=x=>{if(typeof x.showModal==='function')x.showModal();else{x.setAttribute('open','');x.style.position='fixed';x.style.inset='10% auto auto 3%'}};
@@ -177,7 +192,7 @@
           let q=playerMode?c.from('player_reports').select('id,reporter_id,target_id,target_nickname,target_full_name,reporter_nickname,created_at,category,description,status').order('created_at',{ascending:false}).limit(50):c.from('issue_reports').select('id,user_id,created_at,category,description,page,status').order('created_at',{ascending:false}).limit(50);
           if(filter.value!=='all')q=q.eq('status',filter.value);
           const {data,error}=await q;if(token!==request)return;if(error)throw error;
-          const reporters=playerMode?new Map():await reporterNames(c,data);
+          const [reporters,reporterRoleMap]=playerMode?[new Map(),new Map()]:await Promise.all([reporterNames(c,data),reporterRoles(c,data)]);
           if(token!==request)return;
           status.textContent=tr('Viser inntil 50 siste rapporter.','Showing up to 50 latest reports.');
           for(const r of data||[]){const card=el('div',undefined,'da-issue-row');
@@ -185,9 +200,11 @@
             else{
               const author=el('p');author.append(d.createTextNode(tr('Rapportert av: ','Reported by: ')));
               const name=reporters.get(r.user_id)||tr('Ukjent spiller','Unknown player');
+              const role=reporterRoleMap.get(r.user_id);
+              const tagClass='da-issue-reporter-tag'+(role?' '+role:'');
               if(uuid(r.user_id)){
-                const a=el('a',name);a.href='player.html?id='+encodeURIComponent(r.user_id);a.target='_blank';a.rel='noopener noreferrer';a.setAttribute('data-no-i18n','');a.title=r.user_id;author.append(a);
-              }else author.append(el('span',name));
+                const a=el('a',name,tagClass);a.href='player.html?id='+encodeURIComponent(r.user_id);a.target='_blank';a.rel='noopener noreferrer';a.setAttribute('data-no-i18n','');a.title=r.user_id;author.append(a);
+              }else author.append(el('span',name,tagClass));
               card.append(el('strong',tr(...(titles[r.category]||titles.other))+' · '+r.status),author,el('p',r.description),el('p',new Date(r.created_at).toLocaleString()+' · '+r.page,'da-issue-muted'),btn(tr('Åpne','Open'),()=>detail(r.id,card)));
             }
             list.append(card)
@@ -250,5 +267,5 @@
     // Same-tab language changes also update the two dynamic labels.
     d.addEventListener('click',e=>{if(e.target.closest?.('[data-language]'))setTimeout(()=>{launcher.textContent=tr('Rapporter feil','Report issue');refreshAdminLabel()},0)});
   }
-  return {sanitizeEvent,diagnostics,contextFor,browserInfo,reporterNames,boot};
+  return {sanitizeEvent,diagnostics,contextFor,browserInfo,reporterNames,reporterRoles,boot};
 });
