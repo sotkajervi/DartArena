@@ -20,7 +20,7 @@ test('Exact SEER segment choices, scoring and terminal dart rules',()=>{
 });
 test('Standalone and both same-page handoffs use the shared module before controllers',()=>{
  for(const [file,controller] of [['match.html','set-engine.js'],['local-head-to-head.html','local-h2h.js'],['ai-rival-501.html','ai-rival-h2h.js'],['local-special.html','local-special.js'],['pentathlon-2p.html','pentathlon-2p.js'],['challenge-same-page-handoff-dev.js','set-engine.js'],['tournament-same-page-handoff-dev.js','set-engine.js']]){
-  const s=fs.readFileSync(file,'utf8');const n=s.indexOf('manual-darts.js?v=20261215-dartbydart1'),c=s.indexOf(controller+'?v='+(['local-special.js','pentathlon-2p.js'].includes(controller)?'20261216-reconnect1':'20261215-dartbydart1'));a.ok(n>=0&&c>n,file);
+  const s=fs.readFileSync(file,'utf8');const n=s.indexOf('manual-darts.js?v=20261215-dartbydart1'),c=s.indexOf(controller+'?v='+(['local-special.js','pentathlon-2p.js'].includes(controller)?'20261217-emptyrevision1':'20261215-dartbydart1'));a.ok(n>=0&&c>n,file);
  }
  for(const file of ['local-h2h.js','ai-rival-h2h.js','local-special.js','pentathlon-2p.js','set-engine.js'])a.match(fs.readFileSync(file,'utf8'),/DartArenaManualDarts\?\.mount/);
 });
