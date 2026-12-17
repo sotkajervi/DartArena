@@ -6,6 +6,8 @@
   if(window.DartArenaI18n)return;
   const KEY='dartarena-language';
   const translations=Object.freeze({
+  "Snitt piler/vunnet leg": "Avg darts/won leg",
+  "Gjennomsnittlig antall piler per vunnet leg": "Average darts per won leg",
   // December 16: match recovery, scoring and player-facing labels.
   "Siste kalibrering": "Last calibration",
   "Siste heartbeat": "Last heartbeat",
