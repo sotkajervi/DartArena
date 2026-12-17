@@ -17,3 +17,25 @@ test('context excludes arbitrary query parameters and external script versions',
  const d={querySelectorAll:()=>[{getAttribute:()=>'/app.js?v=20261125-v1'},{getAttribute:()=> 'https://outside.test/a?v=SECRET'}]};
  const out=contextFor(loc,d);assert.equal(out.page,'match.html');assert.equal(out.context.match_id,null);assert.deepEqual(out.context.versions,['20261125-v1']);assert.doesNotMatch(JSON.stringify(out),/SECRET/);
 });
+
+test('technical reporter names use one deduplicated profile lookup and preserve fallback on failure',async()=>{
+ const {reporterNames}=require('../issue-center.js');
+ const a='10000000-0000-4000-8000-000000000001',b='10000000-0000-4000-8000-000000000002';
+ let calls=0;
+ const c={from(table){assert.equal(table,'profiles');return {select(cols){assert.equal(cols,'id,username');return {async in(key,ids){calls++;assert.equal(key,'id');assert.deepEqual(ids,[a,b]);return {data:[{id:a,username:'Hans_E'},{id:'unrequested',username:'Ignore'}]}}}}}}};
+ const rows=[{user_id:a},{user_id:b},{user_id:a},{user_id:'invalid'}];
+ const names=await reporterNames(c,rows);
+ assert.equal(calls,1);assert.equal(names.get(a),'Hans_E');assert.equal(names.has(b),false);assert.equal(names.has('unrequested'),false);
+ assert.equal((await reporterNames({from(){throw Error('denied')}},rows)).size,0);
+ assert.equal((await reporterNames(c,[])).size,0);assert.equal(calls,1);
+});
+
+test('admin center retires legacy SEER test link but keeps operational controls and current reporter UI',()=>{
+ const fs=require('node:fs'),path=require('node:path');
+ const read=name=>fs.readFileSync(path.join(__dirname,'..',name),'utf8');
+ const html=read('admin-center.html'),js=read('admin-center.js');
+ assert.doesNotMatch(html,/daSeerTestLink|owner-seer-test\.html/);
+ assert.doesNotMatch(js,/daSeerTestLink|\bseerLink\b/);
+ for(const id of ['daSeerPerformanceLink','daSeerHistoryLink','daSeerAccessControl'])assert.ok(html.includes(id)&&js.includes(id),id);
+ assert.match(html,/issue-center\.js\?v=20261217-reporter1/);
+});

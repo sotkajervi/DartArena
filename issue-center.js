@@ -59,6 +59,18 @@
     }
     return {page,context:{version:VERSION,match_id:uuid(p.get('matchId')||p.get('id')),tournament_id:uuid(p.get('tournamentId')||p.get('tournament')),tournament_match_id:uuid(p.get('tournamentMatch')),mode:asEnum(p.get('mode'),['standard','dartcounter','online','local','501','301','170','cricket']),versions}};
   }
+  // Batch only report authors already returned by the admin-only report query.
+  async function reporterNames(c,rows){
+    const ids=[...new Set((rows||[]).map(r=>uuid(r.user_id)).filter(Boolean))];
+    const result=new Map();
+    if(!ids.length)return result;
+    try{
+      const {data,error}=await c.from('profiles').select('id,username').in('id',ids);
+      if(error)throw error;
+      for(const p of data||[])if(ids.includes(p.id)&&p.username)result.set(p.id,String(p.username));
+    }catch{/* A missing profile or denied lookup must never hide the report. */}
+    return result;
+  }
   function boot(w){
     const d=w.document;if(!d?.body)return;
     const errors=[];
@@ -165,10 +177,19 @@
           let q=playerMode?c.from('player_reports').select('id,reporter_id,target_id,target_nickname,target_full_name,reporter_nickname,created_at,category,description,status').order('created_at',{ascending:false}).limit(50):c.from('issue_reports').select('id,user_id,created_at,category,description,page,status').order('created_at',{ascending:false}).limit(50);
           if(filter.value!=='all')q=q.eq('status',filter.value);
           const {data,error}=await q;if(token!==request)return;if(error)throw error;
+          const reporters=playerMode?new Map():await reporterNames(c,data);
+          if(token!==request)return;
           status.textContent=tr('Viser inntil 50 siste rapporter.','Showing up to 50 latest reports.');
           for(const r of data||[]){const card=el('div',undefined,'da-issue-row');
             if(playerMode){card.append(el('strong',tr(...(playerTitles[r.category]||playerTitles.other))+' · '+r.status),el('p',tr('Rapportert spiller: ','Reported player: ')+(r.target_nickname||'')+(r.target_full_name?' · '+r.target_full_name:'')),el('p',r.description),el('p',new Date(r.created_at).toLocaleString()+' · '+tr('Rapportert av: ','Reported by: ')+r.reporter_nickname,'da-issue-muted'),btn(tr('Åpne','Open'),()=>playerDetail(r.id,card)))}
-            else card.append(el('strong',tr(...(titles[r.category]||titles.other))+' · '+r.status),el('p',r.description),el('p',new Date(r.created_at).toLocaleString()+' · '+r.page+' · '+r.user_id,'da-issue-muted'),btn(tr('Åpne','Open'),()=>detail(r.id,card)));
+            else{
+              const author=el('p');author.append(d.createTextNode(tr('Rapportert av: ','Reported by: ')));
+              const name=reporters.get(r.user_id)||tr('Ukjent spiller','Unknown player');
+              if(uuid(r.user_id)){
+                const a=el('a',name);a.href='player.html?id='+encodeURIComponent(r.user_id);a.target='_blank';a.rel='noopener noreferrer';a.setAttribute('data-no-i18n','');a.title=r.user_id;author.append(a);
+              }else author.append(el('span',name));
+              card.append(el('strong',tr(...(titles[r.category]||titles.other))+' · '+r.status),author,el('p',r.description),el('p',new Date(r.created_at).toLocaleString()+' · '+r.page,'da-issue-muted'),btn(tr('Åpne','Open'),()=>detail(r.id,card)));
+            }
             list.append(card)
           }
           if(!data?.length)list.append(el('p',tr('Ingen rapporter.','No reports.')));
@@ -193,8 +214,8 @@
         if(card.querySelector('[data-detail]'))return;
         const box=el('div');box.dataset.detail='1';card.append(box);box.textContent=tr('Laster…','Loading…');
         try{
-          const {data:r,error}=await c.from('issue_reports').select('id,context,diagnostics,status,internal_note').eq('id',id).single();if(error)throw error;
-          box.replaceChildren(el('pre',JSON.stringify(r.context,null,2)));
+          const {data:r,error}=await c.from('issue_reports').select('id,user_id,context,diagnostics,status,internal_note').eq('id',id).single();if(error)throw error;
+          box.replaceChildren(el('p',tr('Rapportør-ID: ','Reporter ID: ')+r.user_id,'da-issue-muted'),el('pre',JSON.stringify(r.context,null,2)));
           if(r.diagnostics)box.append(btn(tr('Last ned diagnostikk','Download diagnostics'),()=>{
             const url=URL.createObjectURL(new Blob([JSON.stringify(r.diagnostics,null,2)],{type:'application/json'}));const a=el('a');a.href=url;a.download='dartarena-issue-'+id+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
           }));else box.append(el('p',tr('Ingen diagnostikk vedlagt.','No diagnostics attached.')));
@@ -229,5 +250,5 @@
     // Same-tab language changes also update the two dynamic labels.
     d.addEventListener('click',e=>{if(e.target.closest?.('[data-language]'))setTimeout(()=>{launcher.textContent=tr('Rapporter feil','Report issue');refreshAdminLabel()},0)});
   }
-  return {sanitizeEvent,diagnostics,contextFor,browserInfo,boot};
+  return {sanitizeEvent,diagnostics,contextFor,browserInfo,reporterNames,boot};
 });
