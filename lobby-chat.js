@@ -16,7 +16,9 @@
   let sending=false;
   let currentState='';
   let messages=new Map();
-  const names={};
+  const names=Object.create(null), nameCheckedAt=new Map();
+  const NAME_TTL=120000;
+  let nameGeneration=0;
   const roles=new Map();
   const CHAT_PAGE=50;
   let roleCheckedAt=0, oldestAt=null, hasOlder=false, unread=0, loadingOlder=false;
@@ -113,13 +115,31 @@
 
   function messageBelongs(row){return String(row?.room_id||'')===String(roomId)}
 
-  async function ensureNames(ids){
-    const missing=[...new Set(ids.filter(Boolean).filter(id=>!names[id]))];
-    if(!missing.length)return;
-    const {data,error}=await db.from('profiles').select('id,username').in('id',missing);
-    if(error)return console.warn('Chat profile lookup failed',error);
-    const shown=tournamentPage&&window.DartArenaProfileLink?.resolve?await window.DartArenaProfileLink.resolve(db,data||[]):null;
-    (data||[]).forEach(p=>names[p.id]=shown?.[p.id]||p.username||'Spiller');
+  async function ensureNames(ids,{fresh=false}={}){
+    const generation=nameGeneration,now=Date.now();
+    const missing=[...new Set(ids.filter(Boolean))].filter(id=>fresh||!names[id]||now-(nameCheckedAt.get(id)||0)>=NAME_TTL);
+    if(!missing.length)return false;
+    let changed=false;
+    for(let start=0;start<missing.length;start+=60){
+      const {data,error}=await db.from('profiles').select('id,username').in('id',missing.slice(start,start+60));
+      if(error){console.warn('Chat profile lookup failed',error);continue}
+      let shown=null;
+      try{shown=await window.DartArenaProfileLink?.resolve?.(db,data||[],{fresh})}catch(error){console.warn('Chat display names unavailable',error)}
+      if(generation!==nameGeneration)return false;
+      for(const p of data||[]){
+        const label=shown?.[p.id]||p.username||'Spiller';
+        if(names[p.id]!==label)changed=true;
+        names[p.id]=label;nameCheckedAt.set(p.id,Date.now());
+      }
+    }
+    return changed;
+  }
+
+  async function refreshVisibleNames(){
+    if(document.hidden||!me||!messages.size)return;
+    const generation=nameGeneration;
+    const changed=await ensureNames([...messages.values()].map(row=>row.sender_id),{fresh:true});
+    if(changed&&generation===nameGeneration)renderAll();
   }
 
   async function ensureRoles(force=false){
@@ -201,7 +221,7 @@
       const sender=document.createElement('strong');
       sender.className='dart-chat-author';
       sender.textContent=names[row.sender_id]||'Spiller';
-      if(tournamentPage)sender.setAttribute('data-no-i18n','');
+      sender.setAttribute('data-no-i18n','');
       left.appendChild(sender);
       if(role==='owner'||role==='admin'){
         const badge=document.createElement('span');
@@ -351,6 +371,7 @@
   function stop(clear=true){
     if(channel){try{db.removeChannel(channel)}catch{}channel=null}
     startedFor=null;me=null;messages=new Map();roles.clear();
+    nameGeneration++;nameCheckedAt.clear();for(const id of Object.keys(names))delete names[id];
     roleCheckedAt=0;oldestAt=null;hasOlder=false;loadingOlder=false;
     resetUnread();updateOlderButton();
     if(clear){const host=document.getElementById('dartChatMessages');if(host)host.textContent='Logg inn for å bruke chatten.';setEnabled(false);setState('Ikke innlogget')}
@@ -358,5 +379,6 @@
 
   db.auth.getSession().then(({data:{session}})=>{if(session)start(session)});
   db.auth.onAuthStateChange((_event,session)=>setTimeout(()=>session?start(session):stop(true),0));
+  document.addEventListener('visibilitychange',()=>{void refreshVisibleNames()});
   window.addEventListener('pagehide',()=>stop(false));
 })();
