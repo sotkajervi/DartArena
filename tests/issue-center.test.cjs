@@ -37,5 +37,23 @@ test('admin center retires legacy SEER test link but keeps operational controls 
  assert.doesNotMatch(html,/daSeerTestLink|owner-seer-test\.html/);
  assert.doesNotMatch(js,/daSeerTestLink|\bseerLink\b/);
  for(const id of ['daSeerPerformanceLink','daSeerHistoryLink','daSeerAccessControl'])assert.ok(html.includes(id)&&js.includes(id),id);
- assert.match(html,/issue-center\.js\?v=20261217-reporter1/);
+ assert.match(html,/issue-center\.js\?v=20261217-reportertags1/);
+});
+
+test('reporter pills use public roles by author ID, owner precedence and neutral fallback',async()=>{
+ const {reporterRoles}=require('../issue-center.js');
+ const a='10000000-0000-4000-8000-000000000001',b='10000000-0000-4000-8000-000000000002',c='10000000-0000-4000-8000-000000000003';
+ let calls=0;
+ const db={async rpc(name){calls++;assert.equal(name,'get_public_user_roles');return {data:[{user_id:a,role:'owner'},{user_id:a,role:'admin'},{user_id:b,role:'admin'},{user_id:c,role:'leader'},{user_id:'other',role:'owner'}]}}};
+ const rows=[{user_id:a},{user_id:b},{user_id:c},{user_id:a}];
+ assert.deepEqual([...await reporterRoles(db,rows)],[[a,'owner'],[b,'admin']]);
+ assert.equal(calls,1);
+ assert.equal((await reporterRoles(db,[])).size,0);
+ assert.equal(calls,1);
+ assert.equal((await reporterRoles({rpc(){throw Error('denied')}},rows)).size,0);
+ const fs=require('node:fs'),path=require('node:path');
+ const js=fs.readFileSync(path.join(__dirname,'..','issue-center.js'),'utf8');
+ assert.ok(js.includes('a.da-issue-reporter-tag:visited'));
+ assert.ok(js.includes('--reporter-color:#fff')&&js.includes('--reporter-color:#00eaf4')&&js.includes('--reporter-color:#ff9f43'));
+ assert.ok(js.includes("el('a',name,tagClass)"));
 });
