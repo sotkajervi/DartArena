@@ -93,8 +93,9 @@
         const button=document.createElement('button');
         button.type='button';
         button.className='small-btn tournament-remove-player';
-        button.textContent='Fjern';
+        button.textContent='×';
         button.title=duringRegistration?'Fjern spiller fra påmeldingen':'Fjern spiller fra pågående puljespill';
+        button.setAttribute('aria-label',button.title);
         button.dataset.userId=entry.user_id;
         const playerName=names[entry.user_id]||'spilleren';
         button.addEventListener('click',event=>{

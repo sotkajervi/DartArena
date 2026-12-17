@@ -108,3 +108,35 @@ test('Single-name group fixture resolution preserves nickname-only preferences a
  a.deepEqual(players.map(p=>compact[p.id]),['Finn Einar Mørch Bakken','OnlyNick','Fallback','Full Name']);
  a.equal(reads,1);
 });
+
+test('Compact lobby shows 24 participants, separate status and right chat on desktop, stacked on mobile',async()=>{
+ const browser=await chromium.launch({headless:true});try{
+ const p=await browser.newPage({viewport:{width:1600,height:1000}});
+ const html=read('tournament.html').replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,'').replace(/<link\b[^>]*>/gi,'');
+ await p.context().route('https://test.invalid/**',r=>r.fulfill({contentType:'text/html',body:html}));
+ await p.goto('https://test.invalid/tournament.html?id=test');
+ for(const file of ['style.css','button-theme.css','lobby-chat.css'])await p.addStyleTag({content:read(file)});
+ await p.evaluate(()=>{
+  const list=document.getElementById('participantList');
+  for(let i=0;i<24;i++){
+   const row=document.createElement('div');row.className='player-row';row.innerHTML='<a href="#test" class="player-main tournament-participant-link"><div class="avatar tournament-participant-avatar">A</div><div class="tournament-participant-identity"><span class="player-name">'+(i%2?'Finn Einar Ekstra Langt Navn «Lord»':'Kort navn')+'</span><span class="player-role-badge">ADMIN</span><div class="status">'+(i===0?'Turneringsleder • Påmeldt':'Deltaker')+'</div></div></a><button class="small-btn tournament-remove-player" aria-label="Fjern spiller">×</button>';list.append(row);
+  }
+  document.getElementById('ownerActions').classList.remove('hidden');document.getElementById('leaveBtn').classList.remove('hidden');
+  document.getElementById('tInfo').textContent='Spillere og turneringsleder kan melde seg på og av frem til påmeldingen stenges.';
+  const chat=document.createElement('section');chat.id='dartArenaChat';chat.className='card dart-chat-card';chat.innerHTML='<div class="dart-chat-messages"></div>';
+  document.querySelector('.tournament-participant-grid').after(chat);
+ });
+ const measure=()=>p.evaluate(()=>{
+  const box=s=>document.querySelector(s).getBoundingClientRect().toJSON(),list=document.getElementById('participantList');
+  return {status:box('.tournament-status-bar'),players:box('.tournament-participant-grid'),chat:box('#dartArenaChat'),cols:getComputedStyle(list).gridTemplateColumns.split(' ').length,overflow:document.documentElement.scrollWidth>innerWidth+1,cardOverflow:[...list.children].some(el=>el.scrollWidth>el.clientWidth+1),count:list.children.length};
+ });
+ for(const [width,cols,desktop] of [[1600,3,true],[1280,2,true],[850,2,false],[390,1,false]]){
+  await p.setViewportSize({width,height:1000});
+  const m=await measure();a.equal(m.count,24);a.equal(m.cols,cols);a.equal(m.overflow,false);a.equal(m.cardOverflow,false);
+  a.ok(m.status.bottom<=m.players.top);if(desktop){a.ok(Math.abs(m.chat.top-m.players.top)<2);a.ok(m.chat.left>=m.players.right)}else a.ok(m.chat.top>=m.players.bottom);
+ }
+ const detail=p.locator('.tournament-leader-transfer');a.equal(await detail.getAttribute('open'),null);
+ await detail.locator('summary').click();a.notEqual(await detail.getAttribute('open'),null);a.ok(await p.locator('#leaderTransferSelect').isVisible());
+ a.equal(await p.locator('#participantList .tournament-remove-player').first().evaluate(el=>el.closest('a')===null),true);
+ }finally{await browser.close()}
+});
