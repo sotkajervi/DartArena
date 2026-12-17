@@ -819,8 +819,9 @@ function renderPentathlonTarget(s,queued=[]){
  return label;
 }
 function render(){
- if(!record)return;
- if(!sceneReady)return;
+ // The shared focus layout removes its scoring dock on pagehide. Late
+ // SEER/layout or realtime callbacks must never render into that old scene.
+ if(seerClosed||!record||!sceneReady)return;
  if(isCancelled()){presentCancellation();return}
  const panel=$('ptPanel'),raw=game(),s=preferredPlayerNames?{...raw,players:preferredPlayerNames}:raw,c=s.current;
  panel.hidden=false;
@@ -973,13 +974,13 @@ function render(){
 
 }
 async function refresh(){
- if(!uid||!challenge||!activeMatchId||cancelled)return false;
+ if(seerClosed||!uid||!challenge||!activeMatchId||cancelled)return false;
  if(isCancelled()){presentCancellation();return false}
  const requestedMatch=activeMatchId;
  // Use the existing refresh request to read the authoritative match status.
  // A cancellation changes matches, not the Pentathlon scoring row/version.
  const {data,error}=await db.from('pentathlon_room_tests').select('*,match_status:matches!pentathlon_room_tests_match_id_fkey(status)').eq('match_id',activeMatchId).maybeSingle();
- if(requestedMatch!==activeMatchId)return false;
+ if(seerClosed||requestedMatch!==activeMatchId)return false;
  if(error){msg('Synkronisering feilet: '+error.message,true);return false}
  if(data?.match_status?.status==='cancelled'||isCancelled()){presentCancellation();return false}
  if(!data||!Number.isInteger(data.version)||record&&data.version<record.version)return false;
@@ -1115,22 +1116,22 @@ async function showFinishedResult(matchId){
  }
 }
 function seerContext(){
- if(!sceneReady||!record||!mine()||saving||checkoutPending||pending.length||stage()?.pending?.length||$('ptInput')?.value.trim())return null;
+ if(seerClosed||!sceneReady||!record||!mine()||saving||checkoutPending||pending.length||stage()?.pending?.length||$('ptInput')?.value.trim())return null;
  if(!seerToken||seerToken.version!==record.version||seerToken.matchId!==activeMatchId)seerToken={version:record.version,matchId:activeMatchId,game:game()};
  return {state:seerToken,player:player(),stage:E.STAGES[game().stageIndex].id,...(stage().kind==='x01'?{rest:stage().remaining[player()]}:{})};
 }
 async function mountSeer(){
- if(seerPanel||!window.DartArenaSeerOnlineGames)return;
+ if(seerClosed||seerPanel||!window.DartArenaSeerOnlineGames)return;
  const id=activeMatchId;
  const panel=await window.DartArenaSeerOnlineGames.mountPentathlon({anchor:$('ptX01'),userId:uid,matchId:id,engine:E,context:seerContext,
-   layout(locked){if(seerLocked===locked)return;seerLocked=locked;if(sceneReady&&!isCancelled())render()},
+   layout(locked){if(seerLocked===locked)return;seerLocked=locked;if(!seerClosed&&sceneReady&&!isCancelled())render()},
    async commit(expected,hits){
      if(!seerLocked||seerContext()?.state!==expected||expected.matchId!==activeMatchId)return false;
      const next=window.DartArenaSeerOnlineGames.pentathlonPlan(E,window.DartArenaSeerPentathlon,game(),hits).next;
      return await save('turn',turnState(next),true)===true;
    }
  });
- if(isCancelled()||id!==activeMatchId||game()?.status==='finished'){panel?.stop();return}
+ if(seerClosed||isCancelled()||id!==activeMatchId||game()?.status==='finished'){panel?.stop();return}
  seerPanel=panel;
 }
 async function save(action,next,fromSeer=false){
@@ -1220,7 +1221,12 @@ async function boot(){
  poll=setInterval(()=>{if(activeMatchId&&!document.hidden)refresh()},6000);
 }
 window.addEventListener('focus',()=>{if(seerUncertain&&!saving)void recoverSeer()});
-window.addEventListener('pagehide',()=>{seerClosed=true;clearTimeout(seerRetry);clearInterval(poll);if(channel)db.removeChannel(channel).catch(()=>{})},{once:true});
+window.addEventListener('pagehide',()=>{
+ // Close the scoring lifecycle before the shared media/layout teardown and
+ // SEER stop callbacks. This listener is installed before the scene mounts.
+ seerClosed=true;sceneReady=false;
+ clearTimeout(seerRetry);seerRetry=null;clearInterval(poll);if(channel)db.removeChannel(channel).catch(()=>{});
+},{once:true,capture:true});
 window.addEventListener('dartarena:pentathlon-resume',event=>{
  const matchId=event.detail?.matchId;
  if(!matchId||!/^[-0-9a-f]{36}$/i.test(matchId))return;

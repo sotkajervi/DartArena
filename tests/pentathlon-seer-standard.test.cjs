@@ -51,3 +51,57 @@ test('previous corrections use the safe SEER boundary both before and after the 
   assert.match(js,/classList\.toggle\('seer-online-active',live&&seerLocked\)/);
   assert.match(source('pentathlon-room-test.css'),/body\.pt-online-test\.seer-online-active #focusInputDock #ptSpecial\{display:none!important\}/);
 });
+
+
+test('Pentathlon pagehide prevents late SEER layout callbacks from rendering into a detached dock',async()=>{
+  const js=source('pentathlon-room-test.js');
+  const part=(a,b)=>js.slice(js.indexOf(a),js.indexOf(b,js.indexOf(a)));
+  let layout,resolveMount,stopped=0,lookups=0,handler,options;
+  const ctx={
+    seerClosed:false,sceneReady:true,seerLocked:false,seerPanel:null,
+    seerRetry:7,poll:8,channel:'subscription',record:{state:{status:'playing'}},
+    uid:'u',challenge:{},activeMatchId:'match',cancelled:false,
+    game:()=>({status:'playing'}),mine:()=>true,isCancelled:()=>false,E:{},
+    $:()=>{lookups++;return {}},clearTimeout(){},clearInterval(){},
+    db:{removeChannel:async()=>{}},
+    window:{
+      addEventListener(name,fn,opts){assert.equal(name,'pagehide');handler=fn;options=opts},
+      DartArenaSeerOnlineGames:{mountPentathlon(args){layout=args.layout;return new Promise(resolve=>{resolveMount=resolve})}}
+    }
+  };
+  vm.createContext(ctx);
+  vm.runInContext(part('function render(){','async function refresh(){')+
+    part('async function refresh(){','async function recoverSeer(){')+
+    part('function seerContext(){','async function save(action,next')+
+    part("window.addEventListener('pagehide'","window.addEventListener('dartarena:pentathlon-resume'"),ctx);
+  const mounting=ctx.mountSeer();
+  assert.equal(lookups,1,'mount locates anchor in active scene');
+  assert.equal(options.capture,true);
+  handler();
+  assert.equal(ctx.seerClosed,true);assert.equal(ctx.sceneReady,false);
+  // opponent-focus pagehide has removed #ptSpecial; any attempted DOM access now fails.
+  ctx.$=()=>{throw Error('score dock detached')};
+  layout(true);layout(false);
+  ctx.render();
+  assert.equal(ctx.seerContext(),null);
+  assert.equal(await ctx.refresh(),false);
+  resolveMount({stop(){stopped++;layout(false)}});
+  await mounting;
+  assert.equal(stopped,1,'late SEER mount is disposed');
+  assert.equal(ctx.seerPanel,null);
+});
+
+test('Pentathlon in-flight realtime refresh is ignored after pagehide',async()=>{
+  const js=source('pentathlon-room-test.js');
+  let resolveRead,rendered=0;
+  const original={version:1};
+  const ctx={seerClosed:false,uid:'u',challenge:{},activeMatchId:'match',cancelled:false,
+    isCancelled:()=>false,record:original,pending:[],render(){rendered++},
+    db:{from:()=>({select:()=>({eq:()=>({maybeSingle:()=>new Promise(r=>{resolveRead=r})})})})}};
+  vm.createContext(ctx);
+  vm.runInContext(js.slice(js.indexOf('async function refresh(){'),js.indexOf('async function recoverSeer(){')),ctx);
+  const reading=ctx.refresh();
+  ctx.seerClosed=true;
+  resolveRead({data:{version:2,state:{status:'playing'}}});
+  assert.equal(await reading,false);assert.equal(ctx.record,original);assert.equal(rendered,0);
+});

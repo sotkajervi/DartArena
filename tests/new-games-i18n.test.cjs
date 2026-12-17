@@ -78,7 +78,7 @@ test('Pentathlon result cards translate all seven numbered events and both dialo
  assert.match(onlineTable,/\(i\+1\)\+'\. '\+item\.label/);
  for(const page of ['pentathlon-2p.html','room.html'])assert.match(read(page),/dartarena-i18n\.js\?v=20261216-languageaudit2/);
  assert.match(read('pentathlon-2p.html'),/pentathlon-2p\.js\?v=20261217-emptyrevision1/);
- assert.match(read('room.html'),/pentathlon-room-test\.js\?v=20261217-pentahud1/);
+ assert.match(read('room.html'),/pentathlon-room-test\.js\?v=20261217-pagehide1/);
 });
 
 test('Pentathlon correction to checkout preserves previous visits, computes bonus and rejects later turns',()=>{
@@ -151,7 +151,7 @@ test('online SEER Pentathlon uses existing engine and handles physical busts wit
  assert.match(js,/save\('turn',turnState\(next\),true\)/);
  assert.match(js,/seerLocked\|\|!mine\(\)\|\|saving/);
  assert.ok(h.includes('seer-online-games.js?v=20261217-emptyrevision1'));
- assert.ok(h.indexOf('seer-online-games.js?v=20261217-emptyrevision1')<h.indexOf('pentathlon-room-test.js?v=20261217-pentahud1'));
+ assert.ok(h.indexOf('seer-online-games.js?v=20261217-emptyrevision1')<h.indexOf('pentathlon-room-test.js?v=20261217-pagehide1'));
  assert.match(read('seer-online-games.js'),/defaultEnabled:a\.mediaMode==='digital'/);
 });
 
