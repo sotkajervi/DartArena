@@ -529,8 +529,9 @@ test('Native local 501 against bot: one engine, automatic removal, bot turn isol
   await p.waitForFunction(()=>document.querySelector('#localScore0').textContent==='361');
   const reports=await p.evaluate(async()=>{const a=window.DartArenaSeerCore.createPersistentLogArchive(localStorage,'owner',indexedDB);const logs=await Promise.all((await a.list()).map(s=>a.read(s.id)));return logs.flatMap(s=>window.DartArenaSeerCore.feedbackCandidates(s?.events)).map(e=>e.report)});
   a.equal(reports.length,1);a.equal(reports[0].report_id,visits[0].seerFeedbackRef);a.equal(reports[0].payload.scores[3],60);a.equal(reports[0].payload.manualScores[3],20);a.match(reports[0].payload.dart3,/^test-board_/);
-  // Correction changes the authoritative game token; verify the empty board again before another edit.
-  await p.locator('#saRearm').click();
+  // A previous-visit correction changes the authoritative token but must preserve a verified empty board.
+  await p.waitForFunction(()=>!document.querySelector('#saTile0').disabled&&document.querySelector('#saRearm').hidden);
+  a.equal(await p.evaluate(()=>window.socketCount),1);
   await p.locator('#saPreviousEdit').click();
   await p.locator('#saPreviousDart2').click();
   await p.locator('#saPreviousPicker [data-hit="T20"]').click();
