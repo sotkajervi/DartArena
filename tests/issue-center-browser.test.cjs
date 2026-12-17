@@ -89,3 +89,41 @@ test('report opt-in, opt-out, retry, staff access, download and status in Chromi
  assert.deepEqual(errors,[]);
  }finally{await browser.close()}
 });
+
+
+test('Admin Center groups operations, SEER and developer tools, hides owner sections for admins and fits mobile',async()=>{
+ const fs=require('node:fs'),html=fs.readFileSync(path.join(__dirname,'../admin-center.html'),'utf8').replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,'').replace(/<link\b[^>]*>/gi,'');
+ const browser=await chromium.launch({headless:true});
+ try{
+ const page=await browser.newPage({viewport:{width:1000,height:900}});
+ await page.route('**/*',r=>r.fulfill({contentType:'text/html',body:html}));
+ await page.goto('https://issue.invalid/admin-center.html');
+ await page.evaluate(()=>{
+   window.owner=false;window.lang='no';window.DartArenaI18n={getLanguage:()=>window.lang};
+   window.supabase={};window.DartArenaSupabaseClient={
+    auth:{getSession:async()=>({data:{session:{user:{id:'staff'}}}}),onAuthStateChange(){}},
+    rpc:async n=>({data:n==='is_admin'?true:n==='is_owner'?window.owner:n==='seer_access_mode'?'public':null})
+   };
+   for(const id of ['adminCleanupBtn','adminErrorLogBtn','daIssueAdminBtn']){const b=document.createElement('button');b.id=id;b.textContent=id;document.getElementById('lobbyStatsActions').append(b)}
+ });
+ await page.addScriptTag({path:path.join(__dirname,'../admin-center.js')});
+ await page.locator('#daAdminCenterContent').waitFor({state:'visible'});
+ assert.equal(await page.locator('#daAdminSeerGroup').isVisible(),false);
+ assert.equal(await page.locator('#daAdminDevGroup').isVisible(),false);
+ await page.evaluate(()=>{window.owner=true;window.dispatchEvent(new Event('dartarena:lobby-ready'))});
+ await page.locator('#daAdminSeerGroup').waitFor({state:'visible'});
+ assert.equal(await page.locator('#daAdminDevGroup').isVisible(),true);
+ await page.locator('[data-seer-mode=public][aria-pressed=true]').waitFor();
+ assert.equal(await page.locator('[data-seer-mode=public]').isDisabled(),true);
+ assert.equal(await page.locator('#daAdminSeerGroup #daSeerHistoryLink').count(),1);
+ assert.equal(await page.locator('#daAdminSeerGroup #daSeerPerformanceLink').count(),1);
+ const positions=await Promise.all(['#daIssueAdminBtn','#adminErrorLogBtn','#adminCleanupBtn'].map(id=>page.locator(id).boundingBox()));
+ assert.ok(positions[0].y<positions[1].y&&positions[1].y<positions[2].y);
+ await page.evaluate(()=>{window.lang='en';document.dispatchEvent(new Event('dartarena:languagechange'))});
+ assert.equal(await page.locator('#daAdminOperationsHeading').textContent(),'Operations and troubleshooting');
+ await page.setViewportSize({width:390,height:844});
+ assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+ const sections=await page.locator('.admin-center-group').evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().top));
+ assert.ok(sections.every((y,i)=>!i||y>sections[i-1]));
+ }finally{await browser.close()}
+});

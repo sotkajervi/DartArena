@@ -4,14 +4,14 @@ const w=window,d=document,button=d.getElementById('daAdminCenterBtn'),panel=d.ge
 if((!button&&!panel)||!w.supabase)return;
 const db=w.DartArenaSupabaseClient||(w.DartArenaSupabaseClient=w.supabase.createClient('https://jqpxlbhwvskhjbqrbidk.supabase.co','sb_publishable_aqx1Q36C3cznImJ5KMDk3w_I1uUTHQK'));
 const performanceLink=d.getElementById('daSeerPerformanceLink'),historyLink=d.getElementById('daSeerHistoryLink');
-const fxLink=d.getElementById('daFxStudioLink');
+const fxLink=d.getElementById('daFxStudioLink'),seerGroup=d.getElementById('daAdminSeerGroup'),devGroup=d.getElementById('daAdminDevGroup');
 const seerControl=d.getElementById('daSeerAccessControl'),seerStatus=d.getElementById('daSeerAccessStatus');
 const seerButtons=Array.from(seerControl?.querySelectorAll('[data-seer-mode]')||[]);
 let seerMode=null,seerBusy=false,seerOwner=false;
 const setSeerButtons=()=>seerButtons.forEach(b=>{b.disabled=!seerOwner||seerBusy||!seerMode||b.dataset.seerMode===seerMode;b.setAttribute('aria-pressed',String(b.dataset.seerMode===seerMode))});
 let serial=0,verifiedUser=null,pending=null;
 const tr=(no,en)=>w.DartArenaI18n?.getLanguage()==='en'?en:no;
-function hide(){seerOwner=false;seerMode=null;if(seerControl)seerControl.hidden=true;setSeerButtons();verifiedUser=null;if(fxLink)fxLink.hidden=true;if(performanceLink)performanceLink.hidden=true;if(historyLink)historyLink.hidden=true;if(button)button.hidden=true;if(panel)panel.hidden=true;}
+function hide(){if(seerGroup)seerGroup.hidden=true;if(devGroup)devGroup.hidden=true;seerOwner=false;seerMode=null;if(seerControl)seerControl.hidden=true;setSeerButtons();verifiedUser=null;if(fxLink)fxLink.hidden=true;if(performanceLink)performanceLink.hidden=true;if(historyLink)historyLink.hidden=true;if(button)button.hidden=true;if(panel)panel.hidden=true;}
 async function readSeerMode(token){
  if(!seerControl||!seerOwner)return;
  try{const {data,error}=await db.rpc('seer_access_mode');if(token!==serial||!seerOwner)return;if(error||!['owner_only','pilot','public'].includes(data))throw Error('Unavailable');seerMode=data;seerStatus.textContent=({owner_only:tr('Nødstopp aktiv · kun Owner','Emergency stop · Owner only'),pilot:tr('Pilotmodus · Public Beta stengt','Pilot mode · Public Beta closed'),public:tr('Public Beta åpen','Public Beta open')})[data]}
@@ -46,6 +46,7 @@ async function check(expectedUser){
   if(a.error||o.error||(a.data!==true&&o.data!==true)){hide();if(status)status.textContent=tr('Tilgang krever Admin eller Owner.','Admin or Owner access is required.');return;}
   verifiedUser=userId;
   seerOwner=o.data===true;if(seerControl){seerControl.hidden=!seerOwner;if(seerOwner)void readSeerMode(token);else{seerMode=null;setSeerButtons()}}
+  if(seerGroup)seerGroup.hidden=o.data!==true;if(devGroup)devGroup.hidden=o.data!==true;
   if(fxLink)fxLink.hidden=o.data!==true;
   if(performanceLink)performanceLink.hidden=o.data!==true;if(historyLink){historyLink.hidden=o.data!==true;historyLink.textContent=tr('SEER-historikk','SEER history');}
   if(button)button.hidden=false;
@@ -60,6 +61,9 @@ w.addEventListener('dartarena:lobby-entered',refresh);
 w.addEventListener('dartarena:lobby-ready',refresh);
 w.addEventListener('dartarena:lobby-left',()=>{serial++;pending=null;hide()});
 db.auth.onAuthStateChange((event)=>{if(event==='SIGNED_OUT'){serial++;pending=null;hide();if(panel)w.location.replace('index.html');}else setTimeout(refresh,0)});
-d.addEventListener('dartarena:languagechange',()=>{if(panel&&panel.hidden)refresh()});
+const groupHeadings=Array.from(d.querySelectorAll?.('[data-admin-heading-en]')||[]).map(el=>({el,no:el.textContent,en:el.dataset.adminHeadingEn}));
+function updateGroupHeadings(){for(const {el,no,en} of groupHeadings)el.textContent=tr(no,en)}
+updateGroupHeadings();
+d.addEventListener('dartarena:languagechange',()=>{updateGroupHeadings();if(panel&&panel.hidden)refresh()});
 refresh();
 })();
