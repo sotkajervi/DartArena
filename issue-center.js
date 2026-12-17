@@ -223,7 +223,7 @@
           if(r.handled_at)box.append(el('p',tr('Sist behandlet: ','Last handled: ')+new Date(r.handled_at).toLocaleString()+' · '+r.handled_by,'da-issue-muted'));
           const s=el('select');for(const [v,no,eng] of playerStates){const o=el('option',tr(no,eng));o.value=v;s.append(o)}s.value=r.status;
           const n=el('textarea');n.rows=3;n.maxLength=2000;n.value=r.internal_note||'';n.placeholder=tr('Internt notat','Internal note');const msg=el('p');msg.setAttribute('role','status');
-          const save=btn(tr('Lagre','Save'),async()=>{save.disabled=true;try{const {data,error}=await c.from('player_reports').update({status:s.value,internal_note:n.value}).eq('id',id).select('id');if(error||!data?.length)throw Error();await load()}catch{msg.textContent=tr('Kunne ikke lagre.','Unable to save.');save.disabled=false}});
+          const save=btn(tr('Lagre','Save'),async()=>{save.disabled=true;try{const {data,error}=await c.from('player_reports').update({status:s.value,internal_note:n.value}).eq('id',id).select('id');if(error||!data?.length)throw Error();w.dispatchEvent(new Event('dartarena:admin-counts-changed'));await load()}catch{msg.textContent=tr('Kunne ikke lagre.','Unable to save.');save.disabled=false}});
           box.append(s,n,save,msg);
         }catch{box.textContent=tr('Kunne ikke åpne rapport.','Unable to open report.')}
       }
@@ -238,7 +238,7 @@
           }));else box.append(el('p',tr('Ingen diagnostikk vedlagt.','No diagnostics attached.')));
           const s=el('select');for(const [v,no,eng] of [['new','Ny','New'],['investigating','Undersøkes','Investigating'],['resolved','Løst','Resolved']]){const o=el('option',tr(no,eng));o.value=v;s.append(o)}s.value=r.status;
           const n=el('textarea');n.rows=3;n.maxLength=2000;n.value=r.internal_note||'';n.placeholder=tr('Internt notat','Internal note');const msg=el('p');msg.setAttribute('role','status');
-          const save=btn(tr('Lagre','Save'),async()=>{save.disabled=true;try{const {data,error}=await c.from('issue_reports').update({status:s.value,internal_note:n.value}).eq('id',id).select('id');if(error||!data?.length)throw Error();await load()}catch{msg.textContent=tr('Kunne ikke lagre.','Unable to save.');save.disabled=false}});
+          const save=btn(tr('Lagre','Save'),async()=>{save.disabled=true;try{const {data,error}=await c.from('issue_reports').update({status:s.value,internal_note:n.value}).eq('id',id).select('id');if(error||!data?.length)throw Error();w.dispatchEvent(new Event('dartarena:admin-counts-changed'));await load()}catch{msg.textContent=tr('Kunne ikke lagre.','Unable to save.');save.disabled=false}});
           box.append(s,n,save,msg);
         }catch{box.textContent=tr('Kunne ikke åpne rapport.','Unable to open report.')}
       }
