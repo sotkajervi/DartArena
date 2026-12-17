@@ -5,36 +5,7 @@
   const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   let box=null,loadSerial=0,filter='all',reviewFilter='open';
   const date=t=>new Date(t).toLocaleString('nb-NO');
-  function classify(message){
-    if(/^X01 score: invalid_(score|checkout)(?:\s|$)/.test(message))return 'input';
-    if(/^X01 score: (stale_server_state|entry_invalidated|stale_input|turn_not_current|checkout_state_changed)(?:\s|$)/.test(message))return 'sync';
-    return 'system';
-  }
-  function groupRows(rows){
-    const groups=new Map(),bursts=new Map();
-    const sorted=[...rows].sort((a,b)=>Date.parse(a.created_at)-Date.parse(b.created_at));
-    for(const r of sorted){
-      const identity=[r.user_id||r.username||'',r.match_id||'',r.page||''];
-      const resource=/^Ressursfeil: (SCRIPT|LINK)$/.test(r.message||'');
-      const at=Date.parse(r.created_at);
-      let key=JSON.stringify([...identity,r.message||'',r.source||'',r.line_no||null]);
-      if(resource&&Number.isFinite(at)&&(r.user_id||r.username)){
-        const scope=JSON.stringify(identity);
-        let burst=bursts.get(scope);
-        if(!burst||at-burst.first>10000){
-          burst={first:at,key:JSON.stringify(['resource',...identity,r.id])};bursts.set(scope,burst);
-        }
-        key=burst.key;
-      }
-      let g=groups.get(key);
-      if(!g){g={...r,count:0,first:r.created_at,last:r.created_at,events:[],type:classify(r.message||''),resource};groups.set(key,g)}
-      g.count++;g.events.push(r);g.last=r.created_at;
-    }
-    for(const g of groups.values()){
-      if(g.resource&&g.count>1){g.resourceCount=new Set(g.events.map(e=>e.source||e.message)).size;g.message='Ressursfeil: sidelasting · '+g.resourceCount+' ulike ressurser'}
-    }
-    return [...groups.values()].sort((a,b)=>Date.parse(b.last)-Date.parse(a.last));
-  }
+  const {groupRows,errorRows}=window.DartArenaAdminCounts;
   function renderRows(list,rows,filter){
     const open=rows.filter(r=>!r.reviewed),reviewed=rows.filter(r=>r.reviewed);
     const selected=reviewFilter==='open'?open:reviewFilter==='reviewed'?reviewed:rows;
@@ -57,22 +28,15 @@
         const {data:admin,error:authError}=await db.rpc('is_admin');if(serial!==loadSerial||authError||admin!==true)throw Error('Adminrettigheter kreves.');
         const {error}=await db.from('client_error_reviews').insert(ids.map(log_id=>({log_id})));
         if(error&&error.code!=='23505')throw error;
-        if(serial===loadSerial)await load();
+        window.dispatchEvent(new Event('dartarena:admin-counts-changed'));if(serial===loadSerial)await load();
       }catch{if(serial===loadSerial){b.disabled=false;b.textContent='Kunne ikke markere – prøv igjen'}}
     };
   }
   async function load(){
     const serial=++loadSerial,list=box.querySelector('[data-list]'),filters=box.querySelector('[data-error-filters]'),reviewFilters=box.querySelector('[data-review-filters]');
     filters.replaceChildren();reviewFilters.replaceChildren();list.innerHTML='<p class="muted">Laster…</p>';
-    const {data,error}=await db.rpc('admin_recent_client_errors',{p_limit:100});
+    let rows;try{rows=await errorRows(db)}catch{if(serial===loadSerial)list.textContent='Kunne ikke hente feillogg eller behandlingsstatus.';return}
     if(serial!==loadSerial)return;
-    if(error){list.textContent='Kunne ikke hente feillogg.';return}
-    const rows=data||[];
-    const ids=rows.map(r=>r.id);
-    const reviews=ids.length?await db.from('client_error_reviews').select('log_id').in('log_id',ids):{data:[]};
-    if(serial!==loadSerial)return;
-    if(reviews.error){list.textContent='Kunne ikke hente behandlingsstatus.';return}
-    const done=new Set((reviews.data||[]).map(r=>String(r.log_id)));for(const r of rows)r.reviewed=done.has(String(r.id));
     reviewFilters.replaceChildren(...[['open','Ubehandlet'],['reviewed','Behandlet'],['all','Alle statuser']].map(([id,label])=>{
       const b=document.createElement('button');b.type='button';b.className='outline';b.textContent=label;b.setAttribute('aria-pressed',String(id===reviewFilter));
       b.onclick=()=>{reviewFilter=id;for(const item of reviewFilters.children)item.setAttribute('aria-pressed',String(item===b));renderRows(list,rows,filter)};return b;
