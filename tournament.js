@@ -12,13 +12,16 @@ let tournament=null;
 let members=[];
 let names={};
 let tournamentShownNames={};
+let tournamentMatchNames={};
+function tournamentMatchDisplayName(uid){return tournamentMatchNames[uid]||names[uid]||'Spiller'}
 function tournamentDisplayName(uid,fallback='Spiller'){
   return tournamentShownNames[uid]||names[uid]||fallback;
 }
-async function resolveTournamentNames(ids){
+async function resolveTournamentNames(ids,{matchNames=false}={}){
   const players=[...new Set(ids.filter(uid=>uid&&uid!==AI_RIVAL_ID&&names[uid]))].map(id=>({id,username:names[id]}));
   if(!players.length||!window.DartArenaProfileLink?.resolve)return;
   Object.assign(tournamentShownNames,await window.DartArenaProfileLink.resolve(db,players));
+  if(matchNames)Object.assign(tournamentMatchNames,await window.DartArenaProfileLink.resolve(db,players,{singleName:true}));
 }
 function renderParticipantRows(rows){
   return rows.map(x=>{
@@ -628,7 +631,7 @@ async function loadGroupLobby(){
     const {data:p}=await db.from('profiles').select('id,username').in('id',missing);
     Object.assign(names,Object.fromEntries((p||[]).map(x=>[x.id,x.username])));
   }
-  await resolveTournamentNames([...userIds,...matches.flatMap(m=>[m.player1_id,m.player2_id])]);
+  await resolveTournamentNames([...userIds,...matches.flatMap(m=>[m.player1_id,m.player2_id])],{matchNames:true});
   const groupAvgs=await groupMatchAverages(matches);
   for(const match of matches){
     match._player1_avg=groupAvgs.get(`${match.id}:${match.player1_id}`)??null;
@@ -674,9 +677,9 @@ async function loadGroupLobby(){
 }
 
 function matchHtml(m){
-  const playerLabel=uid=>'<span class="da-role-player" data-no-i18n data-user-id="'+esc(uid||'')+'">'+esc(tournamentDisplayName(uid))+'</span>';
-  const p1=m.player1_id===AI_RIVAL_ID?'<span style="color:#00eaf4">'+esc(tournamentDisplayName(AI_RIVAL_ID,'AI Rival'))+'</span>':playerLabel(m.player1_id);
-  const p2=m.player2_id===AI_RIVAL_ID?'<span style="color:#00eaf4">'+esc(tournamentDisplayName(AI_RIVAL_ID,'AI Rival'))+'</span>':playerLabel(m.player2_id);
+  const playerLabel=uid=>{const name=tournamentMatchDisplayName(uid);return '<span class="da-role-player group-match-name" data-no-i18n data-user-id="'+esc(uid||'')+'" title="'+esc(name)+'">'+esc(name)+'</span>'};
+  const p1=m.player1_id===AI_RIVAL_ID?'<span class="group-match-name" style="color:#00eaf4" title="'+esc(tournamentDisplayName(AI_RIVAL_ID,'AI Rival'))+'">'+esc(tournamentDisplayName(AI_RIVAL_ID,'AI Rival'))+'</span>':playerLabel(m.player1_id);
+  const p2=m.player2_id===AI_RIVAL_ID?'<span class="group-match-name" style="color:#00eaf4" title="'+esc(tournamentDisplayName(AI_RIVAL_ID,'AI Rival'))+'">'+esc(tournamentDisplayName(AI_RIVAL_ID,'AI Rival'))+'</span>':playerLabel(m.player2_id);
   const done=['finished','wo'].includes(m.status);
   const live=m.status==='live';
   const score=live
