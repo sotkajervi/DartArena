@@ -31,7 +31,7 @@ test('Sign-out while About is open does not acknowledge or change another accoun
 test('Registration and translations are wired without changing login password policy or CAPTCHA',()=>{
  const j=read('app.js'),h=read('index.html'),i=read('dartarena-i18n.js');new vm.Script(j);new vm.Script(i);
  a.match(j,/nickname_signup:true,da_welcome_v1:true,da_signup_language:/);a.match(j,/welcomePending:s\.user\.user_metadata\?\.da_welcome_v1===true/);
- a.ok(h.indexOf('dartarena-welcome.js?v=20261215-welcome1')<h.indexOf('app.js?v=20261215-welcome1'));
+ a.ok(h.indexOf('dartarena-welcome.js?v=20261215-welcome1')<h.indexOf('app.js?v=20261217-challengename1'));
  a.match(h,/id="daAboutBtn"/);a.match(h,/data-da-first-language="en"><strong>ENG/);
  for(const k of ['Minst 8 tegn','Oppretter…','Logger inn…','Bruk minst 8 tegn i passordet.','Konto opprettet. Sjekk e-posten din for bekreftelse.','Om DartArena'])a.ok(i.includes(JSON.stringify(k)+':'));
 });
