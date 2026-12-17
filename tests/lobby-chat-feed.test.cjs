@@ -146,3 +146,21 @@ test('main and tournament chat use shared display preferences and refresh previo
  assert.match(js,/sender\.setAttribute\('data-no-i18n',''\)/);
  assert.doesNotMatch(js,/tournamentPage&&window\.DartArenaProfileLink/);
 });
+
+test('both chat surfaces have clickable oval author names with consistent role colors',()=>{
+ const read=name=>fs.readFileSync(path.join(__dirname,'..',name),'utf8');
+ const js=read('lobby-chat.js'),css=read('lobby-chat.css'),social=read('lobby-social.css');
+ assert.ok(js.includes("const sender=document.createElement('a')"));
+ assert.ok(js.includes("sender.href='player.html?id='+encodeURIComponent(row.sender_id)"));
+ assert.ok(js.includes("sender.rel='noopener noreferrer'"));
+ assert.ok(js.includes("sender.textContent=names[row.sender_id]"));
+ for(const styles of [css,social]){
+  for(const [role,color] of [['owner','#00eaf4'],['admin','#ff9f43'],['user','#fff']]){
+   assert.ok(styles.includes('.dart-chat-role-'+role+' .dart-chat-author{color:'+color+'!important}'));
+  }
+ }
+ assert.ok(css.includes('padding:2px 10px;border-radius:999px'));
+ assert.ok(css.includes('a.dart-chat-author:visited'));
+ assert.ok(css.includes('a.dart-chat-author:focus-visible'));
+ for(const page of ['index.html','tournament.html'])assert.ok(read(page).includes('lobby-chat.js?v=20261217-chatpills1'));
+});
