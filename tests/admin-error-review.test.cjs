@@ -3,7 +3,7 @@ const source=fs.readFileSync('admin-error-log.js','utf8');
 function harness({admin=true}={}){
  const inserted=[],buttons=[];
  const db={auth:{getSession:async()=>({data:{session:{user:{id:'fixture'}}}}),onAuthStateChange(){}},rpc:async()=>({data:admin}),from(table){a.equal(table,'client_error_reviews');return{insert:async rows=>{inserted.push(...rows);return{error:{code:'test-stop'}}}}}};
- const window={supabase:{},DartArenaSupabaseClient:db};
+ const window={supabase:{},DartArenaSupabaseClient:db,DartArenaAdminCounts:require('../admin-notification-counts.js')};
  const code=source.replace('  boot().catch(()=>{});','  window.testReview={renderRows,groupRows,setReview:v=>{reviewFilter=v}};');
  a.notEqual(code,source);vm.runInNewContext(code,{window,Date});
  const list={html:'',set innerHTML(v){this.html=v;buttons.splice(0);for(const m of v.matchAll(/data-review-group="(\d+)"/g))buttons.push({dataset:{reviewGroup:m[1]}})},querySelectorAll:()=>buttons};
@@ -22,4 +22,10 @@ test('mark only selected unreviewed log IDs and recheck admin permission',async(
 });
 test('diagnostic text remains escaped',()=>{
  const h=harness();h.api.renderRows(h.list,[row(1,false,'<img src=x onerror=alert(1)>')],'all');a.ok(h.list.html.includes('&lt;img'));a.ok(!h.list.html.includes('<img src=x'));
+});
+
+test('Admin Center loads the shared error grouping module before the review controller',()=>{
+ const html=fs.readFileSync('admin-center.html','utf8');
+ const shared=html.indexOf('src="admin-notification-counts.js?'),review=html.indexOf('src="admin-error-log.js?');
+ a.ok(shared>=0&&review>shared,'shared module must load before error review');
 });
