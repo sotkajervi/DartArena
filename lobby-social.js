@@ -106,7 +106,7 @@
     chat.setAttribute('aria-labelledby','daSocialChatTab');
     if(!doc.querySelector('link[data-dartarena-social-css]')){
       const style=doc.createElement('link');
-      style.rel='stylesheet';style.href='lobby-social.css?v=20261127-tag-gap2';
+      style.rel='stylesheet';style.href='lobby-social.css?v=20261217-chatpills1';
       style.dataset.dartarenaSocialCss='1';
       doc.head.appendChild(style);
     }
