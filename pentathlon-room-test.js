@@ -473,6 +473,7 @@ function renderPentathlonThrows(s,c){
  box.hidden=s.status==='finished';
  const entries=(c.entries||[]).map((entry,index)=>({...entry,id:index}));
  const own=entries.filter(t=>t.player===player());
+ window.DartArenaThrowLogUI?.orderRows?.(box,player()===0);
  const other=entries.filter(t=>t.player!==player());
  const editable=new Set(s.status==='playing'?
    (c.kind==='x01'?own.filter(t=>t.type==='visit'&&!t.checkout):

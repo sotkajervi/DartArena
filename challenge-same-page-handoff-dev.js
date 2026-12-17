@@ -117,7 +117,7 @@
          await script('match-microphone.js?v=20261201-mic-sidebar1');
          await script('dartarena-dialog.js?v=20261027-correction2');
          await script('cancelled-match-modal.js?v=20261103-tournament-return3');
-         await script('throw-log.js?v=20261125-score-roll1');
+         await script('throw-log.js?v=20261125-score-roll1-warmthrow1');
          await script('match-media-router.js?v=20261216-readyretry1');
          const test=window.DartArenaPentathlonMatchTest;
          if(typeof test?.enter!=='function')throw Error('Pentathlon-spillmotoren er ikke lastet');
@@ -152,7 +152,7 @@
           'x01-stable-sidebar.js?v=20261104-measure1',
          'dartarena-dialog.js?v=20261027-correction2',
          'cancelled-match-modal.js?v=20261103-tournament-return3',
-         'throw-log.js?v=20261125-score-roll1',
+         'throw-log.js?v=20261125-score-roll1-warmthrow1',
          'manual-darts.js?v=20261215-dartbydart1',
          'set-engine.js?v=20261215-dartbydart1-emptybust1',
          'x01-leg-starter-marker.js?v=20261125-live-starter1',

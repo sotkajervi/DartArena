@@ -75,7 +75,7 @@
          'opponent-focus.js?v=20261026-owncam-pip1',
          'dartarena-dialog.js?v=20261027-correction2',
          'cancelled-match-modal.js?v=20261103-tournament-return3',
-         'throw-log.js?v=20261125-score-roll1',
+         'throw-log.js?v=20261125-score-roll1-warmthrow1',
          'manual-darts.js?v=20261215-dartbydart1',
          'set-engine.js?v=20261215-dartbydart1-emptybust1',
          'x01-leg-starter-marker.js?v=20261125-live-starter1',
