@@ -118,3 +118,31 @@ test('both chat pages bust caching for fixed timestamps, moderation and styles',
  recent(chat,/lobby-chat\.css\?v=(\d{8})-[\w-]+/);
  recent(social,/lobby-social\.css\?v=(\d{8})-[\w-]+/);
 });
+
+
+test('main and tournament chat use shared display preferences and refresh previously loaded names',async()=>{
+ const vm=require('node:vm'),profile=require('../profile-name-link.js');
+ const js=fs.readFileSync(path.join(__dirname,'../lobby-chat.js'),'utf8');
+ const ids=['10000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000002','10000000-0000-4000-8000-000000000003'];
+ const people=ids.map((id,i)=>({id,username:'Nick'+i}));
+ const details=ids.map((id,i)=>({user_id:id,full_name:'Full Name '+i,display_mode:['full','nick','both'][i]}));
+ for(const tournamentPage of [false,true]){
+   let reads=0;
+   const ctx={tournamentPage,window:{DartArenaProfileLink:profile},console,
+     db:{from(table){return {select(){return {async in(_key,batch){reads++;return {data:(table==='profiles'?people:details).filter(p=>batch.includes(p.id||p.user_id))}}}}}}}};
+   vm.createContext(ctx);
+   vm.runInContext(js.slice(js.indexOf('  const names='),js.indexOf('  const roles='))+
+     js.slice(js.indexOf('  async function ensureNames('),js.indexOf('  async function refreshVisibleNames('))+
+     'this.getName=id=>names[id];',ctx);
+   assert.equal(await ctx.ensureNames(ids,{fresh:true}),true);
+   assert.equal(ctx.getName(ids[0]),details[0].display_mode==='full'?'Full Name 0':'Nick0');
+   assert.equal(ctx.getName(ids[1]),'Nick1');
+   assert.equal(ctx.getName(ids[2]),'Full Name 2 «Nick2»');
+   const before=reads;assert.equal(await ctx.ensureNames(ids),false);assert.equal(reads,before);
+   details[0].display_mode=details[0].display_mode==='full'?'nick':'full';
+   assert.equal(await ctx.ensureNames(ids,{fresh:true}),true);
+   assert.equal(ctx.getName(ids[0]),details[0].display_mode==='full'?'Full Name 0':'Nick0');
+ }
+ assert.match(js,/sender\.setAttribute\('data-no-i18n',''\)/);
+ assert.doesNotMatch(js,/tournamentPage&&window\.DartArenaProfileLink/);
+});
