@@ -522,8 +522,20 @@
  // Local X01 hosts keep their existing game engine, bot scheduler and replay
  // callbacks. The selected camera implementation is decided before either
  // panel mounts, so there is never a second live socket.
+ const localEnginePinKey=(account,modeKey)=>'dartarena-seer-engine-match-v1:'+account.userId+':'+(modeKey||'dartarena-seer-local-501-mode-v1');
+ function pinnedEngine(account,modeKey,match){
+   if(!match?.id||match.status!=='playing'||account?.isOwner!==true||!account.scoreEngine)return account?.scoreEngine;
+   try{const saved=JSON.parse(localStorage.getItem(localEnginePinKey(account,modeKey))||'null');if(saved?.match===match.id&&['helper','scorev2'].includes(saved.engine))return saved.engine}catch{}
+   // A restored match without a V2 pin predates the pilot; don't change its engine.
+   return 'helper';
+ }
+ function pinEngine(account,modeKey,match){
+   if(account?.isOwner!==true||!account.scoreEngine||!match?.id||match.status!=='playing')return;
+   try{localStorage.setItem(localEnginePinKey(account,modeKey),JSON.stringify({match:match.id,engine:account.scoreEngine}))}catch{}
+ }
  function mountPreferred(options){
    const {setup,panel,format,current}=options;
+   const restored=current();
    const toggle=setup.querySelector('#seer501Toggle'),hint=setup.querySelector('#seer501SetupHint');
    const tournament=String(options.modeKey||'').includes('tournament-mode:')||new URLSearchParams(location.search).has('tournamentAiMatch');
    if(tournament&&options.tournamentValidated!==true)return mount(options);
@@ -538,7 +550,8 @@
    window.addEventListener('pagehide',()=>{closed=true},{once:true});
    Promise.resolve().then(()=>(window.DartArenaSeerAccount.loadPlayer||window.DartArenaSeerAccount.load)()).then(a=>{
      if(closed)return;
-     let helper=!!a?.board&&a.isOwner===false;try{helper=helper||!!a?.board&&localStorage.getItem('dartarena-seer-native-helper-v1:'+a.userId)==='helper'}catch{}
+     if(a?.isOwner===true&&a.scoreEngine)a={...a,scoreEngine:pinnedEngine(a,options.modeKey,restored)};
+     let helper=!!a?.board&&(a.isOwner===false||a.isOwner===true&&['helper','scorev2'].includes(a.scoreEngine));try{helper=helper||!!a?.board&&localStorage.getItem('dartarena-seer-native-helper-v1:'+a.userId)==='helper'}catch{}
      nativeChosen=helper;
      if(helper)controller=mountNativeX01(options,a);
      else {
@@ -550,7 +563,7 @@
          if(manual&&resume){manual.before(b);const sync=()=>{b.hidden=!manual.hidden||resume.hidden};const observer=new MutationObserver(sync);observer.observe(manual,{attributes:true,attributeFilter:['hidden']});observer.observe(resume,{attributes:true,attributeFilter:['hidden']});sync();window.addEventListener('pagehide',()=>observer.disconnect(),{once:true})}
        }
      }
-     if(helper&&a.isOwner!==false)switchButton(a,true);
+     if(helper&&a.isOwner!==false&&!a.scoreEngine)switchButton(a,true);
      if(queuedStart)controller.startSelected();
      controller.sync();
    }).catch(()=>{if(!closed&&!controller&&!nativeChosen)controller=mount(options);else if(nativeChosen){panel.hidden=true;options.manual(true);console.warn('Native local SEER unavailable; manual scoring remains active')}});
@@ -569,7 +582,7 @@
    function read(s){try{const m=JSON.parse(localStorage.getItem(modeKey)||'null');return m?.match===s.id&&m.user===account.userId&&['seer','manual','unused'].includes(m.mode)?m.mode:null}catch{return null}}
    function refreshSetup(){
      setup.hidden=revoked||!supportsFormat(format.value);toggle.disabled=revoked||!supportsFormat(format.value);toggle.checked=!toggle.disabled&&setupChoice;
-     hint.textContent=account.isOwner===false?tr('SEER kobler til ved kampstart.','SEER connects when the match starts.'):tr('Payload Helper: tilkobling ved kampstart.','Payload Helper: connects when the match starts.');
+     hint.textContent=account.isOwner===false?tr('SEER kobler til ved kampstart.','SEER connects when the match starts.'):account.scoreEngine==='scorev2'&&!tournamentValidated?tr('ScoreV2 (test): tilkobling ved kampstart.','ScoreV2 (pilot): connects when the match starts.'):tr('Payload Helper: tilkobling ved kampstart.','Payload Helper: connects when the match starts.');
    }
    function preview(frame){
      for(let i=0;i<2;i++){const el=$('saRest'+i);if(!el)continue;el.hidden=!frame||frame.context.player!==i;if(el.hidden){el.textContent='';delete el.dataset.kind;continue}
@@ -635,7 +648,7 @@
      const s=current();updateMatchLog();
      if(revoked){panel.hidden=true;manual(true);return}
      if(!s||!supportsMatch(s)){if(enabled)host?.stop();panel.hidden=true;manual(true);return}
-     if(s.id!==matchId){matchId=s.id;selectedMode=read(s);cancelEdit();ensureHost();if(s.status!=='finished'&&(selectedMode==='seer'||selectedMode===null&&autoStartDefault&&account.defaultEnabled&&s.visits.length===0))host?.connect?.()}
+     if(s.id!==matchId){matchId=s.id;pinEngine(account,modeKey,s);selectedMode=read(s);cancelEdit();ensureHost();if(s.status!=='finished'&&(selectedMode==='seer'||selectedMode===null&&autoStartDefault&&account.defaultEnabled&&s.visits.length===0))host?.connect?.()}
      if(s.status==='finished'&&enabled)host?.stop('match_finished');
      panel.hidden=!(s.status!=='finished'&&(enabled||selectedMode==='seer'||selectedMode==='manual'||toggle.checked||showManualPanel())||s.status==='finished'&&host);
      updatePrevious();

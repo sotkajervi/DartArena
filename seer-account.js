@@ -9,6 +9,17 @@
    const mode=metadata?.[mediaKey];
    return ['manual','seer','digital'].includes(mode)?mode:metadata?.[defaultKey]===true?'seer':'manual';
  }
+ // Private per-device Owner preference. It is read once when a game
+ // mounts; saving it never sends USER_UPDATED to another active match tab.
+ const engineKey=id=>'dartarena-seer-score-engine-v1:'+id;
+ function preferredEngine(account){
+   if(account?.isOwner!==true)return null;
+   try{const value=root.localStorage.getItem(engineKey(account.userId));return ['helper','scorev2'].includes(value)?value:null}catch{return null}
+ }
+ function saveEngine(account,value){
+   if(account?.isOwner!==true||!['helper','scorev2'].includes(value))throw Error('Owner required');
+   root.localStorage.setItem(engineKey(account.userId),value);
+ }
  function client(){return root.DartArenaSupabaseClient||(root.DartArenaSupabaseClient=root.supabase?.createClient('https://jqpxlbhwvskhjbqrbidk.supabase.co','sb_publishable_aqx1Q36C3cznImJ5KMDk3w_I1uUTHQK'))}
  async function loadAccount(playerAccess=false){
    const db=client();if(!db)return null;
@@ -22,7 +33,7 @@
    }
    const board=data.user.user_metadata?.[key];
    const mediaMode=preferredMode(data.user.user_metadata);
-   return {db,isOwner,userId:data.user.id,board:valid(board)?board:'',defaultEnabled:mediaMode!=='manual',mediaMode};
+   return {db,isOwner,userId:data.user.id,board:valid(board)?board:'',defaultEnabled:mediaMode!=='manual',mediaMode,scoreEngine:preferredEngine({isOwner,userId:data.user.id})};
  }
  // Keep load() Owner-only: existing diagnostic pages depend on this contract.
  const load=()=>loadAccount(false),loadPlayer=()=>loadAccount(true);
@@ -101,9 +112,20 @@
      let epoch=0;
      a.db.auth.onAuthStateChange((event,session)=>{if(event==='SIGNED_OUT'||event==='SIGNED_IN'&&session?.user?.id!==a.userId){epoch++;field.value='';preferred.value='manual';syncChoices();section.hidden=true}});
      $('seerAccountForm').onsubmit=async e=>{e.preventDefault();const ticket=++epoch;$('seerAccountSave').disabled=true;try{const v=await save(a,field.value,preferred.value);if(ticket!==epoch)return;field.value=v;field.type='password';refreshDefault();$('seerAccountStatus').textContent=tr('Lagret.','Saved.')}catch{$('seerAccountStatus').textContent=tr('Kunne ikke lagre. Kontroller ID og innlogging.','Could not save. Check ID and login.')}finally{if(ticket===epoch)$('seerAccountSave').disabled=false}};
+     if(a.isOwner===true){
+       const motor=document.createElement('div'),label=document.createElement('label'),select=document.createElement('select'),note=document.createElement('p'),saveButton=document.createElement('button'),message=document.createElement('p');
+       motor.className='seer-profile-modes';label.className='field';label.textContent=tr('Scoringmotor · Owner','Scoring engine · Owner');
+       select.id='seerAccountEngine';
+       for(const [value,name] of [['helper','PayloadHelper'],['scorev2',tr('ScoreV2 – eksperimentell','ScoreV2 – experimental')]]){const option=document.createElement('option');option.value=value;option.textContent=name;select.append(option)}
+       select.value=a.scoreEngine||'helper';label.append(select);note.className='muted compact';
+       note.textContent=tr('ScoreV2 testes først i lokal X01 og AI Rival. Andre spill bruker PayloadHelper. Gjelder neste nye kamprom på denne enheten; åpne spillrommet på nytt.','ScoreV2 is initially tested in local X01 and AI Rival. Other games use PayloadHelper. Applies to the next newly opened game room on this device; reopen the game room.');
+       saveButton.type='button';saveButton.className='outline';saveButton.textContent=tr('Lagre motorvalg','Save engine choice');message.setAttribute('role','status');
+       saveButton.onclick=async()=>{const ticket=epoch,value=select.value;saveButton.disabled=true;try{const current=await load();if(ticket!==epoch||!current||current.userId!==a.userId)throw Error('Owner required');saveEngine(current,value);message.textContent=tr('Lagret for neste kamprom. Pågående kamper endres ikke.','Saved for the next game room. Active matches are unchanged.')}catch{message.textContent=tr('Kunne ikke lagre motorvalg.','Could not save engine choice.')}finally{if(ticket===epoch)saveButton.disabled=false}};
+       motor.append(label,note,saveButton,message);section.append(motor);
+     }
      section.hidden=false;
    }catch{/* ordinary profile remains available */}
  }
- root.DartArenaSeerAccount=Object.freeze({load,loadPlayer,save,valid,preferredMode,resolveMode,resetPreference});
+ root.DartArenaSeerAccount=Object.freeze({load,loadPlayer,save,valid,preferredMode,preferredEngine,resolveMode,resetPreference});
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',profile,{once:true});else profile();
 })(window);

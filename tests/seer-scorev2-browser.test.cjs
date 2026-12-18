@@ -1,0 +1,85 @@
+'use strict';
+const {test}=require('node:test'),a=require('node:assert/strict'),{chromium}=require('playwright'),fs=require('node:fs');
+const Core=require('../seer-core.js');
+function event(id,revision,status='throwing',segments=['T20'],extra={}){
+ const darts=segments.map((segment,i)=>{const hit=segment==='BULL'?'D25':segment==='25'?'S25':segment;
+  return {number:i+1,segment,score:Core.points(hit),base_score:segment==='BULL'?50:segment==='25'?25:segment==='MISS'?0:Number(segment.slice(1)),multiplier:segment==='BULL'||segment==='25'?1:segment==='MISS'?0:{S:1,D:2,T:3}[segment[0]],throw_id:'board_capture'+i};
+ });
+ return {schema_version:1,board_id:'board',turn_id:id,revision,status,reason:status==='ended'?'reset':status==='collecting'?'hand_detected':'dart',synced:true,darts,darts_detected:darts.length,total_score:darts.reduce((n,d)=>n+d.score,0),...extra};
+}
+test('Owner ScoreV2 pilot consumes only V2, commits latest ended visit once, reviews ambiguity, handles faults',async()=>{
+ const browser=await chromium.launch({headless:true,...(process.env.LOCAL_CHROMIUM?{executablePath:process.env.LOCAL_CHROMIUM}:{})});
+ try{
+  const p=await browser.newPage(),errors=[];p.on('pageerror',e=>errors.push(e.message));
+  await p.route('https://dartarena.test/**',r=>r.fulfill({contentType:'text/html',body:'<div id="panel"></div>'}));
+  await p.goto('https://dartarena.test/local-head-to-head.html');
+  await p.addScriptTag({content:fs.readFileSync('seer-core.js','utf8')});
+  await p.addScriptTag({content:fs.readFileSync('seer-live-501.js','utf8')});
+  await p.evaluate(()=>{
+   const handlers={};let state={},rest=501;
+   window.SeerVisit={};window.SeerTrackingV2={};window.DartArenaDialog={confirm:async()=>true};
+   window.io=()=>({on:(n,f)=>{handlers[n]=f},emit:()=>{},connect:()=>handlers.connect(),disconnect(){},removeAllListeners(){}});
+   window.fire=(n,v)=>handlers[n]?.(v);window.hasHandler=n=>!!handlers[n];
+   window.commits=[];window.preview=null;window.locked=false;
+   const db={auth:{onAuthStateChange(){}}},account={db,isOwner:true,userId:'owner',board:'board',scoreEngine:'scorev2'};
+   window.DartArenaSeerAccount={loadPlayer:async()=>account};
+   window.setRest=n=>{rest=n;state={};window.panel.sync()};
+   window.panel=window.DartArenaSeerCore.mountVisitPanel({element:document.getElementById('panel'),db,account,context:()=>({state,rest}),layout:v=>window.locked=v,resolveResult:(c,h,t)=>window.DartArenaSeerLive501.removedVisit(c.rest,h,t),commit:async(token,hits)=>{if(token!==state)return false;window.commits.push(hits);state={};return true},renderPreview:v=>window.preview=v,logPrefix:'dartarena-seer-local-rival'});
+  });
+  await p.locator('#saResume').click();
+  await p.waitForFunction(()=>window.hasHandler('scoreV2'));
+  a.equal(await p.evaluate(()=>window.hasHandler('score')),false);
+  const fire=(n,data)=>p.evaluate(([n,data])=>window.fire(n,data),[n,data]);
+  await fire('board_status',{status:'idle',problems:[],board_connected:true,last_calibration_at:Date.now()});
+  await fire('scoreV2',event('old',5,'ended',['S20'],{reason:'snapshot'}));
+  await p.locator('#saRearm').click();
+  await p.waitForFunction(()=>window.preview!==null);
+  await fire('score',[]); // ignored
+  await fire('scoreV2',event('one',1));
+  await fire('scoreV2',event('one',2,'complete',['T20','S19','S5']));
+  a.equal(await p.locator('#saTileHit2').textContent(),'S5');
+  await fire('scoreV2',event('one',1,'throwing',['S1']));
+  a.equal(await p.locator('#saTileHit2').textContent(),'S5');
+  await fire('scoreV2',event('one',3,'collecting',['T20','S19','S5']));
+  a.deepEqual(await p.evaluate(()=>window.commits),[]);
+  const final=event('one',4,'ended',['T20','S19','S1']);
+  await fire('scoreV2',final);await p.waitForFunction(()=>window.commits.length===1);
+  await fire('scoreV2',final);
+  a.deepEqual(await p.evaluate(()=>window.commits),[['T20','S19','S1']]);
+  // No inferred miss: an incomplete visit requires explicit review.
+  await fire('scoreV2',event('two',1,'throwing',['S20'],{synced:false}));
+  await fire('scoreV2',event('two',2,'ended',['S20'],{synced:false}));
+  a.equal(await p.locator('#saSaveEdit').isDisabled(),true);
+  for(const i of [1,2]){await p.locator('#saTile'+i).click();await p.locator('#saPicker [data-hit="MISS"]').click()}
+  await p.locator('#saSaveEdit').click();await p.waitForFunction(()=>window.commits.length===2);
+  a.deepEqual(await p.evaluate(()=>window.commits[1]),['S20','MISS','MISS']);
+  // Terminal double does not need dummy extra darts.
+  await p.evaluate(()=>window.setRest(50));
+  // A changed game token disarms an already armed empty visit; rearm explicitly.
+  await p.locator('#saRearm').click();
+  await fire('scoreV2',event('three',1,'throwing',['BULL']));
+  await fire('scoreV2',event('three',2,'ended',['BULL']));
+  await p.waitForFunction(()=>window.commits.length===3);
+  a.deepEqual(await p.evaluate(()=>window.commits[2]),['D25']);
+  await fire('scoreV2',event('four',1,'throwing',['S20']));
+  await fire('disconnect');
+  a.equal(await p.evaluate(()=>window.locked),false);
+  await fire('scoreV2',event('four',2,'ended',['S20','S20','S20']));
+  a.equal(await p.evaluate(()=>window.commits.length),3);
+  a.deepEqual(errors,[]);
+ }finally{await browser.close()}
+});
+test('Profile motor dropdown is Owner-only and changes local preference without updating auth/match state',async()=>{
+ const browser=await chromium.launch({headless:true,...(process.env.LOCAL_CHROMIUM?{executablePath:process.env.LOCAL_CHROMIUM}:{})});
+ try{
+  for(const owner of [true,false]){
+   const p=await browser.newPage();await p.route('https://dartarena.test/**',r=>r.fulfill({contentType:'text/html',body:'<section id="seerAccountSettings" hidden></section>'}));
+   await p.goto('https://dartarena.test/player.html?id=player');
+   await p.evaluate(owner=>{window.updates=0;window.DartArenaSupabaseClient={rpc:async n=>({data:n==='is_owner'?owner:true}),auth:{getUser:async()=>({data:{user:{id:'player',user_metadata:{seer_board_id:'board'}}}}),updateUser:async()=>{window.updates++;return{data:{user:{id:'player'}}}},onAuthStateChange(){}}}},owner);
+   await p.addScriptTag({content:fs.readFileSync('seer-account.js','utf8')});await p.locator('#seerAccountBoard').waitFor();
+   if(owner){await p.locator('#seerAccountEngine').selectOption('scorev2');await p.getByRole('button',{name:'Lagre motorvalg'}).click();await p.waitForFunction(()=>localStorage.getItem('dartarena-seer-score-engine-v1:player')==='scorev2');a.equal(await p.evaluate(()=>window.updates),0)}
+   else a.equal(await p.locator('#seerAccountEngine').count(),0);
+   await p.close();
+  }
+ }finally{await browser.close()}
+});
