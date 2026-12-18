@@ -1319,7 +1319,7 @@
    const $=buildCompactPanel(element,tr),details=$('saDetails'),dialog=$('saPicker');
    details.open=true;details.querySelector('summary strong').textContent='SEER · ScoreV2';
    $('saDarts').hidden=true;$('saResume').textContent=tr('Koble til ScoreV2','Connect ScoreV2');
-   $('saRearm').textContent=tr('Skiven er tom – Start','Board empty – Start');
+   $('saRearm').textContent='Start!';$('saRearm').title=tr('Start når skiven er helt tom.','Start when the board is completely empty.');
    $('saSaveEdit').textContent=tr('Bekreft og registrer score','Confirm and submit score');
    const gate=createScoreV2Gate(),log=[];
    let socket=null,epoch=0,connecting=false,online=false,health=null,armed=false,bound=null,frame=null,overrides=[null,null,null],review=false,busy=false,closed=false,autoAttempted=false,picker=null,confirming=false,fault='',boardEmpty=false,initialSnapshot=true,lastSubmitted=null,reconnecting=false,pendingSocketEvents=[];
@@ -1366,6 +1366,7 @@
      $('saResume').hidden=!!socket||connecting;$('saResume').disabled=busy;
      $('saManual').hidden=!socket&&!connecting;$('saManual').disabled=busy;
      $('saRearm').hidden=!canStart()||armed||busy||!c?.state;$('saRearm').disabled=confirming;
+     $('saFooter').classList.toggle('seer-initial-start',!$('saRearm').hidden);
      $('saSaveEdit').hidden=!active||!review;$('saSaveEdit').disabled=busy||!!picker||!resolved();
      $('saZero').hidden=!(active&&boardEmpty&&!frame&&!review&&!overrides.some(Boolean));$('saZero').disabled=busy||confirming;
      $('saLog').disabled=!log.length;
@@ -1377,7 +1378,7 @@
      renderPreview?.(active?{context:c,hits:h,tracked:h.map(Boolean)}:null);
      renderConnectionStatus($('saConnection'),tr,{connected:online,connecting,hasData:!!health,ready:active&&!review&&frame?.status!=='collecting',fault,health});
      $('saStatus').textContent=busy?tr('Registrerer…','Saving…'):connecting?tr('Kobler til…','Connecting…'):!online?fault||tr('Manuell scoring aktiv.','Manual scoring active.'):
-       !canStart()?fault||tr('Venter på frisk SEER-status','Waiting for healthy SEER status'):!armed?tr('Tøm skiven og trykk Start.','Clear the board and press Start.'):!c?tr('Venter på din tur','Waiting for your turn'):
+       !canStart()?fault||tr('Venter på frisk SEER-status','Waiting for healthy SEER status'):!armed?tr('Sørg for at skiven er tom før du starter.','Make sure the board is empty before starting.'):!c?tr('Venter på din tur','Waiting for your turn'):
        review?tr('Kontroller og bekreft runden. Manglende piler må fylles inn.','Review and confirm the visit. Fill in missing darts.'):
        frame?.status==='collecting'?tr('Piluttak – venter på avsluttet runde','Collecting – waiting for ended turn'):tr('Klar for kast','Ready for throws');
    }

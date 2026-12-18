@@ -32,8 +32,11 @@ test('Owner ScoreV2 pilot consumes only V2, commits latest ended visit once, rev
   const fire=(n,data)=>p.evaluate(([n,data])=>window.fire(n,data),[n,data]);
   await fire('board_status',{status:'idle',problems:[],board_connected:true,last_calibration_at:Date.now()});
   await fire('scoreV2',event('old',5,'ended',['S20'],{reason:'snapshot'}));
+  a.equal(await p.locator('#saRearm').textContent(),'Start!');
+  a.equal(await p.locator('#saFooter').evaluate(el=>el.classList.contains('seer-initial-start')),true);
   await p.locator('#saRearm').click();
   await p.waitForFunction(()=>window.preview!==null);
+  a.equal(await p.locator('#saFooter').evaluate(el=>el.classList.contains('seer-initial-start')),false);
   await fire('score',[]); // ignored
   await fire('scoreV2',event('one',1));
   await fire('scoreV2',event('one',2,'complete',['T20','S19','S5']));
