@@ -26,6 +26,16 @@ test('Monotonic revisions and retired physical turns cannot become a second visi
  a.equal(gate.accept(read(event('two',1))),'accepted');
  a.equal(gate.accept(read(event('one',6,'ended',['T20','S19','S1']))),'retired');
 });
+test('An empty throwing snapshot does not retire the next physical turn ID',()=>{
+ const gate=Core.createScoreV2Gate(),read=f=>Core.readScoreV2(f,'board');
+ a.equal(gate.accept(read(event('next',0,'throwing',[],{reason:'snapshot'}))),'accepted');
+ a.equal(gate.accept(read(event('next',2,'throwing',['T20','S19']))),'accepted');
+ gate.retire();
+ a.equal(gate.accept(read(event('next',3,'ended',['T20','S19','S5']))),'retired');
+ a.equal(gate.accept(read(event('empty',0,'throwing',[],{reason:'snapshot'}))),'accepted');
+ gate.retire(); // an empty snapshot was not a scored turn
+ a.equal(gate.accept(read(event('empty',1))),'accepted');
+});
 test('Profile preference is Owner-only, per account, and absent before explicit choice',async()=>{
  const store=new Map([['dartarena-seer-score-engine-v1:owner','scorev2']]);
  for(const [isOwner,id,expected] of [[true,'owner','scorev2'],[true,'other',null],[false,'owner',null]]){

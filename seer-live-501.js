@@ -539,7 +539,7 @@
    const toggle=setup.querySelector('#seer501Toggle'),hint=setup.querySelector('#seer501SetupHint');
    const tournament=String(options.modeKey||'').includes('tournament-mode:')||new URLSearchParams(location.search).has('tournamentAiMatch');
    if(tournament&&options.tournamentValidated!==true)return mount(options);
-   let controller=null,queuedStart=false,closed=false,nativeChosen=false;
+   let controller=null,queuedStart=false,closed=false,nativeChosen=false,mountedAccount=null;
    const tr=(no,en)=>window.DartArenaI18n?.getLanguage?.()==='en'?en:no;
    function switchButton(a,helper){
      const b=document.createElement('button');b.type='button';b.className='outline';b.id='seerEngineChoice';
@@ -551,6 +551,7 @@
    Promise.resolve().then(()=>(window.DartArenaSeerAccount.loadPlayer||window.DartArenaSeerAccount.load)()).then(a=>{
      if(closed)return;
      if(a?.isOwner===true&&a.scoreEngine)a={...a,scoreEngine:pinnedEngine(a,options.modeKey,restored)};
+     mountedAccount=a;
      let helper=!!a?.board&&(a.isOwner===false||a.isOwner===true&&['helper','scorev2'].includes(a.scoreEngine));try{helper=helper||!!a?.board&&localStorage.getItem('dartarena-seer-native-helper-v1:'+a.userId)==='helper'}catch{}
      nativeChosen=helper;
      if(helper)controller=mountNativeX01(options,a);
@@ -567,7 +568,16 @@
      if(queuedStart)controller.startSelected();
      controller.sync();
    }).catch(()=>{if(!closed&&!controller&&!nativeChosen)controller=mount(options);else if(nativeChosen){panel.hidden=true;options.manual(true);console.warn('Native local SEER unavailable; manual scoring remains active')}});
-   return {sync:()=>controller?.sync(),active:()=>!!controller?.active(),stop:()=>controller?.stop(),resetSetup:()=>controller?.resetSetup(),prepareSelected:()=>controller?.prepareSelected(),startSelected(){if(controller)controller.startSelected();else queuedStart=true}};
+   return {sync:()=>controller?.sync(),active:()=>!!controller?.active(),stop:()=>controller?.stop(),resetSetup(){
+     controller?.resetSetup();
+     // Local H2H returns to setup in the same document. The previous match's
+     // pinned engine must not leak into its successor. Reload only on a changed
+     // explicit Owner preference after the prior match has been cleared.
+     if(!tournament&&!current()&&mountedAccount?.isOwner===true){
+       const preferred=window.DartArenaSeerAccount.preferredEngine?.(mountedAccount);
+       if(preferred&&preferred!==mountedAccount.scoreEngine){controller?.stop();window.location.reload()}
+     }
+   },prepareSelected:()=>controller?.prepareSelected(),startSelected(){if(controller)controller.startSelected();else queuedStart=true}};
  }
  function mountNativeX01({setup,panel,format,context,current,manual,engine,submit,correct,modeKey='dartarena-seer-local-501-mode-v1',autoStartDefault=false,showManualPanel=()=>false,tournamentValidated=false},account){
    const $=id=>document.getElementById(id),toggle=$('seer501Toggle'),hint=$('seer501SetupHint');

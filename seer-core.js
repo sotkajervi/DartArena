@@ -1304,12 +1304,12 @@
        if(current?.id===frame.id){
          if(frame.revision<=current.revision)return 'stale';
          if(current.status==='ended')return 'retired';
-       }else if(current&&current.status!=='ended')return 'missing_end';
+       }else if(current&&current.status!=='ended'&&current.darts.length)return 'missing_end';
        else if(current)retired.add(current.id);
        current=frame;
        return 'accepted';
      },
-     retire(){if(current)retired.add(current.id);current=null},
+     retire(){if(current&&(current.darts.length||current.status==='ended'))retired.add(current.id);current=null},
      ignore(id){if(current?.id!==id)retired.add(id)},
      get current(){return current}
    };
@@ -1322,23 +1322,42 @@
    $('saRearm').textContent=tr('Skiven er tom – Start','Board empty – Start');
    $('saSaveEdit').textContent=tr('Bekreft og registrer score','Confirm and submit score');
    const gate=createScoreV2Gate(),log=[];
-   let socket=null,epoch=0,connecting=false,online=false,health=null,lastAlive=0,armed=false,bound=null,frame=null,overrides=[null,null,null],review=false,unsynced=false,busy=false,closed=false,autoAttempted=false,picker=null,confirming=false,fault='',boardEmpty=false,initialSnapshot=true,lastSubmitted=null;
+   let socket=null,epoch=0,connecting=false,online=false,health=null,armed=false,bound=null,frame=null,overrides=[null,null,null],review=false,busy=false,closed=false,autoAttempted=false,picker=null,confirming=false,fault='',boardEmpty=false,initialSnapshot=true,lastSubmitted=null,reconnecting=false,pendingSocketEvents=[];
+   // ScoreV2 does not need the local capture tracker or PayloadHelper.
+   let socketLoading=null;
+   async function loadSocket(){
+     if(typeof window.io==='function')return;
+     if(!socketLoading)socketLoading=new Promise((resolve,reject)=>{
+       const script=document.createElement('script');
+       script.src='https://cdn.jsdelivr.net/npm/socket.io-client@4.8.1/dist/socket.io.min.js';
+       script.onload=()=>resolve();script.onerror=()=>{script.remove();reject(Error('SEER socket load'))};document.body.append(script);
+     }).catch(e=>{socketLoading=null;throw e});
+     await socketLoading;
+   }
    const record=(event,extra={})=>{log.push({at:new Date().toISOString(),event,...extra});if(log.length>2000)log.shift()};
    const hits=()=>[0,1,2].map(i=>overrides[i]??frame?.darts[i]?.hit??null);
    const valid=()=>!!bound&&context()?.state===bound;
    function closePicker(){picker=null;if(dialog.open)dialog.close()}
-   function clearVisit(){gate.retire();bound=null;frame=null;overrides=[null,null,null];review=false;unsynced=false;closePicker()}
-   function available(){return online&&!!health&&!health.fault&&(health.ready||health.slow&&health.connected===true&&health.lastCalibrationAt!==null&&health.problemCount===0)}
+   function clearVisit(preserveEmpty=false){if(!preserveEmpty)gate.retire();bound=null;frame=null;overrides=[null,null,null];review=false;closePicker()}
+   // board_status is an operational signal, not another scoring engine.
+   // An actual board fault blocks scoring; a transient diagnostic warning does not.
+   function available(){return online&&!health?.fault}
+   function canStart(){return available()&&!!health}
    function resolved(){
      if(!valid())return null;
-     const h=hits(),result=resolveResult(context(),h,h.map(Boolean),false);
-     // A missing dart isn't automatically a miss in this first physical pilot.
-     // Existing game rules may still accept an exact early checkout/bust.
-     return result&&!result.assumed?.length&&result.hits.every((v,i)=>h[i]===v)&&!h.slice(result.hits.length).some(v=>v&&v!=='MISS')?result:null;
+     const h=hits();
+     // Follow the guide: apply game rules in throwing order and stop at bust/checkout,
+     // even when SEER reports a subsequent physical dart. No implicit missing darts.
+     for(let n=1;n<=3;n++){
+       if(h.slice(0,n).some(x=>points(x)===null))break;
+       const prefix=[...h.slice(0,n),...Array(3-n).fill(null)];
+       const result=resolveResult(context(),prefix,prefix.map(Boolean),false);
+       if(result&&!result.assumed?.length&&result.hits.length===n&&result.hits.every((x,i)=>x===h[i]))return result;
+     }
+     return null;
    }
    function sync(){
      if(closed)return;
-     if(online&&Date.now()-lastAlive>35000){stop('heartbeat_timeout');return}
      if(bound&&!busy&&!valid()){record('game_context_changed');armed=false;boardEmpty=false;clearVisit()}
      const c=context();
      if(armed&&available()&&boardEmpty&&!bound&&!busy&&c?.state&&c.state!==lastSubmitted)bound=c.state;
@@ -1346,7 +1365,7 @@
      layout(busy||connecting||online,!!socket);
      $('saResume').hidden=!!socket||connecting;$('saResume').disabled=busy;
      $('saManual').hidden=!socket&&!connecting;$('saManual').disabled=busy;
-     $('saRearm').hidden=!available()||armed||busy||!c?.state;$('saRearm').disabled=confirming;
+     $('saRearm').hidden=!canStart()||armed||busy||!c?.state;$('saRearm').disabled=confirming;
      $('saSaveEdit').hidden=!active||!review;$('saSaveEdit').disabled=busy||!!picker||!resolved();
      $('saZero').hidden=!(active&&boardEmpty&&!frame&&!review&&!overrides.some(Boolean));$('saZero').disabled=busy||confirming;
      $('saLog').disabled=!log.length;
@@ -1358,7 +1377,7 @@
      renderPreview?.(active?{context:c,hits:h,tracked:h.map(Boolean)}:null);
      renderConnectionStatus($('saConnection'),tr,{connected:online,connecting,hasData:!!health,ready:active&&!review&&frame?.status!=='collecting',fault,health});
      $('saStatus').textContent=busy?tr('Registrerer…','Saving…'):connecting?tr('Kobler til…','Connecting…'):!online?fault||tr('Manuell scoring aktiv.','Manual scoring active.'):
-       !available()?tr('Venter på frisk SEER-status','Waiting for healthy SEER status'):!armed?tr('Tøm skiven og trykk Start.','Clear the board and press Start.'):!c?tr('Venter på din tur','Waiting for your turn'):
+       !canStart()?fault||tr('Venter på frisk SEER-status','Waiting for healthy SEER status'):!armed?tr('Tøm skiven og trykk Start.','Clear the board and press Start.'):!c?tr('Venter på din tur','Waiting for your turn'):
        review?tr('Kontroller og bekreft runden. Manglende piler må fylles inn.','Review and confirm the visit. Fill in missing darts.'):
        frame?.status==='collecting'?tr('Piluttak – venter på avsluttet runde','Collecting – waiting for ended turn'):tr('Klar for kast','Ready for throws');
    }
@@ -1374,37 +1393,52 @@
    }
    function handle(input){
      const next=readScoreV2(input,account.board);if(!next){record('invalid_scoreV2');stop('payload_error');return}
-     lastAlive=Date.now();
+     const data={turnId:next.id,revision:next.revision,status:next.status,reason:next.reason,synced:next.synced,darts:next.darts};
      if(next.reason==='snapshot'){
-       // Join snapshots describe physical history, not a new scoring visit.
-       if(!initialSnapshot){gate.ignore(next.id);record('late_snapshot_ignored');if(!frame&&next.status!=='ended'){armed=false;bound=null;boardEmpty=false;sync()}return}
+       // A snapshot is a baseline, not a second visit. Crucially, an empty
+       // throwing snapshot may already carry the ID of the next actual dart.
+       if(!initialSnapshot&&frame){record('late_snapshot_ignored',data);return}
        initialSnapshot=false;
-       if(gate.accept(next)==='accepted'){boardEmpty=next.status==='ended';if(boardEmpty)gate.retire()}
-       armed=false;bound=null;record('snapshot_ignored',{status:next.status});sync();return;
+       const verdict=gate.accept(next);
+       record('snapshot_ignored',{...data,verdict});
+       if(verdict==='stale'||verdict==='retired'){sync();return}
+       if(verdict==='missing_end'){gate.retire();gate.accept(next)}
+       const empty=next.status==='ended'||!next.darts.length;
+       if(armed&&!empty){armed=false;bound=null;boardEmpty=false}
+       else if(!frame)boardEmpty=empty;
+       if(next.status==='ended')gate.retire();
+       sync();return;
      }
-     if(!available()){gate.ignore(next.id);record('scoreV2_before_health');armed=false;bound=null;boardEmpty=false;return}
-     const verdict=gate.accept(next);if(verdict==='stale'||verdict==='retired')return;
-     if(verdict==='missing_end'){record('missing_end');stop('missing_end');return}
-     record('scoreV2',{turnId:next.id,revision:next.revision,status:next.status,reason:next.reason,synced:next.synced,darts:next.darts});
+     if(!available()){record('scoreV2_paused',data);return}
+     const verdict=gate.accept(next);
+     record('scoreV2',{...data,verdict});
+     if(verdict==='stale'||verdict==='retired')return;
+     if(verdict==='missing_end'){
+       // The relay normally emits ended/missed_reset. If that final revision was
+       // not delivered, don't invent it or attach a new physical turn to this player.
+       record('missing_end',data);stop('missing_end');return;
+     }
      if(busy){record('frame_during_commit');stop('overlapping_turn');return}
      if(!armed||!valid()){
-       // Track a non-scoring physical visit through its end without assigning it to a game token.
-       bound=null;frame=null;overrides=[null,null,null];review=false;unsynced=false;closePicker();boardEmpty=next.status==='ended';if(boardEmpty)gate.retire();
+       // Track physical state without assigning out-of-turn throws to a game visit.
+       bound=null;frame=null;overrides=[null,null,null];review=false;closePicker();
+       boardEmpty=next.status==='ended'||!next.darts.length;
+       if(next.status==='ended')gate.retire();
        if(!boardEmpty)armed=false;
        sync();return;
      }
      if(frame&&frame.id!==next.id){stop('overlapping_turn');return}
-     // Initial or replayed corrections/collection cannot start a new visit.
-     if(!frame&&(next.reason!=='dart'||!boardEmpty)){record('unsafe_visit_start');armed=false;clearVisit();boardEmpty=next.status==='ended';sync();return}
-     unsynced=unsynced||!next.synced||!frame&&(next.darts.length!==1||next.revision>1);boardEmpty=next.status==='ended';frame=next;
+     // ScoreV2 sends the complete latest turn. A higher first revision, correction
+     // or final event is legitimate; trust the relay's final synced flag instead.
+     boardEmpty=next.status==='ended';frame=next;
      if(frame.status==='ended'){
-       if(!frame.darts.length){armed=false;clearVisit();sync();return}
+       if(!frame.darts.length){clearVisit();boardEmpty=true;sync();return}
        closePicker();review=true;sync();
-       if(!unsynced&&frame.reason==='reset'&&!overrides.some(Boolean)&&resolved())void submit('auto_reset');
+       if(frame.synced&&['reset','missed_reset'].includes(frame.reason)&&resolved())return submit(frame.reason==='reset'?'auto_reset':'auto_missed_reset');
      }else sync();
    }
    function stop(reason='manual_disconnect'){
-     ++epoch;const old=socket;socket=null;connecting=false;online=false;health=null;armed=false;boardEmpty=false;initialSnapshot=true;
+     ++epoch;const old=socket;socket=null;connecting=false;online=false;health=null;armed=false;boardEmpty=false;initialSnapshot=true;reconnecting=false;pendingSocketEvents=[];
      clearVisit();fault=reason==='manual_disconnect'||reason==='match_reset'||reason==='page_left'?'':connectionFault(reason,tr)||tr('ScoreV2 stoppet. Kontroller siste runde manuelt.','ScoreV2 stopped. Check the last visit manually.');
      if(old)closeSocket(old);record(reason);sync();
    }
@@ -1415,22 +1449,81 @@
        const A=window.DartArenaSeerAccount,a=await (A.loadPlayer||A.load)();
        if(n!==epoch||closed)return;
        if(a?.isOwner!==true||a.userId!==account.userId||a.board!==account.board)throw Error('Owner access required');
-       await loadDependencies();if(n!==epoch||closed)return;
+       await loadSocket();if(n!==epoch||closed)return;
        const s=createSocket();socket=s;initialSnapshot=true;
-       s.on('connect',()=>{if(socket!==s)return;online=true;connecting=false;lastAlive=Date.now();join(s,a.board);record('connected',{engine:'scoreV2'});sync()});
-       s.on('ping',()=>{if(socket===s)lastAlive=Date.now()});
-       s.on('board_status',input=>{if(socket!==s)return;lastAlive=Date.now();health=readBoardStatus(input);if(!health||health.fault){stop(health?.fault||'board_status_invalid');return}sync()});
-       s.on('scoreV2',input=>{if(socket===s&&online)handle(input)});
-       for(const name of ['disconnect','connect_error','join_refused','calibration-failed','board-calibration-error'])s.on(name,()=>{if(socket===s)stop(name)});
+       // Socket.IO may deliver recovered packets before its connect callback.
+       // Buffer those packets and consume them only when the relay confirms recovery.
+       const buffer=(name,input)=>{
+         if(pendingSocketEvents.length>=200){stop('recovery_overflow');return}
+         pendingSocketEvents.push({name,input});
+       };
+       const status=input=>{
+         const next=readBoardStatus(input);
+         if(!next){record('board_status_invalid');return}
+         health=next;record('board_status',next);
+         if(health.fault){
+           if(busy){stop(health.fault);return}
+           // The board can reconnect while our room listener stays joined.
+           // Do not invent the interrupted visit; let the player check and rearm.
+           armed=false;boardEmpty=false;clearVisit();fault=connectionFault(health.fault,tr);
+         }else fault='';
+         sync();
+       };
+       let delivery=Promise.resolve();
+       function deliver(name,input){
+         const ticket=epoch;
+         // Serialize replay/live events while the game's score commit settles.
+         delivery=delivery.then(()=>{
+           if(socket!==s||!online||ticket!==epoch)return;
+           return name==='board_status'?status(input):handle(input);
+         }).catch(()=>{if(socket===s&&ticket===epoch)stop('handler_error')});
+         return delivery;
+       }
+       s.on('connect',()=>{
+         if(socket!==s)return;
+         const hadDrop=reconnecting,recovered=hadDrop&&s.recovered===true;
+         online=true;connecting=false;reconnecting=false;
+         if(hadDrop&&!recovered){
+           clearVisit();armed=false;boardEmpty=false;health=null;initialSnapshot=true;
+           record('recovery_requires_start');
+         }
+         record('connected',{engine:'ScoreV2',recovered});
+         const packets=pendingSocketEvents;pendingSocketEvents=[];
+         for(const {name,input} of packets){
+           if(socket!==s)break;
+           if(name==='board_status'||!hadDrop||recovered||input?.reason==='snapshot')deliver(name,input);
+           else record('unrecovered_replay_ignored',{turnId:input?.turn_id,revision:input?.revision});
+         }
+         join(s,a.board);
+         sync();
+       });
+       s.on('board_status',input=>{if(socket!==s)return;if(!online)buffer('board_status',input);else return deliver('board_status',input)});
+       s.on('scoreV2',input=>{if(socket!==s)return;if(!online)buffer('scoreV2',input);else return deliver('scoreV2',input)});
+       s.on('disconnect',()=>{
+         if(socket!==s)return;
+         if(s.active!==true||busy){stop('disconnect');return}
+         ++epoch;online=false;connecting=true;reconnecting=true;pendingSocketEvents=[];
+         record('transport_reconnecting');sync();
+       });
+       s.on('connect_error',()=>{
+         if(socket!==s)return;
+         if(s.active===true){record('transport_retry');return}
+         stop('connect_error');
+       });
+       s.on('join_refused',()=>{if(socket===s)stop('join_refused')});
        s.connect();
      }catch{if(n===epoch&&!closed)stop('connect_error')}
    }
    $('saResume').onclick=()=>{onScoringMode?.('seer');void connect()};
    $('saManual').onclick=()=>{if(!busy){onScoringMode?.('manual');stop()}};
    $('saRearm').onclick=async()=>{
-     if(!available()||armed||busy||confirming)return;const c=context(),n=epoch;if(!c?.state||c.state===lastSubmitted)return;
+     if(!canStart()||armed||busy||confirming)return;const c=context(),n=epoch;if(!c?.state||c.state===lastSubmitted)return;
      confirming=true;sync();try{const ok=await confirmDialog(tr('Er skiven helt tom?','Is the board completely empty?'),{title:tr('Start ScoreV2','Start ScoreV2')});
-       if(ok&&n===epoch&&available()&&context()?.state===c.state&&!busy){clearVisit();initialSnapshot=false;bound=c.state;armed=true;boardEmpty=true;record('armed')}
+       if(ok&&n===epoch&&canStart()&&context()?.state===c.state&&!busy){
+         const baseline=gate.current,keep=!!baseline&&baseline.status!=='ended'&&!baseline.darts.length;
+         clearVisit(keep);bound=c.state;armed=true;boardEmpty=true;
+         record('armed',{baseline:keep?baseline.id:null,revision:keep?baseline.revision:null});
+       }
      }finally{confirming=false;sync()}
    };
    $('saZero').onclick=async()=>{
@@ -1443,7 +1536,7 @@
    dialog.addEventListener('cancel',e=>{e.preventDefault();closePicker();sync()});
    dialog.addEventListener('close',()=>{picker=null;sync()});
    dialog.addEventListener('click',e=>{const b=e.target.closest('[data-hit]');if(!b||!picker||!valid()||picker.bound!==bound||picker.id!==frame?.id||points(b.dataset.hit)===null)return;overrides[picker.i]=b.dataset.hit;record('correction',{slot:picker.i+1,hit:b.dataset.hit});closePicker();sync()});
-   function downloadLog(){if(!log.length)return;const a=document.createElement('a'),url=URL.createObjectURL(new Blob([JSON.stringify({format:'dartarena-seer-scorev2-pilot-v1',events:log},null,2)],{type:'application/json'}));a.href=url;a.download=(logPrefix||'seer')+'-scorev2-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+   function downloadLog(){if(!log.length)return;const a=document.createElement('a'),url=URL.createObjectURL(new Blob([JSON.stringify({format:'dartarena-seer-scorev2-pilot-v1',dartArenaVersion:'20261218-scorev2-followup1',events:log},null,2)],{type:'application/json'}));a.href=url;a.download=(logPrefix||'seer')+'-scorev2-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
    $('saLog').onclick=downloadLog;
    const timer=setInterval(sync,500);
    function dispose(){stop('page_left');closed=true;clearInterval(timer)}

@@ -17,8 +17,8 @@ test('Owner ScoreV2 pilot consumes only V2, commits latest ended visit once, rev
   await p.addScriptTag({content:fs.readFileSync('seer-live-501.js','utf8')});
   await p.evaluate(()=>{
    const handlers={};let state={},rest=501;
-   window.SeerVisit={};window.SeerTrackingV2={};window.DartArenaDialog={confirm:async()=>true};
-   window.io=()=>({on:(n,f)=>{handlers[n]=f},emit:()=>{},connect:()=>handlers.connect(),disconnect(){},removeAllListeners(){}});
+   window.DartArenaDialog={confirm:async()=>true}; // No raw tracker/helper dependency in ScoreV2.
+   window.io=()=>window.testSocket={active:false,recovered:false,on:(n,f)=>{handlers[n]=f},emit:()=>{},connect:()=>handlers.connect(),disconnect(){},removeAllListeners(){}};
    window.fire=(n,v)=>handlers[n]?.(v);window.hasHandler=n=>!!handlers[n];
    window.commits=[];window.preview=null;window.locked=false;
    const db={auth:{onAuthStateChange(){}}},account={db,isOwner:true,userId:'owner',board:'board',scoreEngine:'scorev2'};
@@ -66,6 +66,55 @@ test('Owner ScoreV2 pilot consumes only V2, commits latest ended visit once, rev
   a.equal(await p.evaluate(()=>window.locked),false);
   await fire('scoreV2',event('four',2,'ended',['S20','S20','S20']));
   a.equal(await p.evaluate(()=>window.commits.length),3);
+
+  // Real pilot regression: joining an empty throwing snapshot already has
+  // the next physical turn ID. The first live update is not necessarily rev 1.
+  await p.evaluate(()=>window.setRest(501));
+  await p.locator('#saResume').click();
+  await p.waitForFunction(()=>document.querySelector('#saConnection').dataset.seerState==='waiting_data');
+  await fire('board_status',{status:'idle',problems:[],board_connected:true,last_calibration_at:Date.now()});
+  await fire('scoreV2',event('five',1,'throwing',[],{reason:'snapshot'}));
+  await p.locator('#saRearm').click();
+  await p.waitForFunction(()=>window.preview!==null);
+  await fire('board_status',{status:'slow_event',problems:['slow_event'],board_connected:true,last_calibration_at:Date.now()});
+  await fire('scoreV2',event('five',3,'complete',['S20','S19','S5'],{synced:false}));
+  a.equal(await p.locator('#saTileHit0').textContent(),'S20');
+  await p.locator('#saTile1').click();
+  await p.locator('#saPicker [data-hit="T19"]').click();
+  await fire('scoreV2',event('five',4,'ended',['S20','S19','S5'],{reason:'missed_reset',synced:true}));
+  await p.waitForFunction(()=>window.commits.length===4);
+  a.deepEqual(await p.evaluate(()=>window.commits[3]),['S20','T19','S5']);
+  a.equal(await p.locator('#saSaveEdit').isVisible(),false);
+  await fire('scoreV2',event('five',5,'ended',['S20','S19','S5']));
+  a.equal(await p.evaluate(()=>window.commits.length),4);
+
+  // A final authoritative turn can contain a later physical dart after checkout.
+  await p.evaluate(()=>window.setRest(40));
+  await p.locator('#saRearm').click();
+  await fire('scoreV2',event('six',4,'ended',['D20','S1','S1']));
+  await p.waitForFunction(()=>window.commits.length===5);
+  a.deepEqual(await p.evaluate(()=>window.commits[4]),['D20']);
+
+  // Let Socket.IO recover the room and deliver a full revision. A fresh join
+  // instead requires the user to verify the board, never rescore a snapshot.
+  await p.evaluate(()=>window.setRest(501));
+  await p.locator('#saRearm').click();
+  await fire('scoreV2',event('seven',1,'throwing',['S20']));
+  await p.evaluate(()=>window.testSocket.active=true);
+  await fire('disconnect');
+  await fire('scoreV2',event('seven',3,'complete',['S20','S19','S5']));
+  await fire('scoreV2',event('seven',4,'ended',['S20','S19','S5']));
+  await p.evaluate(()=>window.testSocket.recovered=true);
+  await fire('connect');
+  await p.waitForFunction(()=>window.commits.length===6);
+  a.deepEqual(await p.evaluate(()=>window.commits[5]),['S20','S19','S5']);
+  await fire('disconnect');
+  await p.evaluate(()=>window.testSocket.recovered=false);
+  await fire('connect');
+  await fire('board_status',{status:'in_game',problems:[],board_connected:true,last_calibration_at:Date.now()});
+  await fire('scoreV2',event('seven',4,'ended',['S20','S19','S5'],{reason:'snapshot'}));
+  a.equal(await p.evaluate(()=>window.commits.length),6);
+  await p.locator('#saRearm').waitFor();
   a.deepEqual(errors,[]);
  }finally{await browser.close()}
 });
