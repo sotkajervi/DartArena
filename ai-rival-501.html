@@ -29,7 +29,15 @@
 #seer501Setup .seer-method-switch:has(#seer501Toggle:checked) .seer-method-auto,#seer501Setup .seer-method-switch:has(#seer501Toggle:not(:checked)) .seer-method-manual{color:#00eaf4}
 @media(prefers-reduced-motion:reduce){#seer501Setup .seer-switch-track,#seer501Setup .seer-switch-track::after{transition:none}}
 </style>
-</head>
+<style>
+@media(min-width:760px){.local-h2h-page .da-result-card .da-result-actions.withRivalMap{grid-template-columns:repeat(4,minmax(0,1fr))}}
+dialog.rivalSeerMap{background:#071012;color:#eaffff;border:1px solid #24605f;border-radius:18px;width:min(92vw,640px);max-height:95dvh;padding:16px;box-sizing:border-box;text-align:center;margin:auto;overflow:auto}
+.rivalSeerMap::backdrop{background:#01090de6}
+.rivalSeerMap h2{font-size:20px;margin:6px 0}.rivalSeerMap p{font-size:14px;color:#b5d9db;clear:both}
+.rivalSeerMap canvas{display:block;width:min(100%,calc(100dvh - 220px));height:auto;border-radius:50%;margin:8px auto}
+.rivalSeerMap button{background:#163534;color:white;border:0;border-radius:9px;margin:3px;padding:9px 13px;cursor:pointer}
+.rivalSeerMap button[aria-pressed=true]{background:#28e9dc;color:#021312}
+</style></head>
 <body class="local-h2h-page" data-practice-category="ai_rival">
 <header>
   <div class="brand"><a href="./" aria-label="Tilbake til DartArena"><img class="brand-logo" src="./assets/dartarena-logo.jpg?v=20261009-global1" alt="DartArena" width="420" height="116"></a></div>
@@ -213,9 +221,9 @@
 <script src="./room-coin-flip.js?v=20261012-local1"></script>
 <script src="./local-coin-start.js?v=20261012-all1"></script>
 <script src="./local-h2h-history.js?v=20261012-recover3"></script>
-<script src="./manual-darts.js?v=20261215-dartbydart1"></script><script src="./ai-rival-h2h.js?v=20261215-dartbydart1-emptybust1"></script>
+<script src="./manual-darts.js?v=20261215-dartbydart1"></script><script src="./ai-rival-seer-map.js?v=20261219-map1"></script><script src="./ai-rival-h2h.js?v=20261215-dartbydart1-emptybust1-map1"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.2/dist/umd/supabase.js" integrity="sha384-Rj26LVGvoeRVR6+mwQmFfcR3QOBEwT+ZmuCWpuiqeTzJpCs0ER4ITAWGb4Hiy3Ok" crossorigin="anonymous"></script>
-<script src="./seer-account.js?v=20261218-scorev2-pilot1"></script><script src="./seer-core.js?v=20261218-scorev2-start1"></script><script src="./seer-live-501.js?v=20261218-scorev2-followup1"></script>
+<script src="./seer-account.js?v=20261218-scorev2-pilot1"></script><script src="./seer-core.js?v=20261218-scorev2-start1-rivalmap1"></script><script src="./seer-live-501.js?v=20261218-scorev2-followup1"></script>
 <script src="./ai-rival-model.js?v=20261022-x01modes1"></script>
 <script src="./profile-name-link.js?v=20261127-displaynames1"></script>
 <script src="./ai-rival-player-directory.js?v=20261215-avg1"></script>
