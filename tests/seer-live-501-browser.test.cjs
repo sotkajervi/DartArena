@@ -557,3 +557,38 @@ test('Native local 501 against bot: one engine, automatic removal, bot turn isol
   a.deepEqual(errors,[]);
  }finally{await browser.close()}
 });
+
+test('Owner history renders local SEER heatmap and switches to points without a board connection',async()=>{
+ const browser=await chromium.launch({headless:true});
+ try{
+  const page=await browser.newPage(),errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  await page.route('**/*',route=>{
+   const name=new URL(route.request().url()).pathname.slice(1);
+   if(['owner-seer-log.html','owner-seer-log.js','owner-seer-map.js','online-heatmap-chart.js','assets/dartarena-heatmap-board.png'].includes(name))return route.fulfill({path:name});
+   return route.abort();
+  });
+  await page.addInitScript(()=>{
+   const stage='local-x01-501',events=[{event:'armed',stage},{event:'score',throwId:'a',decision:'update',payload:[{},{dart_estimation:{status:'ok',darts:[{x_mm:0,y_mm:-103,zone:'T20',ambiguous:false}]}}]},{event:'visit_confirmed',stage,accepted:true,hits:['T20']}];
+   window.DartArenaSeerAccount={load:async()=>({isOwner:true,userId:'owner',db:{auth:{onAuthStateChange(){}}}})};
+   window.DartArenaSeerCore={createPersistentLogArchive:()=>({list:async()=>['local-x01','tournament-rival'].map(mode=>({id:mode,mode,started:0,count:3})),read:async()=>({events})})};
+  });
+  await page.goto('https://example.test/owner-seer-log.html');
+  await page.getByRole('button',{name:'Heatmap',exact:true}).click({timeout:5000});
+  a.match(await page.locator('.seerMap').innerText(),/1 av 1/);
+  const board=page.locator('.seerMap canvas');
+  a.equal(await board.count(),1);
+  const pixel=(x,y)=>board.evaluate((c,[x,y])=>Array.from(c.getContext('2d').getImageData(x,y,1,1).data),[x,y]);
+  const cyan=[39,255,240,255];
+  for(const width of [1280,390]){
+   await page.setViewportSize({width,height:820});
+   await page.getByText('Varmekart',{exact:true}).click();
+   a.notDeepEqual(await pixel(377,208),cyan);
+   await page.getByText('Treffpunkter',{exact:true}).click();
+   a.deepEqual(await pixel(377,208),cyan);
+   const [red,green]=await pixel(377,375);
+   a.ok(red>green,'red bull and cyan T20 must share a canvas');
+  }
+  a.deepEqual(errors,[]);
+ }finally{await browser.close()}
+});
