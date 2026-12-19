@@ -592,7 +592,7 @@ test('Standalone Rival 501: ordinary helper captures validated positions, shows 
    let i=0;window.frame=n=>{
     const k=++i,t=10000000000+k*2000000000;
     const payload=[{id:'test-board_native-x01-'+k},{calibration_id:'synthetic-cal',has_calibration_error:false,time:{rpi_change_time:t,rpi_capture_finished_time:t,rpi_to_api_duration:300000000,unit:'ns'}},...[0,1,2,3].flatMap(Cam=>[1,2,3].map(darts=>({Cam,darts,dx:darts<=n?100+60*darts+Cam*10:0,dy:darts<=n?300+darts*40+Cam*12:0,bbx:darts<=n?110+darts*60+Cam*10:0,bby:darts<=n?270+darts*40+Cam*12:0,c:darts<=n?180:0,score:darts<=n?60:0,multiplier:darts<=n?3:1,base_score:darts<=n?20:0})))];
-    payload[1].dart_estimation={status:n?'ok':'empty',darts:Array.from({length:n},(_,i)=>({zone:'T20',x_mm:i*3,y_mm:-103,ambiguous:false}))};
+    payload[1].dart_estimation={status:n?'ok':'empty',darts:Array.from({length:n},(_,i)=>({zone:'T20',x_mm:(i-1)*9,y_mm:-103,ambiguous:false}))};
     window.mockScore('score',payload);
    };window.frame(0);
   });
@@ -618,6 +618,8 @@ test('Standalone Rival 501: ordinary helper captures validated positions, shows 
   await board.waitFor({timeout:5000});
   const pixel=()=>board.evaluate(c=>Array.from(c.getContext('2d').getImageData(377,208,1,1).data));
   a.deepEqual(await pixel(),[39,255,240,255]);
+  const [red,green]=await board.evaluate(c=>Array.from(c.getContext('2d').getImageData(377,375,1,1).data));
+  a.ok(red>green,'red bull on the same board as T20');
   await p.locator('.rivalSeerMap button[aria-pressed=false]').click();
   a.notDeepEqual(await pixel(),[39,255,240,255]);
   await p.keyboard.press('Escape');a.equal(await p.locator('#daLocalResultLobby').isVisible(),true);
