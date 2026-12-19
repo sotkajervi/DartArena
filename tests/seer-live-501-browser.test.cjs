@@ -557,3 +557,72 @@ test('Native local 501 against bot: one engine, automatic removal, bot turn isol
   a.deepEqual(errors,[]);
  }finally{await browser.close()}
 });
+
+test('Standalone Rival 501: ordinary helper captures validated positions, shows both modes and drops changed visits',async()=>{
+ const browser=await chromium.launch({headless:true});
+ try{
+  const p=await browser.newPage({viewport:{width:1440,height:900}}),errors=[];
+  p.on('pageerror',e=>errors.push(e.message));
+  await p.route('**/*',async r=>{
+   const u=new URL(r.request().url());
+   if(u.hostname==='cdn.jsdelivr.net'&&u.pathname.includes('supabase'))return r.fulfill({contentType:'application/javascript',body:'window.supabase={createClient:()=>({auth:{getUser:async()=>({data:{user:{id:"owner",user_metadata:{seer_board_id:"test-board",seer_default_enabled:true}}}}),onAuthStateChange:()=>{}},rpc:async()=>({data:true})})}'});
+   if(u.hostname==='cdn.jsdelivr.net'&&u.pathname.includes('socket.io'))return r.fulfill({contentType:'application/javascript',body:'window.io=()=>{window.socketCount=(window.socketCount||0)+1;const h={};window.mockScore=(name,payload)=>h[name]?.(payload);return {on:(n,f)=>h[n]=f,emit:()=>{},connect:()=>h.connect(),disconnect:()=>{},removeAllListeners:()=>{}}}'});
+   if(u.hostname!=='dartarena.test')return r.abort();
+   const path=u.pathname.slice(1);if(!/^[A-Za-z0-9_./-]+$/.test(path)||path.includes('..')||!fs.existsSync(path)||!fs.statSync(path).isFile())return r.fulfill({status:404,body:''});
+   if(path==='seer-account.js')return r.fulfill({contentType:'application/javascript',body:'window.DartArenaSeerAccount={loadPlayer:async()=>({userId:"member",isOwner:false,board:"test-board",defaultEnabled:true,db:{auth:{onAuthStateChange(){}}}})}'});
+   if(['practice-cloud.js','role-visuals.js','ai-rival-501-bridge.js','ai-rival-capture.js','tournament-ai-rival-match.js'].includes(path))return r.fulfill({contentType:'application/javascript',body:''});
+   const type=path.endsWith('.html')?'text/html':path.endsWith('.js')?'application/javascript':path.endsWith('.css')?'text/css':'application/octet-stream';
+   return r.fulfill({contentType:type,body:path.endsWith('.html')?fs.readFileSync(path,'utf8').replace(/ integrity="[^"]+" crossorigin="anonymous"/g,''):fs.readFileSync(path)});
+  });
+  await p.goto('http://dartarena.test/ai-rival-501.html?format=501&opponent=bot');
+  await p.locator('#seer501Toggle').waitFor();
+  a.equal(await p.locator('#seer501Toggle').isChecked(),true);
+  a.equal(await p.locator('#localOpponentType').inputValue(),'bot');
+  await p.locator('#localName1').fill('Native player');
+  await p.locator('#localStarter').selectOption('0');
+  await p.locator('#localBestOf').selectOption('1');
+  await p.locator('#localSetupForm button[type="submit"]').click();
+  await p.waitForFunction(()=>document.querySelector('#saDetails summary strong')?.textContent==='SEER');
+  await p.waitForFunction(()=>typeof window.mockScore==='function');
+  await p.locator('#saRearm').click();
+  await p.waitForFunction(()=>!document.querySelector('#saTile0').disabled);
+  a.equal(await p.locator('.da-dialog-card').isVisible(),false);
+  a.equal(await p.locator('#saRearm').isVisible(),false);
+  await p.evaluate(()=>{
+   let i=0;window.frame=n=>{
+    const k=++i,t=10000000000+k*2000000000;
+    const payload=[{id:'test-board_native-x01-'+k},{calibration_id:'synthetic-cal',has_calibration_error:false,time:{rpi_change_time:t,rpi_capture_finished_time:t,rpi_to_api_duration:300000000,unit:'ns'}},...[0,1,2,3].flatMap(Cam=>[1,2,3].map(darts=>({Cam,darts,dx:darts<=n?100+60*darts+Cam*10:0,dy:darts<=n?300+darts*40+Cam*12:0,bbx:darts<=n?110+darts*60+Cam*10:0,bby:darts<=n?270+darts*40+Cam*12:0,c:darts<=n?180:0,score:darts<=n?60:0,multiplier:darts<=n?3:1,base_score:darts<=n?20:0})))];
+    payload[1].dart_estimation={status:n?'ok':'empty',darts:Array.from({length:n},(_,i)=>({zone:'T20',x_mm:(i-1)*9,y_mm:-103,ambiguous:false}))};
+    window.mockScore('score',payload);
+   };window.frame(0);
+  });
+  await p.waitForFunction(()=>!document.querySelector('#saTile0').disabled);
+  await p.evaluate(()=>{
+   for(let n=1;n<=3;n++)window.frame(n);
+   window.mockScore('hand_detected',{});window.frame(0);
+  });
+  await p.waitForFunction(()=>document.querySelector('#localScore0').textContent==='321',null,{timeout:8000});
+  const count=await p.evaluate(()=>{
+   const state=JSON.parse(localStorage.getItem('dartarena-ai-rival-501-state-v1'));
+   const map=window.DartArenaRivalMap;
+   const before=map.collect(state)?.points.length;
+   const changed=structuredClone(state);changed.visits[0].seerHits[1]='S20';
+   state.visits.push({...state.visits[0],player:1});
+   state.status='finished';state.winner=0;state.legs[0]=1;
+   window.DartArenaLocalResults.syncX01(state,()=>{});map.show(state);
+   return [before,map.collect(changed),map.collect({...state,visits:[]}),map.collect(state)?.points.length];
+  });
+  a.deepEqual(count,[3,null,null,3]);
+  await p.locator('#rivalSeerMap').click({timeout:4000});
+  const board=p.locator('.rivalSeerMap canvas');
+  await board.waitFor({timeout:5000});
+  const pixel=()=>board.evaluate(c=>Array.from(c.getContext('2d').getImageData(377,208,1,1).data));
+  a.deepEqual(await pixel(),[39,255,240,255]);
+  const [red,green]=await board.evaluate(c=>Array.from(c.getContext('2d').getImageData(377,375,1,1).data));
+  a.ok(red>green,'red bull on the same board as T20');
+  await p.locator('.rivalSeerMap button[aria-pressed=false]').click();
+  a.notDeepEqual(await pixel(),[39,255,240,255]);
+  await p.keyboard.press('Escape');a.equal(await p.locator('#daLocalResultLobby').isVisible(),true);
+  a.deepEqual(errors,[]);
+ }finally{await browser.close()}
+});

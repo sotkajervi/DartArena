@@ -315,6 +315,7 @@ function render(){
     if(document.body.classList.contains('local-stats-open'))closeStats();
   }
   window.DartArenaLocalResults?.syncX01(state,newMatch);
+  if(!tournamentFixture&&state.status==='finished')try{window.DartArenaRivalMap?.show(state)}catch{}
   seerLive?.sync();window.DartArenaManualDarts?.sync();
   if(humanTurn)focusScore();
   else if(playing)scheduleBot();
@@ -680,6 +681,7 @@ if(seerAllowed&&$('seer501Setup'))window.addEventListener('DOMContentLoaded',asy
     submit(expected,p,hits,feedbackRef=null){
       if(state!==expected||!botConfig||state.turn!==0||!canEnterHumanScore())return false;
       const next=E.submit(state,p.score,p.options);next.visits.at(-1).seerHits=hits.slice(0,p.darts);
+      if(!tournamentFixture)try{window.DartArenaRivalMap?.accept(state,next.visits.at(-1))}catch{}
       if(Number.isSafeInteger(feedbackRef)&&feedbackRef>0)next.visits.at(-1).seerFeedbackRef=feedbackRef;
       commit(()=>next,p.kind==='bust'?'SEER: BUST':'SEER: '+p.score+' poeng.');
       return state===next;

@@ -1746,7 +1746,7 @@ function makePanel(Core,args){
  function valid(){return !!turn&&context()?.state===turn}
  function current(){return board?.getTurn()?.darts.map(label)||['','','']}
  function cancelAuto(){if(autoTimer!==null){clearTimeout(autoTimer);autoTimer=null}}
- function armTurn(c,reason){if(!boardReady||collecting||!c||c.state===lastSubmitted||busy||phase!=='waiting')return;handCutoff=null;handUncertain=false;checkoutLock=null;bustLock=null;terminalEdited=false;turn=c.state;phase='capture';pending=null;overrides=['','',''];feedbackEvidence=null;feedbackExplicit=[false,false,false];autoReview=false;record('armed',{rest:c.rest,stage:c.stage,reason})}
+ function armTurn(c,reason){if(!boardReady||collecting||!c||c.state===lastSubmitted||busy||phase!=='waiting')return;handCutoff=null;handUncertain=false;checkoutLock=null;bustLock=null;terminalEdited=false;turn=c.state;phase='capture';pending=null;overrides=['','',''];feedbackEvidence=null;feedbackExplicit=[false,false,false];autoReview=false;if(mode==='local-rival')try{root.DartArenaRivalMap?.observe(turn,null)}catch{}record('armed',{rest:c.rest,stage:c.stage,reason})}
  function clearTurn({preserveReset=false,preserveBoard=false}={}){feedbackEvidence=null;feedbackExplicit=[false,false,false];calPrior=null;clearResetHold();handCutoff=null;handUncertain=false;checkoutLock=null;bustLock=null;terminalEdited=false;cancelAuto();cancelCandidate(!preserveReset);closePicker();overrides=['','',''];turn=null;pending=null;autoReview=false;calBoundary=false;phase=online?'waiting':'idle';if(!preserveReset){boardReady=false;collecting=false;if(!preserveBoard){recoverReady=false;recoverAfter=null;if(board)board.clear({keepLastReset:true})}}selects.forEach(s=>s.value='')}
  // A scoring revision (e.g. a remote correction) is not a physical board event.
  // Preserve only an already verified, completely empty capture boundary.
@@ -2023,6 +2023,7 @@ function makePanel(Core,args){
          record('calibration_hit_conflict',{throwId,before,observed});
        }
      }
+     if(mode==='local-rival'&&decision==='update')try{root.DartArenaRivalMap?.observe(turn,raw[1]?.has_calibration_error?null:raw[1]?.dart_estimation)}catch{}
      if(decision==='update')lockBust();
      sample.decision=decision;const proposal=pending??current();
      if(trace)vendor.setLogger(null);
