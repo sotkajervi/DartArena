@@ -806,12 +806,13 @@
      if(!c||!active())return null;
      return resolveResult(c,hits(),tracked(),sawMiss&&!sawOther);
    }
+   function cleanCapture(){return phase==='capture'&&visit?.awaitEmpty===false&&!occupied&&!collecting&&!picker&&!confirmationPending&&!calibrationBoundary&&!calibrationReview&&!sawMiss&&!sawOther&&pending===null&&!tracked().some(Boolean)&&!overrides.some(h=>h!==null)&&!captureOrder?.hasPending()}
    function sync(){
      if(!owner)return;
      const c=context(),now=Date.now();
      if(!committing&&!autoAttempted&&c&&account?.defaultEnabled&&account.board){autoAttempted=true;void connect()}
      if(!committing&&['capture','resolve'].includes(phase)&&(!c||c.state!==bound)){
-       const preserve=phase==='capture'&&visit?.awaitEmpty===false&&!occupied&&!collecting&&!picker&&!confirmationPending&&!calibrationBoundary&&!calibrationReview&&!sawMiss&&!sawOther&&pending===null&&!tracked().some(Boolean)&&!overrides.some(h=>h!==null)&&!captureOrder?.hasPending();
+       const preserve=cleanCapture();
        record('turn_changed',{emptyBoundaryPreserved:preserve});
        guard(preserve?'':tr('Turen er endret. Tøm skiven.','Turn changed. Clear the board.'),preserve);
      }
@@ -1033,7 +1034,7 @@
    element.addEventListener('keydown',e=>e.stopPropagation());
    db.auth.onAuthStateChange((event,session)=>{if(event==='SIGNED_OUT'||event==='USER_UPDATED'||event==='SIGNED_IN'&&session?.user?.id!==account.userId){owner=false;stop('access_revoked');records=[];aliases.clear();element.hidden=true}});
    window.addEventListener('pagehide',()=>{autoAttempted=true;stop('page_left')});
-   element.hidden=false;sync();return {sync,stop,reset(){stop('match_reset');autoAttempted=false;sync()}};
+   element.hidden=false;sync();return {sync,stop,canEditPrevious:()=>connected&&!committing&&!resumeRequired&&cleanCapture(),reset(){stop('match_reset');autoAttempted=false;sync()}};
  }
 
  // Bounded local-only trace; retain first and last decisions.
