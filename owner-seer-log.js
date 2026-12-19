@@ -84,6 +84,18 @@ async function show(action=null){
      const remove=document.createElement('button');remove.type='button';remove.className='outline';remove.textContent=tr('Slett','Delete');remove.onclick=async()=>{const expected=serial,user=account?.userId;remove.disabled=true;try{if(await window.DartArenaSeerCore.confirmDialog(tr('Slette denne lagrede loggen?','Delete this saved log?'),{title:tr('Slett kastelogg','Delete throw log'),tone:'danger',confirmText:tr('Slett','Delete'),cancelText:tr('Avbryt','Cancel')})&&expected===serial&&account?.userId===user)void show({type:'delete',id:s.id})}finally{remove.disabled=false}};
      const feedback=document.createElement('button');feedback.type='button';feedback.className='outline';feedback.textContent=tr('Feilrapporter','Wrong-score reports');feedback.onclick=()=>void show({type:'feedback',id:s.id});
      row.append(label,download,feedback,remove);rows.append(row);
+     if(!s.partial&&['local-rival','local-x01'].includes(s.mode)&&window.SeerOwnerMap){
+       const map=document.createElement('button');map.type='button';map.className='outline';map.textContent='Heatmap';
+       map.onclick=()=>void show({type:'heatmap',id:s.id});row.insertBefore(map,remove);
+       if(action?.type==='heatmap'&&action.id===s.id){
+         const data=await archive.read(s.id);if(access.n!==serial)return;
+         if(data&&!data.partial&&Array.isArray(data.events)){
+           const panel=document.createElement('section');rows.prepend(panel);
+           window.SeerOwnerMap.render(panel,window.SeerOwnerMap.analyze(data.events));
+           requestAnimationFrame(()=>{if(access.n===serial)panel.scrollIntoView({block:'nearest'})});
+         }
+       }
+     }
    }
    if(action?.type==='feedback'){const data=await archive.read(action.id);if(access.n!==serial)return;showFeedback(data,access,action.id)}
    content.hidden=false;
