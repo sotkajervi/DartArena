@@ -56,11 +56,8 @@ function render(host,r){
  add('h2','SEER · Heatmap');
  if(!r.points.length){add('p','Ingen sikre treffpunkter. Velg en lokal 501- eller AI Rival-logg med PayloadHelper og fullførte runder.');return}
  const grid=add('div','');grid.className='hmGrid';
- const stack=add('div','',grid);stack.style.position='relative';
- const base=add('div','',stack);base.className='da-result-hm-player';
- const canvas=add('canvas','',base),overlay=add('canvas','',stack);
- for(const c of [canvas,overlay]){c.width=c.height=760;c.style.cssText='width:100%;display:block;border-radius:50%'}
- overlay.style.position='absolute';overlay.style.inset='0';overlay.style.pointerEvents='none';
+ const canvas=add('canvas','',grid);
+ canvas.width=canvas.height=760;canvas.style.cssText='width:100%;display:block;border-radius:50%';
  canvas.setAttribute('aria-label','Treff på dartskiva');
  const side=add('div','',grid);
  const controls=add('div','',side);
@@ -70,13 +67,18 @@ function render(host,r){
  function draw(density){
   heat.setAttribute('aria-pressed',String(density));dots.setAttribute('aria-pressed',String(!density));
   root.DartArenaHeatmapChart.draw(canvas,density?shown:[]);
-  const ctx=overlay.getContext('2d');ctx.clearRect(0,0,760,760);
+  const ctx=canvas.getContext('2d');
   if(!density)for(const p of shown){
    ctx.beginPath();ctx.arc((.496+.362*p.u)*760,(.493+.362*p.v)*760,5.5,0,2*Math.PI);
    ctx.fillStyle='#27fff0';ctx.fill();ctx.strokeStyle='#00131b';ctx.lineWidth=2;ctx.stroke();
   }
  }
- heat.onclick=()=>draw(true);dots.onclick=()=>draw(false);draw(true);
+ heat.onclick=()=>draw(true);dots.onclick=()=>draw(false);
+ // The shared chart loads its image asynchronously. Redraw the selected mode once it is ready.
+ draw(false);
+ const image=new Image();
+ image.onload=()=>draw(heat.getAttribute('aria-pressed')==='true');
+ image.src=host.dataset.boardSrc||'./assets/dartarena-heatmap-board.png?v=20261023-heatmap3';
  add('h3',shown.length+' av '+r.total+' piler vist',side);
  add('p',r.visits+' runder · '+r.miss+' bom · '+(r.visits-r.used)+' runder utelatt',side);
  add('strong','Flest treff på kartet',side);

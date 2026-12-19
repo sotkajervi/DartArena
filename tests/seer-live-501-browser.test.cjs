@@ -576,15 +576,19 @@ test('Owner history renders local SEER heatmap and switches to points without a 
   await page.goto('https://example.test/owner-seer-log.html');
   await page.getByRole('button',{name:'Heatmap',exact:true}).click({timeout:5000});
   a.match(await page.locator('.seerMap').innerText(),/1 av 1/);
-  const dot=()=>page.locator('.seerMap canvas').last().evaluate(c=>c.getContext('2d').getImageData(377,208,1,1).data[3]);
-  await page.getByText('Treffpunkter',{exact:true}).click();a.equal(await dot(),255);
+  const board=page.locator('.seerMap canvas');
+  a.equal(await board.count(),1);
+  const pixel=(x,y)=>board.evaluate((c,[x,y])=>Array.from(c.getContext('2d').getImageData(x,y,1,1).data),[x,y]);
+  const cyan=[39,255,240,255];
   for(const width of [1280,390]){
    await page.setViewportSize({width,height:820});
-   const [board,marks]=await page.locator('.seerMap canvas').evaluateAll(nodes=>nodes.map(el=>el.getBoundingClientRect().toJSON()));
-   a.ok(board.width>100);
-   for(const key of ['x','y','width','height'])a.ok(Math.abs(board[key]-marks[key])<1,key+' must align with board');
+   await page.getByText('Varmekart',{exact:true}).click();
+   a.notDeepEqual(await pixel(377,208),cyan);
+   await page.getByText('Treffpunkter',{exact:true}).click();
+   a.deepEqual(await pixel(377,208),cyan);
+   const [red,green]=await pixel(377,375);
+   a.ok(red>green,'red bull and cyan T20 must share a canvas');
   }
-  await page.getByText('Varmekart',{exact:true}).click();a.equal(await dot(),0);
   a.deepEqual(errors,[]);
  }finally{await browser.close()}
 });
