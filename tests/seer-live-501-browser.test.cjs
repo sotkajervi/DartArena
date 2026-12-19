@@ -578,6 +578,12 @@ test('Owner history renders local SEER heatmap and switches to points without a 
   a.match(await page.locator('.seerMap').innerText(),/1 av 1/);
   const dot=()=>page.locator('.seerMap canvas').last().evaluate(c=>c.getContext('2d').getImageData(377,208,1,1).data[3]);
   await page.getByText('Treffpunkter',{exact:true}).click();a.equal(await dot(),255);
+  for(const width of [1280,390]){
+   await page.setViewportSize({width,height:820});
+   const [board,marks]=await page.locator('.seerMap canvas').evaluateAll(nodes=>nodes.map(el=>el.getBoundingClientRect().toJSON()));
+   a.ok(board.width>100);
+   for(const key of ['x','y','width','height'])a.ok(Math.abs(board[key]-marks[key])<1,key+' must align with board');
+  }
   await page.getByText('Varmekart',{exact:true}).click();a.equal(await dot(),0);
   a.deepEqual(errors,[]);
  }finally{await browser.close()}

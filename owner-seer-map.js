@@ -60,7 +60,7 @@ function render(host,r){
  const base=add('div','',stack);base.className='da-result-hm-player';
  const canvas=add('canvas','',base),overlay=add('canvas','',stack);
  for(const c of [canvas,overlay]){c.width=c.height=760;c.style.cssText='width:100%;display:block;border-radius:50%'}
- overlay.style.position='absolute;inset:0';
+ overlay.style.position='absolute';overlay.style.inset='0';overlay.style.pointerEvents='none';
  canvas.setAttribute('aria-label','Treff på dartskiva');
  const side=add('div','',grid);
  const controls=add('div','',side);
