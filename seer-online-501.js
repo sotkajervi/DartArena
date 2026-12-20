@@ -119,7 +119,7 @@
      if(!sharedMode&&read(key)===null&&a.mediaMode==='manual')return;
      const mode=read(key)??(sharedMode?'seer':a.defaultEnabled===true?'seer':'manual');
      if(!['seer','manual'].includes(mode))return;
-     await load('./seer-core.js?v=20261217-emptyrevision1-scorev2all1',()=>!!root.DartArenaSeerCore);
+     await load('./seer-core.js?v=20261217-emptyrevision1-scorev2all1-diag1',()=>!!root.DartArenaSeerCore);
      await load('./seer-live-501.js?v=20261215-access2-scorev2all1',()=>!!root.DartArenaSeerLive501);
      if(closed||state.match()?.id!==id||!supported(state.match())||!entry.isConnected)return;
      const Core=root.DartArenaSeerCore,X01=root.DartArenaSeerLive501;
