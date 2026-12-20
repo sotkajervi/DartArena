@@ -1471,6 +1471,7 @@
    // An actual board fault blocks scoring; a transient diagnostic warning does not.
    function available(){return online&&!health?.fault}
    function canStart(){return available()&&!!health}
+   function occupiedTurn(){return !!gate.current?.darts.length&&gate.current.status!=='ended'}
    function resolved(){
      if(!valid())return null;
      const h=hits();
@@ -1484,6 +1485,20 @@
      }
      return null;
    }
+   // Local setup can outlive the first match. Wait for a playable turn
+   // after reset and leave an explicit manual choice alone until the next match.
+   const needsTurn=/^(local|solo)-/.test(archiveGame)||archiveGame==='tournament-rival';
+   let autoQueued=false;
+   function queueDefault(c){
+     if(!account.defaultEnabled||autoAttempted||autoQueued||socket||connecting||busy||needsTurn&&!c?.state)return;
+     autoQueued=true;
+     const ticket=epoch;
+     queueMicrotask(()=>{
+       autoQueued=false;
+       if(closed||autoAttempted||ticket!==epoch||needsTurn&&!context()?.state)return;
+       void connect();
+     });
+   }
    function sync(){
      if(closed)return;
      if(bound&&!busy&&!valid()){
@@ -1495,12 +1510,13 @@
        else {armed=false;boardEmpty=false;clearVisit()}
      }
      const c=context();
+     queueDefault(c);
      if(armed&&available()&&boardEmpty&&!bound&&!busy&&c?.state&&c.state!==lastSubmitted)bound=c.state;
      const active=available()&&valid()&&armed;
      layout(busy||connecting||online,!!socket);
      $('saResume').hidden=!!socket||connecting;$('saResume').disabled=busy;
      $('saManual').hidden=!socket&&!connecting;$('saManual').disabled=busy;
-     $('saRearm').hidden=!canStart()||armed||!!suspended||busy||!c?.state;$('saRearm').disabled=confirming;
+     $('saRearm').hidden=!canStart()||armed||!!suspended||busy||!c?.state;$('saRearm').disabled=confirming||occupiedTurn();
      $('saFooter').classList.toggle('seer-initial-start',!$('saRearm').hidden);
      $('saSaveEdit').hidden=!active||!review;$('saSaveEdit').disabled=busy||!!picker||!resolved();
      $('saZero').hidden=!(active&&boardEmpty&&!frame&&!review&&!overrides.some(Boolean));$('saZero').disabled=busy||confirming;
@@ -1579,7 +1595,7 @@
      }else sync();
    }
    function stop(reason='manual_disconnect'){
-     cancelAccessWatch();cancelAccessWatch=()=>{};
+     autoAttempted=true;cancelAccessWatch();cancelAccessWatch=()=>{};
      downAt=null;boardFaultAt=null;boardFault='';
      ++epoch;const old=socket;socket=null;connecting=false;online=false;health=null;armed=false;boardEmpty=false;initialSnapshot=true;reconnecting=false;pendingSocketEvents=[];
      clearVisit();fault=reason==='manual_disconnect'||reason==='match_reset'||reason==='page_left'?'':connectionFault(reason,tr)||tr('ScoreV2 stoppet. Kontroller siste runde manuelt.','ScoreV2 stopped. Check the last visit manually.');
@@ -1666,15 +1682,15 @@
    }
    $('saResume').onclick=()=>{onScoringMode?.('seer');void connect()};
    $('saManual').onclick=()=>{if(!busy){onScoringMode?.('manual');stop()}};
-   $('saRearm').onclick=async()=>{
-     if(!canStart()||armed||busy||confirming)return;const c=context(),n=epoch;if(!c?.state||c.state===lastSubmitted)return;
-     confirming=true;sync();try{const ok=await confirmDialog(tr('Er skiven helt tom?','Is the board completely empty?'),{title:tr('Start ScoreV2','Start ScoreV2')});
-       if(ok&&n===epoch&&canStart()&&context()?.state===c.state&&!busy){
-         const baseline=gate.current,keep=!!baseline&&baseline.status!=='ended'&&!baseline.darts.length;
-         clearVisit(keep);bound=c.state;armed=true;boardEmpty=true;
-         record('armed',{baseline:keep?baseline.id:null,revision:keep?baseline.revision:null});
-       }
-     }finally{confirming=false;sync()}
+   // As in PayloadHelper, Start is the player's confirmation of an empty board.
+   $('saRearm').onclick=()=>{
+     if(!canStart()||armed||busy||confirming||suspended||closed||frame||picker||occupiedTurn())return;
+     const c=context();
+     if(!c?.state||c.state===lastSubmitted)return;
+     const baseline=gate.current,keep=!!baseline&&baseline.status!=='ended'&&!baseline.darts.length;
+     clearVisit(keep);bound=c.state;armed=true;boardEmpty=true;
+     record('armed',{baseline:keep?baseline.id:null,revision:keep?baseline.revision:null});
+     sync();
    };
    $('saZero').onclick=async()=>{
      if(!available()||!valid()||!boardEmpty||frame||busy||confirming)return;const n=epoch,c=bound;confirming=true;sync();
@@ -1695,8 +1711,8 @@
    function dispose(){if(closed)return;closed=true;clearInterval(timer);stop('page_left');layout(false,false);renderPreview?.(null);authListener?.data?.subscription?.unsubscribe?.()}
    const authListener=db.auth.onAuthStateChange((e,session)=>{if(e==='SIGNED_OUT'||e==='USER_UPDATED'||e==='SIGNED_IN'&&session?.user?.id!==account.userId){dispose();element.hidden=true}});
    window.addEventListener('pagehide',dispose,{once:true});
-   sync();if(account.defaultEnabled&&!autoAttempted)queueMicrotask(()=>{if(!closed&&!autoAttempted)void connect()});
-   return {sync,connect,stop,dispose,reset(){stop('match_reset');session=null;seq=0;log.length=0;notice.hidden=true;autoAttempted=false},hasLog:()=>log.length>0,downloadLog,
+   sync();
+   return {sync,connect,stop,dispose,reset(){stop('match_reset');session=null;seq=0;log.length=0;notice.hidden=true;lastSubmitted=null;autoAttempted=false;queueMicrotask(sync)},hasLog:()=>log.length>0,downloadLog,
      beginCorrection,finishCorrection,
      canEditPrevious:()=>!suspended&&!busy&&!connecting&&!picker&&!frame&&(!socket||boardEmpty)};
  }

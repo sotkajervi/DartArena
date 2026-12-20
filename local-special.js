@@ -652,7 +652,7 @@ async function initSeerSpecial(){
  try{
    const account=await (w.DartArenaSeerAccount?.loadPlayer||w.DartArenaSeerAccount?.load)?.();
    if(!account?.board)return;
-   for(const src of ['seer-core.js?v=20261217-emptyrevision1-scorev2all1-diag1-cricketedit2','seer-live-501.js?v=20261215-access2-scorev2all1','seer-local-special.js?v=20261216-reconnect1']){
+   for(const src of ['seer-core.js?v=20261217-emptyrevision1-scorev2all1-diag1-cricketedit2-start2','seer-live-501.js?v=20261215-access2-scorev2all1','seer-local-special.js?v=20261216-reconnect1']){
      await new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='./'+src;script.onload=resolve;script.onerror=reject;document.body.append(script)});
    }
    const fresh=await (w.DartArenaSeerAccount.loadPlayer||w.DartArenaSeerAccount.load)();
