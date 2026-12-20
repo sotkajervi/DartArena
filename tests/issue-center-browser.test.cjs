@@ -55,13 +55,25 @@ test('report opt-in, opt-out, retry, staff access, download and status in Chromi
  await page.locator('#daIssueAdminBtn svg').waitFor({state:'visible'});
  assert.equal(await page.locator('#daIssueAdminBtn svg').getAttribute('aria-hidden'),'true');
  await page.locator('#daIssueAdminBtn').click();
+ for(const file of ['style.css','button-theme.css'])await page.addStyleTag({path:path.join(__dirname,'..',file)});
  const header=modal.locator('.da-issue-admin-header');
+ assert.equal(await header.locator('small').textContent(),'ADMIN');
+ assert.equal(await modal.locator('button:not(.outline)').count(),0);
+ const standard=await page.evaluate(()=>{
+   const ref=document.createElement('button');
+   ref.className='outline';ref.textContent='Close';document.body.append(ref);
+   const read=b=>{const s=getComputedStyle(b);return [s.fontSize,s.fontWeight,s.padding,s.borderRadius,s.minHeight,s.backgroundImage]};
+   const result=[read(ref),read(document.querySelector('.da-issue-admin-header-actions button:last-child'))];
+   ref.remove();return result;
+ });
+ assert.deepEqual(standard[0],standard[1]);
  const actions=header.locator('.da-issue-admin-header-actions');
  assert.equal(await actions.getByRole('button',{name:'Refresh',exact:true}).count(),1);
  assert.equal(await actions.getByRole('button',{name:'Close',exact:true}).count(),1);
  assert.equal(await modal.locator('.da-issue-actions').getByRole('button',{name:'Refresh',exact:true}).count(),0);
- for(const width of [390,1000]){
+ for(const width of [320,390,1000]){
    await page.setViewportSize({width,height:844});
+   assert.ok(await modal.evaluate(x=>x.scrollWidth<=x.clientWidth));
    const box=await header.boundingBox(), buttons=await actions.boundingBox(), tabs=await modal.locator('.da-issue-actions').boundingBox();
    assert.ok(box&&buttons&&tabs);
    assert.ok(Math.abs(box.x+box.width-buttons.x-buttons.width)<2,'actions aligned at right edge');
