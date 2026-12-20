@@ -108,11 +108,11 @@ async function show(action=null){
    status.textContent=sessions.length?'':tr('Ingen lagrede logger i denne nettleseren.','No saved logs in this browser.');
    for(const s of sessions){
      const row=document.createElement('div');row.className='log-row';
-     const label=document.createElement('span');label.textContent=new Date(s.started).toLocaleString(en?'en-GB':'nb-NO')+' · '+(s.mode==='scorev2-local-rival'?'ScoreV2 · AI Rival':s.mode==='scorev2-local-x01'?'ScoreV2 · X01':s.mode)+(s.opponent&&s.game?' · '+s.game+' · '+s.opponent:'')+' · '+s.count+' '+tr('hendelser','events')+(s.partial?' · '+tr('delvis logg','partial log'):'');
+     const label=document.createElement('span');label.textContent=new Date(s.started).toLocaleString(en?'en-GB':'nb-NO')+' · '+(s.mode==='scorev2-local-rival'?'ScoreV2 · AI Rival':s.mode==='scorev2-local-x01'?'ScoreV2 · X01':s.mode.replace(/^scorev2-/,'ScoreV2 · '))+(s.opponent&&s.game?' · '+s.game+' · '+s.opponent:'')+' · '+s.count+' '+tr('hendelser','events')+(s.partial?' · '+tr('delvis logg','partial log'):'');
      const download=document.createElement('button');download.type='button';download.className='outline';download.textContent=tr('Last ned','Download');download.onclick=()=>void show({type:'download',id:s.id});
      const remove=document.createElement('button');remove.type='button';remove.className='outline';remove.textContent=tr('Slett','Delete');remove.onclick=async()=>{const expected=serial,user=account?.userId;remove.disabled=true;try{if(await window.DartArenaSeerCore.confirmDialog(tr('Slette denne lagrede loggen?','Delete this saved log?'),{title:tr('Slett kastelogg','Delete throw log'),tone:'danger',confirmText:tr('Slett','Delete'),cancelText:tr('Avbryt','Cancel')})&&expected===serial&&account?.userId===user)void show({type:'delete',id:s.id})}finally{remove.disabled=false}};
      const feedback=document.createElement('button');feedback.type='button';feedback.className='outline';feedback.textContent=tr('Feilrapporter','Wrong-score reports');feedback.onclick=()=>void show({type:'feedback',id:s.id});
-     const v2=['scorev2-local-rival','scorev2-local-x01'].includes(s.mode);
+     const v2=s.mode.startsWith('scorev2-');
      if(v2){
        feedback.textContent=tr('Tilkobling','Connection');
        feedback.onclick=()=>void show({type:'connection',id:s.id});

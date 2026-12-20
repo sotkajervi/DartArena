@@ -524,13 +524,13 @@
  // panel mounts, so there is never a second live socket.
  const localEnginePinKey=(account,modeKey)=>'dartarena-seer-engine-match-v1:'+account.userId+':'+(modeKey||'dartarena-seer-local-501-mode-v1');
  function pinnedEngine(account,modeKey,match){
-   if(!match?.id||match.status!=='playing'||account?.isOwner!==true||!account.scoreEngine)return account?.scoreEngine;
+   if(!match?.id||match.status!=='playing'||!account?.userId||!account.scoreEngine)return account?.scoreEngine;
    try{const saved=JSON.parse(localStorage.getItem(localEnginePinKey(account,modeKey))||'null');if(saved?.match===match.id&&['helper','scorev2'].includes(saved.engine))return saved.engine}catch{}
    // A restored match without a V2 pin predates the pilot; don't change its engine.
    return 'helper';
  }
  function pinEngine(account,modeKey,match){
-   if(account?.isOwner!==true||!account.scoreEngine||!match?.id||match.status!=='playing')return;
+   if(!account?.userId||!account.scoreEngine||!match?.id||match.status!=='playing')return;
    try{localStorage.setItem(localEnginePinKey(account,modeKey),JSON.stringify({match:match.id,engine:account.scoreEngine}))}catch{}
  }
  function mountPreferred(options){
@@ -550,7 +550,7 @@
    window.addEventListener('pagehide',()=>{closed=true},{once:true});
    Promise.resolve().then(()=>(window.DartArenaSeerAccount.loadPlayer||window.DartArenaSeerAccount.load)()).then(a=>{
      if(closed)return;
-     if(a?.isOwner===true&&a.scoreEngine)a={...a,scoreEngine:pinnedEngine(a,options.modeKey,restored)};
+     if(a?.userId&&a.scoreEngine)a={...a,scoreEngine:pinnedEngine(a,options.modeKey,restored)};
      mountedAccount=a;
      let helper=!!a?.board&&(a.isOwner===false||a.isOwner===true&&['helper','scorev2'].includes(a.scoreEngine));try{helper=helper||!!a?.board&&localStorage.getItem('dartarena-seer-native-helper-v1:'+a.userId)==='helper'}catch{}
      nativeChosen=helper;
@@ -574,7 +574,7 @@
      // Local H2H returns to setup in the same document. The previous match's
      // pinned engine must not leak into its successor. Reload only on a changed
      // explicit Owner preference after the prior match has been cleared.
-     if(!tournament&&!current()&&mountedAccount?.isOwner===true){
+     if(!tournament&&!current()&&mountedAccount?.userId){
        const preferred=window.DartArenaSeerAccount.preferredEngine?.(mountedAccount);
        if(preferred&&preferred!==mountedAccount.scoreEngine){controller?.stop();window.location.reload()}
      }
@@ -593,7 +593,7 @@
    function read(s){try{const m=JSON.parse(localStorage.getItem(modeKey)||'null');return m?.match===s.id&&m.user===account.userId&&['seer','manual','unused'].includes(m.mode)?m.mode:null}catch{return null}}
    function refreshSetup(){
      setup.hidden=revoked||!supportsFormat(format.value);toggle.disabled=revoked||!supportsFormat(format.value);toggle.checked=!toggle.disabled&&setupChoice;
-     hint.textContent=account.isOwner===false?tr('SEER kobler til ved kampstart.','SEER connects when the match starts.'):account.scoreEngine==='scorev2'&&!tournamentValidated?tr('ScoreV2 (test): tilkobling ved kampstart.','ScoreV2 (pilot): connects when the match starts.'):tr('Payload Helper: tilkobling ved kampstart.','Payload Helper: connects when the match starts.');
+     hint.textContent=account.scoreEngine==='scorev2'?tr('ScoreV2 (test): tilkobling ved kampstart.','ScoreV2 (pilot): connects when the match starts.'):tr('Payload Helper: tilkobling ved kampstart.','Payload Helper: connects when the match starts.');
    }
    function preview(frame){
      for(let i=0;i<2;i++){const el=$('saRest'+i);if(!el)continue;el.hidden=!frame||frame.context.player!==i;if(el.hidden){el.textContent='';delete el.dataset.kind;continue}

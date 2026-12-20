@@ -49,12 +49,12 @@
    let element=null,panel=null,preview=null,closed=false;
    const release=()=>{if(activeMount===ticket)activeMount=null};
    try{
-     await load('./seer-account.js?v=20261212-publicbeta1',()=>!!window.DartArenaSeerAccount);
+     await load('./seer-account.js?v=20261212-publicbeta1-scorev2all1',()=>!!window.DartArenaSeerAccount);
      const A=window.DartArenaSeerAccount;const a=await (A.loadPlayer||A.load)();
      if(a?.userId!==userId||!a.board||!anchor.isConnected){release();return null}
      const sharedMode=window.DartArenaSeerDigital?.mode({id:matchId},userId);
      if((sharedMode||a.mediaMode)==='manual'){release();return null}
-     await load('./seer-core.js?v=20261217-emptyrevision1',()=>!!window.DartArenaSeerCore);
+     await load('./seer-core.js?v=20261217-emptyrevision1-scorev2all1',()=>!!window.DartArenaSeerCore);
      if(prepare)await prepare(load);
      if(!anchor.isConnected){release();return null}
      if(!document.querySelector('link[data-seer-online-css]')){
@@ -64,7 +64,7 @@
       if(standardHud){element.id='seerOnlineMount';preview=document.createElement('div');preview.id='seerOnlineRest';preview.className='seer-live-rest';preview.hidden=true}
       anchor.before(element);
      // New game integrations are explicitly opt-in, including after reload.
-     panel=window.DartArenaSeerCore.mountVisitPanel({element,db:a.db,account:{...a,defaultEnabled:a.mediaMode==='digital'&&!!window.DartArenaSeerDigital&&window.DartArenaSeerDigital.choice({id:matchId},userId)!==false||['seer','digital'].includes(window.DartArenaSeerDigital?.mode({id:matchId},userId))||a.isOwner===false&&['seer','digital'].includes(sharedMode||a.mediaMode)},
+     panel=window.DartArenaSeerCore.mountVisitPanel({element,db:a.db,account:{...a,defaultEnabled:a.mediaMode==='digital'&&!!window.DartArenaSeerDigital&&window.DartArenaSeerDigital.choice({id:matchId},userId)!==false||['seer','digital'].includes(window.DartArenaSeerDigital?.mode({id:matchId},userId))||(a.isOwner===false||a.scoreEngine==='scorev2')&&['seer','digital'].includes(sharedMode||a.mediaMode)},
        context:()=>closed?null:context(),commit:(expected,hits)=>closed?false:commit(expected,hits),
        layout:(connected,pending)=>{
          layout(!closed&&(!!connected||!!pending));
@@ -82,10 +82,10 @@
      const details=element.querySelector('#saDetails');if(details)details.open=true;
       // Use the same existing visit HUD structure and styling as tournament X01.
       if(standardHud){const live=element.querySelector('#saLiveDarts'),footer=element.querySelector('#saFooter');if(live&&footer){const hud=document.createElement('div');hud.className='seer-online-visit';live.before(hud);hud.append(live,footer);live.append(preview)}}
-     const stop=()=>{if(closed)return;closed=true;panel.stop();layout(false);element.hidden=true;release()};
+     const stop=()=>{if(closed)return;closed=true;(panel.dispose||panel.stop)();layout(false);element.hidden=true;release()};
      window.addEventListener('pagehide',stop,{once:true});
      return {sync(){if(!closed)panel.sync()},canEditPrevious(){return !closed&&panel.canEditPrevious?.()===true},stop};
-   }catch(e){closed=true;panel?.stop();element?.remove();layout(false);release();console.warn('SEER unavailable; manual scoring remains active',e);return null}
+   }catch(e){closed=true;if(panel)(panel.dispose||panel.stop)();element?.remove();layout(false);release();console.warn('SEER unavailable; manual scoring remains active',e);return null}
  }
  // Cricket: preserve the physical order and actual number of darts. Hits
  // outside the seven scoring targets are genuine misses, not uncertain slots.
@@ -131,7 +131,7 @@
  function mountPentathlon(options){
    return mount({...options,standardHud:true,prepare:async load=>{
       await load('./seer-pentathlon.js?v=20261205-x01all1',()=>!!window.DartArenaSeerPentathlon);
-      await load('./seer-live-501.js?v=20261215-access2',()=>!!window.DartArenaSeerLive501);
+      await load('./seer-live-501.js?v=20261215-access2-scorev2all1',()=>!!window.DartArenaSeerLive501);
     },
      resolveResult:(c,hits,tracked,missOnly)=>pentathlonResolve(window.DartArenaSeerCore,options.engine,window.DartArenaSeerPentathlon,c.state.game,hits,tracked,missOnly),
      logPrefix:'dartarena-seer-online-pentathlon',showTotal:c=>c?.state?.game?.current?.kind==='x01'});
