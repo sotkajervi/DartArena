@@ -269,6 +269,24 @@ test('Same SEER panel across six local games, Owner-only, automatic scoring and 
     await p.evaluate(()=>{for(let n=1;n<=3;n++)window.nativeFrame(n);window.mockScore('hand_detected',{});window.nativeFrame(0)});
     await p.waitForFunction(()=>document.querySelector('#specialScore0').textContent==='120');
     a.equal(await p.locator('#specialDarts0').textContent(),'3');
+    const previous=p.locator('#specialThrowChips0 button').first();
+    await previous.click({timeout:4000});
+    a.equal(await p.locator('#specialSubmit').isVisible(),true);
+    await p.locator('#specialRemove').click();
+    await p.locator('#specialCancelEdit').click();
+    a.equal(await p.locator('#specialScore0').textContent(),'120');
+    await previous.click({timeout:4000});
+    await p.locator('#specialRemove').click();
+    await p.locator('#specialSubmit').click();
+    a.equal(await p.locator('#specialScore0').textContent(),'100');
+    a.equal(await p.locator('#specialSubmit').isVisible(),false);
+    a.equal(await p.locator('.special-cricket-vertical.my-turn-p2').count(),1);
+    await p.waitForFunction(()=>!document.querySelector('#saTile0').disabled,null,{timeout:4000});
+    await p.evaluate(()=>window.nativeFrame(1));
+    a.equal(await p.locator('#specialCorrections').evaluate(el=>el.inert),true);
+    await p.evaluate(()=>{window.nativeFrame(2);window.nativeFrame(3);window.mockScore('hand_detected',{});window.nativeFrame(0)});
+    await p.waitForFunction(()=>document.querySelector('#specialDarts1').textContent==='3',null,{timeout:5000});
+    a.equal(await p.locator('#specialScore0').textContent(),'100');
     await p.waitForFunction(async()=>{const archive=window.DartArenaSeerCore.createPersistentLogArchive(localStorage,'owner',indexedDB);for(const s of await archive.list()){if(s.mode==='local-special'&&(await archive.read(s.id))?.events.some(e=>e.event==='visit_confirmed'&&e.accepted))return true}return false},null,{timeout:7000});
     a.deepEqual(errors,[]);await p.close();
   }

@@ -261,7 +261,16 @@ test('ScoreV2 mounts hidden SEER hosts, preserves empty corrections and rejects 
      await handlers.board_status({status:'idle',problems:[],board_connected:true,last_calibration_at:Date.now()});
      const start=element.querySelector('#saRearm');
      await start.onclick();
-     state=null;panel.sync();state={};panel.sync();
+     if(mode==='local-special'){
+       Object.assign(state,{game:'cricket',id:'cricket-1',status:'playing',turn:1,leg:1,visits:[{}]});
+       for(const save of [false,true]){
+         const previous=state;
+         if(!panel.canEditPrevious()||!panel.beginCorrection(previous))throw Error('Cannot edit Cricket');
+         state=null;panel.sync();
+         state=save?{...previous}:previous;panel.sync();panel.finishCorrection(state);
+         if(!start.hidden)throw Error('Cricket correction did not resume');
+       }
+     }else{state=null;panel.sync();state={};panel.sync();}
      await handlers.scoreV2(first);await handlers.scoreV2(first);
      await handlers.scoreV2(last);state={};panel.sync();
      await handlers.scoreV2({...first,turn_id:last.turn_id,revision:5});
