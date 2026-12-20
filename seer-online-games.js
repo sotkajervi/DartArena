@@ -32,6 +32,10 @@
      try{return {...pentathlonPlan(E,P,state,values.slice(0,last+1)),darts:last+1}}catch{return null}
    });
  }
+ function useSeerByDefault(a,sharedMode){
+   const mode=sharedMode||a.mediaMode;
+   return mode?['seer','digital'].includes(mode):a.defaultEnabled===true;
+ }
  const scripts=new Map();
  async function load(src,ready){
    if(ready())return;
@@ -64,8 +68,7 @@
       if(standardHud){element.id='seerOnlineMount';preview=document.createElement('div');preview.id='seerOnlineRest';preview.className='seer-live-rest';preview.hidden=true}
       anchor.before(element);
      // A room choice takes precedence over the verified profile default.
-     const useSeer=['seer','digital'].includes(sharedMode||a.mediaMode)||(!sharedMode&&!a.mediaMode&&a.defaultEnabled===true);
-     panel=window.DartArenaSeerCore.mountVisitPanel({element,db:a.db,account:{...a,defaultEnabled:useSeer},
+     panel=window.DartArenaSeerCore.mountVisitPanel({element,db:a.db,account:{...a,defaultEnabled:useSeerByDefault(a,sharedMode)},
        context:()=>closed?null:context(),commit:(expected,hits)=>closed?false:commit(expected,hits),
        layout:(connected,pending)=>{
          layout(!closed&&(!!connected||!!pending));
@@ -137,5 +140,5 @@
      resolveResult:(c,hits,tracked,missOnly)=>pentathlonResolve(window.DartArenaSeerCore,options.engine,window.DartArenaSeerPentathlon,c.state.game,hits,tracked,missOnly),
      logPrefix:'dartarena-seer-online-pentathlon',showTotal:c=>c?.state?.game?.current?.kind==='x01'});
  }
- return Object.freeze({mount,mountPentathlon,pentathlonPlan,pentathlonResolve,mountCricket,cricketDart,cricketPlan,cricketResolve});
+ return Object.freeze({useSeerByDefault,mount,mountPentathlon,pentathlonPlan,pentathlonResolve,mountCricket,cricketDart,cricketPlan,cricketResolve});
 });
