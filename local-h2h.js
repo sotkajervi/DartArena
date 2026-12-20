@@ -395,6 +395,7 @@ function openCorrection(index){
   ui.correctionError.hidden=true;
   updateCorrectionCheckout();
   ui.correctionScore.focus();
+  ui.correctionScore.select();
 }
 function updateCorrectionCheckout(){
   ui.correctionCheckout.hidden=true;

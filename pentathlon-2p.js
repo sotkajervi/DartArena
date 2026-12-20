@@ -528,6 +528,7 @@
     correctionOptions();
     $('pentaCorrectionModal').hidden=false;
     $('pentaCorrectionScore').focus();
+    $('pentaCorrectionScore').select();
   }
   function saveCorrection(event){
     event.preventDefault();
