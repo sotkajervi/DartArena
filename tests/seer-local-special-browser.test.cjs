@@ -13,7 +13,8 @@ test('Same SEER panel across six local games, Owner-only, automatic scoring and 
      if(!/^[A-Za-z0-9_./-]+$/.test(path)||path.includes('..')||!fs.existsSync(path)||!fs.statSync(path).isFile())return r.fulfill({status:404,body:''});
      return r.fulfill({contentType:path.endsWith('.html')?'text/html':path.endsWith('.js')?'application/javascript':path.endsWith('.css')?'text/css':'application/octet-stream',body:path.endsWith('.html')?fs.readFileSync(path,'utf8').replace(/ integrity="[^"]+" crossorigin="anonymous"/g,''):fs.readFileSync(path)});
    });
-   if(native)await p.addInitScript(()=>localStorage.setItem('dartarena-seer-native-helper-v1:owner','helper'));
+   if(native==='scorev2')await p.addInitScript(()=>localStorage.setItem('dartarena-seer-score-engine-v1:owner','scorev2'));
+   else if(native)await p.addInitScript(()=>localStorage.setItem('dartarena-seer-native-helper-v1:owner','helper'));
    await p.goto('http://dartarena.test/local-special.html?game='+game);
    a.equal(await p.locator('#specialModeField').isVisible(),false);
    a.equal(await p.locator('#specialMode').isDisabled(),true);
@@ -28,6 +29,22 @@ test('Same SEER panel across six local games, Owner-only, automatic scoring and 
    const {p,errors}=await open(game,allowed);await p.waitForTimeout(200);
    a.equal(await p.locator('#specialSeerMount').isVisible(),false);
    if(!allowed)a.equal(await p.locator('script[src*="seer-core.js"]').count(),0);
+   a.deepEqual(errors,[]);await p.close();
+  }
+  for(const [game,base,expected] of [['cricket',20,'120'],['half_standard',13,'117'],['half_dartcounter',20,'180']]){
+   const {p,errors}=await open(game,true,'scorev2');
+   await p.waitForFunction(()=>!!window.mockScore,null,{timeout:8000});
+   await p.evaluate(()=>{window.DartArenaDialog={confirm:async()=>true};return window.mockScore('board_status',{status:'idle',board_connected:true,problems:[],last_calibration_at:Date.now()})});
+   await p.locator('#saRearm').click({timeout:5000});
+   await p.locator('#saLiveDarts').waitFor({timeout:5000});
+   await p.evaluate(async base=>{
+    const visit={schema_version:1,board_id:'test-board',turn_id:'one',revision:4,status:'ended',reason:'reset',synced:true,total_score:9*base,darts_detected:3,
+     darts:[1,2,3].map(number=>({number,segment:'T'+base,base_score:base,score:3*base,multiplier:3}))};
+    await window.mockScore('scoreV2',visit);await window.mockScore('scoreV2',visit);
+   },base);
+   a.equal(await p.locator('#specialScore0').textContent(),expected);
+   a.equal(await p.locator('#specialDarts0').textContent(),'3');
+   a.equal(await p.locator('#specialScore1').textContent(),'0');
    a.deepEqual(errors,[]);await p.close();
   }
   for(const [game,base,expected] of [['cricket',20,'120'],['half_standard',13,'117'],['half_dartcounter',20,'180']]){

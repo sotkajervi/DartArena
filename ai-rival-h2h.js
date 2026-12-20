@@ -315,6 +315,7 @@ function render(){
     if(document.body.classList.contains('local-stats-open'))closeStats();
   }
   window.DartArenaLocalResults?.syncX01(state,newMatch);
+  if(!tournamentFixture&&state.status==='finished')try{window.DartArenaRivalMap?.show(state)}catch{}
   seerLive?.sync();window.DartArenaManualDarts?.sync();
   if(humanTurn)focusScore();
   else if(playing)scheduleBot();
@@ -360,14 +361,19 @@ function closeCorrection(){
   ui.correction.hidden=true;
   ui.correctionCheckout.hidden=true;
   ui.correctionError.hidden=true;
+  seerLive?.finishCorrection?.(state);
   focusScore();
   scheduleBot();
 }
 function openCorrection(index){
   if(!state||state.status!=='playing')return;
-  cancelBot();
   const visit=state.visits[index];
   if(!visit||!E.editableIndices(state,visit.player).includes(index))return;
+  if(seerLive?.beginCorrection?.(state)===false){
+    showMessage(window.DartArenaI18n?.getLanguage?.()==='en'?'Finish the current SEER visit before editing.':'Fullfør pågående SEER-runde før du korrigerer.',true);
+    return;
+  }
+  cancelBot();
   editingIndex=index;
   ui.correctionTitle.textContent='Korriger kast';
   ui.correctionContext.textContent=state.players[visit.player]+' · leg '+visit.leg+' · tidligere '+(visit.bust?'BUST':visit.score+' poeng');
@@ -376,6 +382,7 @@ function openCorrection(index){
   ui.correctionError.hidden=true;
   updateCorrectionCheckout();
   ui.correctionScore.focus();
+  ui.correctionScore.select();
 }
 function updateCorrectionCheckout(){
   ui.correctionCheckout.hidden=true;
@@ -564,6 +571,7 @@ ui.correctionForm.addEventListener('submit',event=>{
     state=next;
     editingIndex=null;ui.correction.hidden=true;
     ui.score.value='';
+    seerLive?.finishCorrection?.(state);
     showMessage('Kast korrigert til '+score+' poeng.');
     safeSave();render();
   }catch(e){
@@ -680,6 +688,7 @@ if(seerAllowed&&$('seer501Setup'))window.addEventListener('DOMContentLoaded',asy
     submit(expected,p,hits,feedbackRef=null){
       if(state!==expected||!botConfig||state.turn!==0||!canEnterHumanScore())return false;
       const next=E.submit(state,p.score,p.options);next.visits.at(-1).seerHits=hits.slice(0,p.darts);
+      if(!tournamentFixture)try{window.DartArenaRivalMap?.accept(state,next.visits.at(-1))}catch{}
       if(Number.isSafeInteger(feedbackRef)&&feedbackRef>0)next.visits.at(-1).seerFeedbackRef=feedbackRef;
       commit(()=>next,p.kind==='bust'?'SEER: BUST':'SEER: '+p.score+' poeng.');
       return state===next;

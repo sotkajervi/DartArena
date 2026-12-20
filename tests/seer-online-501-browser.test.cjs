@@ -2,8 +2,9 @@ const {test}=require('node:test'),a=require('node:assert/strict'),fs=require('no
 const matchId='11111111-1111-4111-8111-111111111111',challengeId='22222222-2222-4222-8222-222222222222';
 const key='dartarena-seer-online-match:'+matchId+':me';
 const mime={js:'application/javascript',css:'text/css'};
-function fixture({owner=true,room=true,opted=false,game=501,tournament=false,gameConfig={},defaultEnabled=false,mediaMode=null,manual=false,firstTurn='me'}={}){
+function fixture({owner=true,room=true,opted=false,game=501,tournament=false,gameConfig={},defaultEnabled=false,mediaMode=null,manual=false,v2=false,firstTurn='me'}={}){
  const setup=`
+ if(${v2}){localStorage.setItem('dartarena-seer-score-engine-v1:me','scorev2');window.DartArenaDialog={confirm:async()=>true}}
  window.calls=[];window.authChecks=0;window.visits=0;window.checkoutPrompts=0;window.holdRpc=false;
  const id=${JSON.stringify(matchId)},challenge=${JSON.stringify(challengeId)},owner=${owner};
  let stamp=0,server={id,status:'playing',game_variant:'x01',game:${game},game_config:${JSON.stringify(gameConfig)},turn_player_id:${JSON.stringify(firstTurn)},player1_id:'me',player2_id:'opp',player1_score:${game},player2_score:${game},current_leg:1,current_set:1,updated_at:'v0'},row=${room?'null':'{...server}'};
@@ -15,6 +16,7 @@ function fixture({owner=true,room=true,opted=false,game=501,tournament=false,gam
    from(){return {select(){return this},eq(){return this},abortSignal(){return this},async maybeSingle(){return {data:{...server}}},async single(){return {data:{...server}}}}},
    rpc(name,p){
      if(name==='is_owner'){window.authChecks++;return Promise.resolve({data:owner})}
+     if(name==='seer_player_access'&&${v2})return Promise.resolve({data:true});
      if(name!=='submit_x01_checked')throw Error('Unexpected RPC '+name);
      return {async abortSignal(){
        window.calls.push({...p});
@@ -431,6 +433,26 @@ test('Online 501: explicit Owner choice, checked score revision, pending lock, o
    await p.waitForFunction(()=>!!window.DartArenaX01AutoScore);
    await p.waitForTimeout(300);a.equal(await p.locator('#seerOnlineMount').count(),0);
    a.equal(await p.locator('#matchScoreInput').isDisabled(),false);a.equal(await p.evaluate(()=>window.socketCount||0),0);a.deepEqual(errors,[]);await p.close();
+  }
+  // Exercise the real revision-checked adapter, with a granted non-owner.
+  for(const tournament of [false,true,'fallback']){
+   const {page:p,errors}=await open({owner:false,v2:true,room:false,tournament,opted:true,firstTurn:'opp'});
+   await p.waitForFunction(()=>window.socketCount===1);
+   await p.evaluate(()=>window.mockScore('board_status',{status:'idle',problems:[],board_connected:true,last_calibration_at:Date.now()}));
+   a.equal(await p.locator('#saLog').isVisible(),false);
+   a.equal(await p.locator('#saRearm').isVisible(),false);
+   await p.evaluate(()=>window.turnBack(501));
+   await p.locator('#saRearm').click({timeout:5000});
+   await p.locator('#saLiveDarts').waitFor({timeout:5000});
+   const send=id=>p.evaluate(id=>window.mockScore('scoreV2',{schema_version:1,board_id:'test-board',turn_id:id,revision:3,status:'ended',reason:'reset',synced:true,darts_detected:3,total_score:60,
+    darts:[1,2,3].map(number=>({number,segment:'S20',score:20,base_score:20,multiplier:1,throw_id:'test-board_'+id+number}))}),id);
+   await send('first');await send('first');await send('opponent');
+   a.deepEqual(await p.evaluate(()=>window.calls.map(c=>[c.p_expected_at,c.p_score])),[['v1',60]]);
+   await p.evaluate(()=>window.turnBack(441));await send('second');
+   a.equal(await p.evaluate(()=>window.visits),2);
+   await p.locator('#saManual').click();
+   a.equal(await p.evaluate(k=>sessionStorage.getItem(k),key),'manual');
+   a.deepEqual(errors,[]);await p.close();
   }
   // Tournament default survives fresh match and does not bypass manual recovery.
   for(const tournament of [true,'fallback']){

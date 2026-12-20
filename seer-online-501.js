@@ -37,7 +37,7 @@
    await scripts.get(src);
  }
  async function account(){
-   await load('./seer-account.js?v=20261212-publicbeta1',()=>!!root.DartArenaSeerAccount);
+   await load('./seer-account.js?v=20261212-publicbeta1-scorev2all1',()=>!!root.DartArenaSeerAccount);
    const A=root.DartArenaSeerAccount;return (A.loadPlayer||A.load)();
  }
  function rememberMatch(match,user){
@@ -119,8 +119,8 @@
      if(!sharedMode&&read(key)===null&&a.mediaMode==='manual')return;
      const mode=read(key)??(sharedMode?'seer':a.defaultEnabled===true?'seer':'manual');
      if(!['seer','manual'].includes(mode))return;
-     await load('./seer-core.js?v=20261217-emptyrevision1',()=>!!root.DartArenaSeerCore);
-     await load('./seer-live-501.js?v=20261215-access2',()=>!!root.DartArenaSeerLive501);
+     await load('./seer-core.js?v=20261217-emptyrevision1-scorev2all1-diag1',()=>!!root.DartArenaSeerCore);
+     await load('./seer-live-501.js?v=20261215-access2-scorev2all1',()=>!!root.DartArenaSeerLive501);
      if(closed||state.match()?.id!==id||!supported(state.match())||!entry.isConnected)return;
      const Core=root.DartArenaSeerCore,X01=root.DartArenaSeerLive501;
      if(!document.querySelector('link[data-seer-online-css]')){
@@ -194,14 +194,14 @@
        const row=state.match();
        if(!row||row.id!==id||!supported(row)||stageKey(row)!==initialStage){
          if(unconfirmed){panel.sync();return}
-         if(!terminal){terminal=true;remove(key);panel.stop();score.setLocked(false);document.body.classList.remove('seer-online-active');preview.hidden=true;mount.hidden=true}
+         if(!terminal){terminal=true;remove(key);(panel.dispose||panel.stop)();score.setLocked(false);document.body.classList.remove('seer-online-active');preview.hidden=true;mount.hidden=true}
        }else panel.sync();
      }
      root.addEventListener('dartarena:score-state',update);
      root.addEventListener('pagehide',()=>root.removeEventListener('dartarena:score-state',update),{once:true});
      update();
    }catch(e){
-     panel?.stop();panel=null;mountedId=null;mount?.remove();preview?.remove();
+     if(panel)(panel.dispose||panel.stop)();panel=null;mountedId=null;mount?.remove();preview?.remove();
      score.setLocked(false);document.body.classList.remove('seer-online-active');
      write(key,'manual');console.warn('Online SEER unavailable; manual scoring remains active',e);
    }finally{booting=false}

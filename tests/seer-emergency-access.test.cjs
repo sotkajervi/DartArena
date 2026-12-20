@@ -67,9 +67,9 @@ test('Cancel removes Realtime subscription and ignores delayed notifications',as
 });
 test('All socket adapters start and cancel the player watcher and preserve manual scoring',()=>{
  const core=fs.readFileSync('seer-core.js','utf8'),live=fs.readFileSync('seer-live-501.js','utf8');
- a.equal((core.match(/cancelAccessWatch=Core\.watchPlayerAccess\(/g)||[]).length,2);
+ a.equal((core.match(/cancelAccessWatch=(?:Core\.)?watchPlayerAccess\(/g)||[]).length,3);
  a.match(live,/cancelAccessWatch=Core\.watchPlayerAccess\(/);
- a.equal((core.match(/cancelAccessWatch\(\);cancelAccessWatch=\(\)=>\{\}/g)||[]).length,2);
+ a.equal((core.match(/cancelAccessWatch\(\);cancelAccessWatch=\(\)=>\{\}/g)||[]).length,3);
  a.match(live,/cancelAccessWatch\(\);cancelAccessWatch=\(\)=>\{\}/);
  a.match(core,/layout\(busy\|\|!boardRecovery/);a.match(core,/layout\?\.\(committing\|\|!resumeRequired&&\(connected\|\|connecting\),!resumeRequired&&!!socket\)/);
 });

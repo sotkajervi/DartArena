@@ -101,9 +101,16 @@
     const btn=(text,fn,cls='da-issue-button')=>{const b=el('button',text,cls);b.type='button';b.addEventListener('click',fn);return b};
     const client=()=>{try{if(w.DartArenaSupabaseClient)return w.DartArenaSupabaseClient;if(typeof db!=='undefined'&&db)return db}catch{}return w.supabase?(w.DartArenaSupabaseClient=w.supabase.createClient('https://jqpxlbhwvskhjbqrbidk.supabase.co','sb_publishable_aqx1Q36C3cznImJ5KMDk3w_I1uUTHQK')):null};
     const style=el('style');
-    style.textContent='.da-issue-launch{position:fixed;right:10px;bottom:10px;z-index:1000;font:600 12px system-ui;opacity:.9}.da-issue-button,.da-issue-dialog button{border:1px solid #287982;border-radius:8px;background:#102b30;color:#eaffff;padding:8px 12px;cursor:pointer;font:inherit}.da-issue-dialog{box-sizing:border-box;background:#0c1b20;color:#eaffff;border:1px solid #27858d;border-radius:14px;width:min(580px,94vw);max-height:88vh;overflow:auto;padding:20px;font:14px system-ui;z-index:2147483640}.da-issue-dialog::backdrop{background:#000a}.da-issue-dialog h2{margin:0 0 15px;color:#5be6e7;font-size:21px}.da-issue-dialog label{display:block;margin:12px 0}.da-issue-dialog select,.da-issue-dialog textarea{display:block;width:100%;box-sizing:border-box;padding:9px;background:#071416;border:1px solid #375c62;color:#eaffff;border-radius:7px;font:inherit}.da-issue-dialog input[type=checkbox]{margin-right:7px}.da-issue-dialog p{margin:10px 0;overflow-wrap:anywhere}.da-issue-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}.da-issue-dialog .da-issue-primary{background:#55dddd;color:#062023;font-weight:700}.da-issue-dialog button:disabled{opacity:.5;cursor:default}.da-issue-dialog [hidden]{display:none!important}.da-issue-dialog button[aria-pressed=true]{border-color:#00eaf4;color:#00eaf4}.da-issue-row{border:1px solid #285057;border-radius:8px;padding:12px;margin:10px 0}.da-issue-dialog pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:220px;overflow:auto;font-size:11px}.da-issue-dialog .da-issue-reporter-tag{--reporter-color:#fff;display:inline-flex;align-items:center;max-width:100%;box-sizing:border-box;padding:2px 10px;border:1px solid color-mix(in srgb,var(--reporter-color) 48%,transparent);border-radius:999px;background:color-mix(in srgb,var(--reporter-color) 9%,transparent);font-weight:700;line-height:1.4;vertical-align:middle;overflow-wrap:anywhere}.da-issue-dialog .da-issue-reporter-tag.owner{--reporter-color:#00eaf4}.da-issue-dialog .da-issue-reporter-tag.admin{--reporter-color:#ff9f43}.da-issue-dialog .da-issue-reporter-tag,.da-issue-dialog a.da-issue-reporter-tag:link,.da-issue-dialog a.da-issue-reporter-tag:visited{color:var(--reporter-color);text-decoration:none}.da-issue-dialog a.da-issue-reporter-tag:hover,.da-issue-dialog a.da-issue-reporter-tag:focus-visible{color:var(--reporter-color);border-color:var(--reporter-color);background:color-mix(in srgb,var(--reporter-color) 17%,transparent);text-decoration:underline}.da-issue-dialog a.da-issue-reporter-tag:focus-visible{outline:2px solid var(--reporter-color);outline-offset:2px}.da-issue-muted{color:#b4c9cb;font-size:12px}.da-issue-admin-header{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:15px}.da-issue-dialog .da-issue-admin-header h2{margin:0;min-width:0;overflow-wrap:anywhere}.da-issue-admin-header-actions{display:flex;align-items:center;justify-content:flex-end;flex:0 0 auto;gap:8px;margin-left:auto}.da-issue-admin-header-actions button{white-space:nowrap}';
+    style.textContent='.da-issue-launch{position:fixed;right:10px;bottom:10px;z-index:1000;font:600 12px system-ui;opacity:.9}.da-issue-button,.da-issue-form button{border:1px solid #287982;border-radius:8px;background:#102b30;color:#eaffff;padding:8px 12px;cursor:pointer;font:inherit}.da-issue-form{box-sizing:border-box;background:#0c1b20;color:#eaffff;border:1px solid #27858d;border-radius:14px;width:min(580px,94vw);max-height:88vh;overflow:auto;padding:20px;font:14px system-ui;z-index:2147483640}.da-issue-dialog::backdrop{background:#000a}.da-issue-form h2{margin:0 0 15px;color:#5be6e7;font-size:21px}.da-issue-dialog label{display:block;margin:12px 0}.da-issue-dialog select,.da-issue-dialog textarea{display:block;width:100%;box-sizing:border-box;padding:9px;background:#071416;border:1px solid #375c62;color:#eaffff;border-radius:7px;font:inherit}.da-issue-dialog input[type=checkbox]{margin-right:7px}.da-issue-dialog p{margin:10px 0;overflow-wrap:anywhere}.da-issue-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}.da-issue-dialog .da-issue-primary{background:#55dddd;color:#062023;font-weight:700}.da-issue-dialog button:disabled{opacity:.5;cursor:default}.da-issue-dialog [hidden]{display:none!important}.da-issue-dialog button[aria-pressed=true]{border-color:#00eaf4;color:#00eaf4}.da-issue-row{border:1px solid #285057;border-radius:8px;padding:12px;margin:10px 0}.da-issue-dialog pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:220px;overflow:auto;font-size:11px}.da-issue-dialog .da-issue-reporter-tag{--reporter-color:#fff;display:inline-flex;align-items:center;max-width:100%;box-sizing:border-box;padding:2px 10px;border:1px solid color-mix(in srgb,var(--reporter-color) 48%,transparent);border-radius:999px;background:color-mix(in srgb,var(--reporter-color) 9%,transparent);font-weight:700;line-height:1.4;vertical-align:middle;overflow-wrap:anywhere}.da-issue-dialog .da-issue-reporter-tag.owner{--reporter-color:#00eaf4}.da-issue-dialog .da-issue-reporter-tag.admin{--reporter-color:#ff9f43}.da-issue-dialog .da-issue-reporter-tag,.da-issue-dialog a.da-issue-reporter-tag:link,.da-issue-dialog a.da-issue-reporter-tag:visited{color:var(--reporter-color);text-decoration:none}.da-issue-dialog a.da-issue-reporter-tag:hover,.da-issue-dialog a.da-issue-reporter-tag:focus-visible{color:var(--reporter-color);border-color:var(--reporter-color);background:color-mix(in srgb,var(--reporter-color) 17%,transparent);text-decoration:underline}.da-issue-dialog a.da-issue-reporter-tag:focus-visible{outline:2px solid var(--reporter-color);outline-offset:2px}.da-issue-muted{color:#b4c9cb;font-size:12px}';
+    style.textContent+=`
+      dialog.da-issue-admin{position:fixed;inset:0;margin:auto;width:min(850px,96vw);max-width:96vw;max-height:84vh;overflow:auto;color:inherit;font:inherit}
+      .da-issue-admin-header{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap}
+      .da-issue-admin-header-actions{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:7px;margin-left:auto}
+      .da-issue-admin .da-issue-actions{gap:7px;margin:0 0 12px}
+      .da-issue-admin button{max-width:100%;overflow-wrap:anywhere}
+    `;
     d.head.append(style);
-    const dialog=()=>{const x=el('dialog',undefined,'da-issue-dialog');x.setAttribute('data-da-issue','');x.addEventListener('keydown',e=>e.stopPropagation());x.addEventListener('close',()=>x.remove());d.body.append(x);return x};
+    const dialog=(admin=false)=>{const x=el('dialog',undefined,admin?'da-issue-dialog da-issue-admin card challenge-modal-card':'da-issue-dialog da-issue-form');x.setAttribute('data-da-issue','');x.addEventListener('keydown',e=>e.stopPropagation());x.addEventListener('close',()=>x.remove());d.body.append(x);return x};
     const show=x=>{if(typeof x.showModal==='function')x.showModal();else{x.setAttribute('open','');x.style.position='fixed';x.style.inset='10% auto auto 3%'}};
     const close=x=>{if(typeof x.close==='function')x.close();else x.remove()};
     const live=()=>{
@@ -172,16 +179,21 @@
     }
     async function openAdmin(){
       if(d.querySelector('dialog[data-da-issue][open]'))return;
-      const x=dialog(),c=client(),list=el('div'),status=el('p');
+      const adminButton=(text,fn)=>btn(text,fn,'outline');
+      const x=dialog(true),c=client(),list=el('div'),status=el('p');
       const head=el('div',undefined,'da-issue-actions');
-      const header=el('div',undefined,'da-issue-admin-header'),headerActions=el('div',undefined,'da-issue-admin-header-actions');
-      headerActions.append(btn(tr('Oppdater','Refresh'),load),btn(tr('Lukk','Close'),()=>close(x)));
-      header.append(el('h2',tr('Rapportsenter','Issue Center')),headerActions);
+      const header=el('div',undefined,'heading da-issue-admin-header'),headerActions=el('div',undefined,'da-issue-admin-header-actions');
+      headerActions.append(adminButton(tr('Oppdater','Refresh'),load),adminButton(tr('Lukk','Close'),()=>close(x)));
+      const title=el('div'),heading=el('h2',tr('Rapportsenter','Issue Center'));
+      heading.id='daIssueAdminTitle';
+      x.setAttribute('aria-labelledby',heading.id);
+      title.append(el('small','ADMIN'),heading);
+      header.append(title,headerActions);
       x.append(header,head,status,list);
       let section='technical',request=0;
       const filter=el('select');
-      const technical=btn(tr('Tekniske rapporter','Technical reports'),()=>switchSection('technical'));
-      const players=btn(tr('Spillerrapporter','Player reports'),()=>switchSection('players'));
+      const technical=adminButton(tr('Tekniske rapporter','Technical reports'),()=>switchSection('technical'));
+      const players=adminButton(tr('Spillerrapporter','Player reports'),()=>switchSection('players'));
       function switchSection(next){section=next;technical.setAttribute('aria-pressed',String(next==='technical'));players.setAttribute('aria-pressed',String(next==='players'));filter.replaceChildren();for(const [v,no,eng] of [['all','Alle','All'],...(next==='players'?playerStates:[['new','Nye','New'],['investigating','Undersøkes','Investigating'],['resolved','Løst','Resolved']])]){const o=el('option',tr(no,eng));o.value=v;filter.append(o)}}
       head.append(technical,players,filter);filter.onchange=load;
       technical.addEventListener('click',load);players.addEventListener('click',load);switchSection('technical');
@@ -196,7 +208,7 @@
           if(token!==request)return;
           status.textContent=tr('Viser inntil 50 siste rapporter.','Showing up to 50 latest reports.');
           for(const r of data||[]){const card=el('div',undefined,'da-issue-row');
-            if(playerMode){card.append(el('strong',tr(...(playerTitles[r.category]||playerTitles.other))+' · '+r.status),el('p',tr('Rapportert spiller: ','Reported player: ')+(r.target_nickname||'')+(r.target_full_name?' · '+r.target_full_name:'')),el('p',r.description),el('p',new Date(r.created_at).toLocaleString()+' · '+tr('Rapportert av: ','Reported by: ')+r.reporter_nickname,'da-issue-muted'),btn(tr('Åpne','Open'),()=>playerDetail(r.id,card)))}
+            if(playerMode){card.append(el('strong',tr(...(playerTitles[r.category]||playerTitles.other))+' · '+r.status),el('p',tr('Rapportert spiller: ','Reported player: ')+(r.target_nickname||'')+(r.target_full_name?' · '+r.target_full_name:'')),el('p',r.description),el('p',new Date(r.created_at).toLocaleString()+' · '+tr('Rapportert av: ','Reported by: ')+r.reporter_nickname,'da-issue-muted'),adminButton(tr('Åpne','Open'),()=>playerDetail(r.id,card)))}
             else{
               const author=el('p');author.append(d.createTextNode(tr('Rapportert av: ','Reported by: ')));
               const name=reporters.get(r.user_id)||tr('Ukjent spiller','Unknown player');
@@ -205,7 +217,7 @@
               if(uuid(r.user_id)){
                 const a=el('a',name,tagClass);a.href='player.html?id='+encodeURIComponent(r.user_id);a.target='_blank';a.rel='noopener noreferrer';a.setAttribute('data-no-i18n','');a.title=r.user_id;author.append(a);
               }else author.append(el('span',name,tagClass));
-              card.append(el('strong',tr(...(titles[r.category]||titles.other))+' · '+r.status),author,el('p',r.description),el('p',new Date(r.created_at).toLocaleString()+' · '+r.page,'da-issue-muted'),btn(tr('Åpne','Open'),()=>detail(r.id,card)));
+              card.append(el('strong',tr(...(titles[r.category]||titles.other))+' · '+r.status),author,el('p',r.description),el('p',new Date(r.created_at).toLocaleString()+' · '+r.page,'da-issue-muted'),adminButton(tr('Åpne','Open'),()=>detail(r.id,card)));
             }
             list.append(card)
           }
@@ -223,7 +235,7 @@
           if(r.handled_at)box.append(el('p',tr('Sist behandlet: ','Last handled: ')+new Date(r.handled_at).toLocaleString()+' · '+r.handled_by,'da-issue-muted'));
           const s=el('select');for(const [v,no,eng] of playerStates){const o=el('option',tr(no,eng));o.value=v;s.append(o)}s.value=r.status;
           const n=el('textarea');n.rows=3;n.maxLength=2000;n.value=r.internal_note||'';n.placeholder=tr('Internt notat','Internal note');const msg=el('p');msg.setAttribute('role','status');
-          const save=btn(tr('Lagre','Save'),async()=>{save.disabled=true;try{const {data,error}=await c.from('player_reports').update({status:s.value,internal_note:n.value}).eq('id',id).select('id');if(error||!data?.length)throw Error();w.dispatchEvent(new Event('dartarena:admin-counts-changed'));await load()}catch{msg.textContent=tr('Kunne ikke lagre.','Unable to save.');save.disabled=false}});
+          const save=adminButton(tr('Lagre','Save'),async()=>{save.disabled=true;try{const {data,error}=await c.from('player_reports').update({status:s.value,internal_note:n.value}).eq('id',id).select('id');if(error||!data?.length)throw Error();w.dispatchEvent(new Event('dartarena:admin-counts-changed'));await load()}catch{msg.textContent=tr('Kunne ikke lagre.','Unable to save.');save.disabled=false}});
           box.append(s,n,save,msg);
         }catch{box.textContent=tr('Kunne ikke åpne rapport.','Unable to open report.')}
       }
@@ -233,12 +245,12 @@
         try{
           const {data:r,error}=await c.from('issue_reports').select('id,user_id,context,diagnostics,status,internal_note').eq('id',id).single();if(error)throw error;
           box.replaceChildren(el('p',tr('Rapportør-ID: ','Reporter ID: ')+r.user_id,'da-issue-muted'),el('pre',JSON.stringify(r.context,null,2)));
-          if(r.diagnostics)box.append(btn(tr('Last ned diagnostikk','Download diagnostics'),()=>{
+          if(r.diagnostics)box.append(adminButton(tr('Last ned diagnostikk','Download diagnostics'),()=>{
             const url=URL.createObjectURL(new Blob([JSON.stringify(r.diagnostics,null,2)],{type:'application/json'}));const a=el('a');a.href=url;a.download='dartarena-issue-'+id+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
           }));else box.append(el('p',tr('Ingen diagnostikk vedlagt.','No diagnostics attached.')));
           const s=el('select');for(const [v,no,eng] of [['new','Ny','New'],['investigating','Undersøkes','Investigating'],['resolved','Løst','Resolved']]){const o=el('option',tr(no,eng));o.value=v;s.append(o)}s.value=r.status;
           const n=el('textarea');n.rows=3;n.maxLength=2000;n.value=r.internal_note||'';n.placeholder=tr('Internt notat','Internal note');const msg=el('p');msg.setAttribute('role','status');
-          const save=btn(tr('Lagre','Save'),async()=>{save.disabled=true;try{const {data,error}=await c.from('issue_reports').update({status:s.value,internal_note:n.value}).eq('id',id).select('id');if(error||!data?.length)throw Error();w.dispatchEvent(new Event('dartarena:admin-counts-changed'));await load()}catch{msg.textContent=tr('Kunne ikke lagre.','Unable to save.');save.disabled=false}});
+          const save=adminButton(tr('Lagre','Save'),async()=>{save.disabled=true;try{const {data,error}=await c.from('issue_reports').update({status:s.value,internal_note:n.value}).eq('id',id).select('id');if(error||!data?.length)throw Error();w.dispatchEvent(new Event('dartarena:admin-counts-changed'));await load()}catch{msg.textContent=tr('Kunne ikke lagre.','Unable to save.');save.disabled=false}});
           box.append(s,n,save,msg);
         }catch{box.textContent=tr('Kunne ikke åpne rapport.','Unable to open report.')}
       }

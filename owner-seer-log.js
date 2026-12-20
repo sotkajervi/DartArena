@@ -4,7 +4,7 @@ const $=id=>document.getElementById(id),content=$('logContent'),rows=$('logRows'
 const en=window.DartArenaI18n?.getLanguage?.()==='en',tr=(no,yes)=>en?yes:no;
 $('logTitle').textContent=tr('SEER-historikk','SEER history');
 $('logRefresh').textContent=tr('Oppdater','Refresh');
-$('logInfo').textContent=tr('Logger fra den nye SEER-motoren. Lagres kun i denne nettleseren i opptil 7 dager. Nye logger lagres i IndexedDB. Eldre delvise logger kan ikke gjenopprettes. Ved full lagring varsles du. Inneholder private diagnosedata.','Logs from the new SEER engine. Stored only in this browser for up to 7 days. New logs use IndexedDB. Old partial logs cannot be recovered. You will be warned if storage fills. Contains private diagnostic data.');
+$('logInfo').textContent=tr('Logger fra PayloadHelper og ScoreV2. Lagres kun i denne nettleseren i opptil 7 dager. Nye logger lagres i IndexedDB. Eldre delvise logger kan ikke gjenopprettes. Ved full lagring varsles du. Inneholder private diagnosedata.','Logs from PayloadHelper and ScoreV2. Stored only in this browser for up to 7 days. New logs use IndexedDB. Old partial logs cannot be recovered. You will be warned if storage fills. Contains private diagnostic data.');
 let serial=0,account=null,watching=false;
 const inFlight=new Set(),terminal=new Set(['accepted','ignored']),statusMemory=new Map();
 function hide(){account=null;content.hidden=true;rows.replaceChildren()}
@@ -18,7 +18,7 @@ async function authorize(){
    return {a,archive,n};
  }catch{if(n===serial){hide();status.textContent=tr('Krever Owner-tilgang og tilgjengelig lokal lagring.','Owner access and available local storage required.')}return null}
 }
-function save(id,data){const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download=window.DartArenaSeerCore.logFilename?.(data,'seer-helper-'+id+'.json')||'seer-helper-'+id+'.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+function save(id,data){const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download=data.engine==='ScoreV2'?'seer-'+id+'.json':window.DartArenaSeerCore.logFilename?.(data,'seer-helper-'+id+'.json')||'seer-helper-'+id+'.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 // Owner explicitly reviews the committed correction, outside the game flow.
 function showFeedback(data,access,sessionId){
  const candidates=data?.partial?[]:window.DartArenaSeerCore.feedbackCandidates(data?.events);
@@ -69,6 +69,35 @@ function showFeedback(data,access,sessionId){
  }
  rows.append(section);
 }
+function showConnection(row,data){
+ const box=document.createElement('section');box.className='card';
+ const title=document.createElement('strong');title.textContent=tr('Tilkobling · ScoreV2','Connection · ScoreV2');box.append(title);
+ const list=document.createElement('ul');
+ const seconds=e=>Number.isFinite(e.elapsedMs)?' · '+(e.elapsedMs/1000).toFixed(1)+' s':'';
+ const faults={board_offline:tr('Skiva er frakoblet','Board offline'),calibration_error:tr('Kalibreringsfeil','Calibration error'),board_error:tr('Skivefeil','Board error')};
+ for(const e of data.events){
+   let label='';
+   switch(e.event){
+    case 'transport_lost':label=tr('Nettleseren mistet kontakten med SEER-tjenesten','Browser connection to SEER lost')+' ('+e.reason+')';break;
+    case 'connected':label=e.reconnect?(e.recovered?tr('Forbindelsen og økten gjenopprettet','Connection and session recovered'):tr('Tilkoblet igjen · sjekk siste runde før Start','Reconnected · check last visit before Start'))+seconds(e):tr('Tilkoblet SEER-tjenesten','Connected to SEER');break;
+    case 'board_fault':label=faults[e.fault]||tr('Skivefeil','Board error');break;
+    case 'board_signal_restored':label=tr('Skiva svarer igjen · Start kreves','Board signal restored · Start required')+seconds(e);break;
+    case 'connect_error':label=tr('Tilkobling mislyktes','Connection failed');break;
+    case 'join_refused':label=tr('Tilgang til skiva avvist','Board access refused');break;
+    case 'manual_disconnect':label=tr('Tilkoblingen ble avsluttet lokalt','Connection closed locally');break;
+    case 'match_finished':label=tr('Kamp ferdig','Match finished');break;
+    case 'page_left':label=tr('Kamprom forlatt','Room left');break;
+    case 'missing_end':if(!e.turnId)continue;label=tr('Mangler avslutning på runden','Missing end of visit');break;
+    case 'armed':label=tr('Klar for kast','Ready to throw');break;
+    default:continue;
+   }
+   const item=document.createElement('li');
+   item.textContent=new Date(e.at).toLocaleTimeString(en?'en-GB':'nb-NO')+' · '+label+
+     (e.dartsSeen?' · '+e.dartsSeen+(e.dartsSeen===1?tr(' pil registrert',' dart detected'):tr(' piler registrert',' darts detected')):'');
+   list.append(item);
+ }
+ box.append(list);row.after(box);
+}
 async function show(action=null){
  const access=await authorize();if(!access||access.n!==serial)return;
  const {archive}=access;
@@ -79,11 +108,20 @@ async function show(action=null){
    status.textContent=sessions.length?'':tr('Ingen lagrede logger i denne nettleseren.','No saved logs in this browser.');
    for(const s of sessions){
      const row=document.createElement('div');row.className='log-row';
-     const label=document.createElement('span');label.textContent=new Date(s.started).toLocaleString(en?'en-GB':'nb-NO')+' · '+s.mode+(s.opponent&&s.game?' · '+s.game+' · '+s.opponent:'')+' · '+s.count+' '+tr('hendelser','events')+(s.partial?' · '+tr('delvis logg','partial log'):'');
+     const label=document.createElement('span');label.textContent=new Date(s.started).toLocaleString(en?'en-GB':'nb-NO')+' · '+(s.mode==='scorev2-local-rival'?'ScoreV2 · AI Rival':s.mode==='scorev2-local-x01'?'ScoreV2 · X01':s.mode.replace(/^scorev2-/,'ScoreV2 · '))+(s.opponent&&s.game?' · '+s.game+' · '+s.opponent:'')+' · '+s.count+' '+tr('hendelser','events')+(s.partial?' · '+tr('delvis logg','partial log'):'');
      const download=document.createElement('button');download.type='button';download.className='outline';download.textContent=tr('Last ned','Download');download.onclick=()=>void show({type:'download',id:s.id});
      const remove=document.createElement('button');remove.type='button';remove.className='outline';remove.textContent=tr('Slett','Delete');remove.onclick=async()=>{const expected=serial,user=account?.userId;remove.disabled=true;try{if(await window.DartArenaSeerCore.confirmDialog(tr('Slette denne lagrede loggen?','Delete this saved log?'),{title:tr('Slett kastelogg','Delete throw log'),tone:'danger',confirmText:tr('Slett','Delete'),cancelText:tr('Avbryt','Cancel')})&&expected===serial&&account?.userId===user)void show({type:'delete',id:s.id})}finally{remove.disabled=false}};
      const feedback=document.createElement('button');feedback.type='button';feedback.className='outline';feedback.textContent=tr('Feilrapporter','Wrong-score reports');feedback.onclick=()=>void show({type:'feedback',id:s.id});
+     const v2=s.mode.startsWith('scorev2-');
+     if(v2){
+       feedback.textContent=tr('Tilkobling','Connection');
+       feedback.onclick=()=>void show({type:'connection',id:s.id});
+     }
      row.append(label,download,feedback,remove);rows.append(row);
+     if(v2&&action?.type==='connection'&&action.id===s.id){
+       const data=await archive.read(s.id);if(access.n!==serial)return;
+       if(data?.engine==='ScoreV2')showConnection(row,data);
+     }
    }
    if(action?.type==='feedback'){const data=await archive.read(action.id);if(access.n!==serial)return;showFeedback(data,access,action.id)}
    content.hidden=false;

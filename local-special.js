@@ -250,7 +250,7 @@ function chicagoPad(){
 function cricketEditing(){return state?.game==='cricket'&&editingIndex!==null}
 function entryLocked(){return seerLocked&&!cricketEditing()}
 function canCorrectCricket(){
- return !seerLocked||(!cricketEditing()&&!!seerPanel?.canEditPrevious?.());
+ return !seerLocked||(state?.game==='cricket'&&!cricketEditing()&&!!seerPanel?.canEditPrevious?.());
 }
 function syncSeerLayout(){
  const locked=entryLocked()&&!!state&&state.status==='playing'&&!!w.DartArenaSeerSpecial?.supports(state.game);
@@ -395,6 +395,7 @@ function renderCorrections(){
        node.setAttribute('aria-label','Korriger '+label);
        node.addEventListener('click',()=>{
          if(!canCorrectCricket()||newGamePending||state.visits[row.index]!==row.visit)return;
+         if(seerPanel?.beginCorrection?.(state)===false)return;
          editingIndex=row.index;pending=E.cricketDartTaps(row.visit.darts);
          info('Korriger kastet, og trykk Lagre korrigering.');
          seerPanel?.sync();
@@ -485,6 +486,7 @@ function submit(){
  if(editingIndex!==null){
    const index=editingIndex;
    commit(()=>E.correctCricket(state,index,darts),'Cricket-kast korrigert.');
+   if(editingIndex===null)seerPanel?.finishCorrection?.(state);
  }else commit(()=>E.submit(state,mode()==='jdc'?{codes:darts}:{darts,exactChoice:state.exactChoice}),'Kast registrert.');
 }
 function clonePending(){return pending.map(x=>typeof x==='string'?x:{...x})}
@@ -569,7 +571,7 @@ $('specialCheckoutCancel').addEventListener('click',()=>{dom.checkout.hidden=tru
 dom.miss.addEventListener('click',()=>{if(!entryLocked())mode()==='cricket'?pushCricketMark('MISS'):push({n:0,mult:0})});
 dom.remove.addEventListener('click',()=>{if(entryLocked())return;pending.pop();renderPad()});
 dom.submit.addEventListener('click',()=>{if(!entryLocked())submit()});
-$('specialCancelEdit').addEventListener('click',()=>{editingIndex=null;pending=[];info('Korrigeringen er avbrutt.');render()});
+$('specialCancelEdit').addEventListener('click',()=>{editingIndex=null;pending=[];info('Korrigeringen er avbrutt.');render();seerPanel?.finishCorrection?.(state)});
 $('specialUndo').addEventListener('click',()=>{if(pending.length){pending.pop();renderPad()}else if(state?.undo?.length)commit(()=>E.undo(state),'Angret siste registrering.')});
 $('specialNext').addEventListener('click',()=>commit(()=>E.next(state),'Neste leg startet.'));
 async function newGame(){
@@ -650,7 +652,7 @@ async function initSeerSpecial(){
  try{
    const account=await (w.DartArenaSeerAccount?.loadPlayer||w.DartArenaSeerAccount?.load)?.();
    if(!account?.board)return;
-   for(const src of ['seer-core.js?v=20261219-cricketedit1','seer-live-501.js?v=20261215-access2','seer-local-special.js?v=20261216-reconnect1']){
+   for(const src of ['seer-core.js?v=20261217-emptyrevision1-scorev2all1-diag1-cricketedit2','seer-live-501.js?v=20261215-access2-scorev2all1','seer-local-special.js?v=20261216-reconnect1']){
      await new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='./'+src;script.onload=resolve;script.onerror=reject;document.body.append(script)});
    }
    const fresh=await (w.DartArenaSeerAccount.loadPlayer||w.DartArenaSeerAccount.load)();
