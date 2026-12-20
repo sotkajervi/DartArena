@@ -54,7 +54,7 @@
      if(a?.userId!==userId||!a.board||!anchor.isConnected){release();return null}
      const sharedMode=window.DartArenaSeerDigital?.mode({id:matchId},userId);
      if((sharedMode||a.mediaMode)==='manual'){release();return null}
-     await load('./seer-core.js?v=20261217-emptyrevision1-scorev2all1-diag1',()=>!!window.DartArenaSeerCore);
+     await load('./seer-core.js?v=20261217-emptyrevision1-scorev2all1-diag1-start2',()=>!!window.DartArenaSeerCore);
      if(prepare)await prepare(load);
      if(!anchor.isConnected){release();return null}
      if(!document.querySelector('link[data-seer-online-css]')){
@@ -63,8 +63,9 @@
      element=document.createElement('div');element.className='seer-online-game-panel';element.hidden=true;
       if(standardHud){element.id='seerOnlineMount';preview=document.createElement('div');preview.id='seerOnlineRest';preview.className='seer-live-rest';preview.hidden=true}
       anchor.before(element);
-     // New game integrations are explicitly opt-in, including after reload.
-     panel=window.DartArenaSeerCore.mountVisitPanel({element,db:a.db,account:{...a,defaultEnabled:a.mediaMode==='digital'&&!!window.DartArenaSeerDigital&&window.DartArenaSeerDigital.choice({id:matchId},userId)!==false||['seer','digital'].includes(window.DartArenaSeerDigital?.mode({id:matchId},userId))||(a.isOwner===false||a.scoreEngine==='scorev2')&&['seer','digital'].includes(sharedMode||a.mediaMode)},
+     // A room choice takes precedence over the verified profile default.
+     const useSeer=['seer','digital'].includes(sharedMode||a.mediaMode)||(!sharedMode&&!a.mediaMode&&a.defaultEnabled===true);
+     panel=window.DartArenaSeerCore.mountVisitPanel({element,db:a.db,account:{...a,defaultEnabled:useSeer},
        context:()=>closed?null:context(),commit:(expected,hits)=>closed?false:commit(expected,hits),
        layout:(connected,pending)=>{
          layout(!closed&&(!!connected||!!pending));

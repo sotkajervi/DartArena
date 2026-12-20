@@ -248,19 +248,31 @@ test('ScoreV2 mounts hidden SEER hosts, preserves empty corrections and rejects 
     if(!tournament)modes.push('local-special','pentathlon','solo-jdc','solo-61','solo-half-standard','solo-half-dartcounter');
     else modes.push('tournament-rival');
     for(const mode of modes){
-     let state={},commits=0,locked=false;
+     let state={},commits=0,locked=false,connections=0,dialogs=0;
      const handlers={},element=document.createElement('div');element.hidden=true;document.body.append(element);
-     const db={auth:{onAuthStateChange(){}}},account={db,isOwner:false,userId:'player',board:'board',scoreEngine:'scorev2'};
+     const db={auth:{onAuthStateChange(){}}},account={db,isOwner:false,userId:'player',board:'board',scoreEngine:'scorev2',defaultEnabled:true};
      window.DartArenaSeerAccount={loadPlayer:async()=>account};
-     window.DartArenaDialog={confirm:async()=>true};
-     window.io=()=>({on:(n,f)=>handlers[n]=f,emit(){},connect:()=>handlers.connect(),disconnect(){},removeAllListeners(){}});
+     window.DartArenaDialog={confirm:async()=>{dialogs++;return false}};
+     window.io=()=>({on:(n,f)=>handlers[n]=f,emit(){},connect:()=>{connections++;handlers.connect()},disconnect(){},removeAllListeners(){}});
      const panel=core.mountVisitPanel({element,db,account,logPrefix:'dartarena-seer-'+mode,context:()=>state?{state}:null,
       layout:v=>locked=v,resolveResult:(c,h,t)=>window.DartArenaSeerLive501.removedVisit(501,h,t),
       commit:async(token,hits)=>{if(token!==state||hits.join()!=='S20,S20,S20')return false;commits++;state={};return true}});
-     await panel.connect();
+     const settle=()=>new Promise(resolve=>setTimeout(resolve,0));
+     await settle();
+     if(connections!==1)throw Error(mode+' did not connect exactly once');
+     if(mode==='local-special'){
+       element.querySelector('#saManual').click();panel.sync();await settle();
+       if(connections!==1||locked)throw Error('Manual selection overridden');
+       state=null;panel.reset();panel.sync();await settle();
+       if(connections!==1)throw Error('Connected during setup');
+       state={};panel.sync();panel.sync();await settle();
+       if(connections!==2)throw Error('New Cricket match did not auto-connect');
+     }
      await handlers.board_status({status:'idle',problems:[],board_connected:true,last_calibration_at:Date.now()});
      const start=element.querySelector('#saRearm');
-     await start.onclick();
+     if(start.hidden)throw Error(mode+' missing start');
+     start.click();
+     if(dialogs||!start.hidden)throw Error(mode+' requires more than one click');
      if(mode==='local-special'){
        Object.assign(state,{game:'cricket',id:'cricket-1',status:'playing',turn:1,leg:1,visits:[{}]});
        for(const save of [false,true]){
