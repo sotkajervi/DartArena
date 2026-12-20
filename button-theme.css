@@ -394,3 +394,6 @@ body .half-multiplier button.active,body .solo-exact-choices button.active,
   button{transition:none!important}
   button.ui-busy::after{animation-duration:1.2s}
 }
+
+/* Shared button roles must respect the native hidden state. */
+button[hidden]{display:none!important}

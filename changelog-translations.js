@@ -1,5 +1,11 @@
 /* Page-specific English translations for the historical changelog. */
 window.DartArenaChangelogTranslations = Object.freeze({
+  "20. desember 2026": "20 December 2026",
+  "Du kan prøve ScoreV2 i lokale spill, online og i turneringer. Velg scoringmotor i profilen din. Valget gjelder neste kamprom på denne enheten.": "You can try ScoreV2 in local games, online and in tournaments. Choose your scoring engine in your profile. It takes effect in the next game room on this device.",
+  "I lokal Cricket kan du nå rette tidligere runder med SEER tilkoblet. Trykk på runden du vil endre når skiven er tom.": "In local Cricket, you can now correct previous visits with SEER connected. Select the visit you want to change when the board is clear.",
+  "I X01 kan du skrive over forrige poengsum direkte. Kamprommet henter oppdatert kampstatus hvis et kast blir avvist etter en korrigering online eller i en turnering.": "In X01, you can type over the previous score directly. The room refreshes the match state if a throw is rejected after a correction online or in a tournament.",
+  "Spiller du AI Rival 501 med PayloadHelper? Se varmekart og treffpunkter i sluttstatistikken når posisjonsdata er tilgjengelige.": "Playing AI Rival 501 with PayloadHelper? View your heatmap and individual hits in the match summary when position data is available.",
+  "Du finner nå «Om DartArena» rett under «Hjelp» i menyen.": "You can now find “About DartArena” just below “Help” in the menu.",
   "17. desember 2026": "17 December 2026",
   "Kompakt turneringslobby:": "Compact tournament lobby:",
   "Status og påmelding er flyttet øverst, deltakerkortene er mindre, og chatten beholder sin egen plass. Lederbytte kan åpnes ved behov.": "Status and registration have moved to the top, participant cards are smaller, and chat retains its own space. Leadership transfer can be expanded when needed.",
