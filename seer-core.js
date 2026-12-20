@@ -1466,12 +1466,34 @@
      }else record('correction_requires_start');
      sync();
    }
-   function clearVisit(preserveEmpty=false){suspended=null;if(!preserveEmpty)gate.retire();bound=null;frame=null;overrides=[null,null,null];review=false;closePicker()}
+   // Never infer a match from the board ID. Only an interrupted active
+   // visit in this panel can accept a snapshot on a new connection.
+   let recovery=null;
+   function rememberTurn(){
+     const c=context();
+     if(!armed||!bound||bound!==c?.state||busy||review||picker||confirming||suspended||!canStart())return null;
+     return {state:bound,player:c.player,stage:c.stage,turn:gate.current,edits:overrides.slice(),snapshot:null};
+   }
+   function sameTurn(c){
+     return recovery&&c?.state===recovery.state&&c.player===recovery.player&&c.stage===recovery.stage;
+   }
+   function clearVisit(preserveEmpty=false){recovery=null;suspended=null;if(!preserveEmpty)gate.retire();bound=null;frame=null;overrides=[null,null,null];review=false;closePicker()}
    // board_status is an operational signal, not another scoring engine.
    // An actual board fault blocks scoring; a transient diagnostic warning does not.
    function available(){return online&&!health?.fault}
    function canStart(){return available()&&!!health}
-   function occupiedTurn(){return !!gate.current?.darts.length&&gate.current.status!=='ended'}
+   function recoverSnapshot(next,verdict){
+     if(!sameTurn(context())||!next.synced||!next.darts.length||
+        !['throwing','complete'].includes(next.status)||busy||review||picker||confirming||suspended)return false;
+     const old=recovery.turn;
+     if(old&&old.id!==next.id)return false;
+     // A repeated revision is useful on a new connection only if identical.
+     if(verdict!=='accepted'&&!(verdict==='stale'&&old&&old.revision===next.revision&&
+        old.status===next.status&&JSON.stringify(old.darts)===JSON.stringify(next.darts)))return false;
+     if(old?.darts.some((d,i)=>d.throwId&&next.darts[i]?.throwId!==d.throwId))return false;
+     recovery.snapshot=next;
+     return true;
+   }
    function resolved(){
      if(!valid())return null;
      const h=hits();
@@ -1511,12 +1533,18 @@
      }
      const c=context();
      queueDefault(c);
+     if(recovery&&!sameTurn(c))recovery=null;
+     if(recovery?.snapshot&&canStart()){
+       frame=recovery.snapshot;bound=recovery.state;overrides=recovery.edits;
+       recovery=null;armed=true;boardEmpty=false;
+       record('snapshot_resumed',{turnId:frame.id,revision:frame.revision,darts:frame.darts});
+     }
      if(armed&&available()&&boardEmpty&&!bound&&!busy&&c?.state&&c.state!==lastSubmitted)bound=c.state;
      const active=available()&&valid()&&armed;
      layout(busy||connecting||online,!!socket);
      $('saResume').hidden=!!socket||connecting;$('saResume').disabled=busy;
      $('saManual').hidden=!socket&&!connecting;$('saManual').disabled=busy;
-     $('saRearm').hidden=!canStart()||armed||!!suspended||busy||!c?.state;$('saRearm').disabled=confirming||occupiedTurn();
+     $('saRearm').hidden=!canStart()||armed||!!suspended||busy||!c?.state;$('saRearm').disabled=confirming;
      $('saFooter').classList.toggle('seer-initial-start',!$('saRearm').hidden);
      $('saSaveEdit').hidden=!active||!review;$('saSaveEdit').disabled=busy||!!picker||!resolved();
      $('saZero').hidden=!(active&&boardEmpty&&!frame&&!review&&!overrides.some(Boolean));$('saZero').disabled=busy||confirming;
@@ -1552,9 +1580,14 @@
      if(next.reason==='snapshot'){
        // A snapshot is a baseline, not a second visit. Crucially, an empty
        // throwing snapshot may already carry the ID of the next actual dart.
-       if(!initialSnapshot&&frame){record('late_snapshot_ignored',data);return}
+       if(!recovery&&!initialSnapshot&&frame){record('late_snapshot_ignored',data);return}
        initialSnapshot=false;
        const verdict=gate.accept(next);
+       if(recovery?.snapshot&&verdict==='stale')return;
+       if(recoverSnapshot(next,verdict)){
+         record('snapshot_matched',{...data,verdict});sync();return;
+       }
+       recovery=null;
        record('snapshot_ignored',{...data,verdict});
        if(verdict==='stale'||verdict==='retired'){sync();return}
        if(verdict==='missing_end'){gate.retire();gate.accept(next)}
@@ -1569,6 +1602,7 @@
      const verdict=gate.accept(next);
      record('scoreV2',{...data,verdict});
      if(verdict==='stale'||verdict==='retired')return;
+     recovery=null;
      if(suspended){suspended=null;record('correction_requires_start')}
      if(verdict==='missing_end'){
        // The relay normally emits ended/missed_reset. If that final revision was
@@ -1598,7 +1632,8 @@
      autoAttempted=true;cancelAccessWatch();cancelAccessWatch=()=>{};
      downAt=null;boardFaultAt=null;boardFault='';
      ++epoch;const old=socket;socket=null;connecting=false;online=false;health=null;armed=false;boardEmpty=false;initialSnapshot=true;reconnecting=false;pendingSocketEvents=[];
-     clearVisit();fault=reason==='manual_disconnect'||reason==='match_reset'||reason==='page_left'?'':connectionFault(reason,tr)||tr('ScoreV2 stoppet. Kontroller siste runde manuelt.','ScoreV2 stopped. Check the last visit manually.');
+     const held=reason==='disconnect'?recovery:null;
+     clearVisit(!!held);recovery=held;fault=reason==='manual_disconnect'||reason==='match_reset'||reason==='page_left'?'':connectionFault(reason,tr)||tr('ScoreV2 stoppet. Kontroller siste runde manuelt.','ScoreV2 stopped. Check the last visit manually.');
      if(old)closeSocket(old);record(reason);sync();
    }
    async function connect(){
@@ -1645,8 +1680,9 @@
          const hadDrop=reconnecting,recovered=hadDrop&&s.recovered===true;
          online=true;connecting=false;reconnecting=false;
          if(hadDrop&&!recovered){
-           clearVisit();armed=false;boardEmpty=false;health=null;initialSnapshot=true;
-           record('recovery_requires_start');
+           const held=recovery;
+           clearVisit(!!held);recovery=held;armed=false;boardEmpty=false;health=null;initialSnapshot=true;
+           record(held?'recovery_waiting_snapshot':'recovery_requires_start');
          }
          record('connected',{engine:'ScoreV2',recovered,reconnect:hadDrop,buffered:pendingSocketEvents.length,
            ...(downAt!==null?{elapsedMs:Math.max(0,Date.now()-downAt)}:{})});
@@ -1667,6 +1703,7 @@
          const known=['ping timeout','transport close','transport error','io server disconnect','io client disconnect','parse error'];
          downAt=Date.now();
          record('transport_lost',{reason:known.includes(reason)?reason:'unknown',willRetry:s.active===true&&!busy,...visitState()});
+         recovery=rememberTurn();
          if(s.active!==true||busy){stop('disconnect');return}
          ++epoch;online=false;connecting=true;reconnecting=true;pendingSocketEvents=[];
          record('transport_reconnecting');sync();
@@ -1684,7 +1721,7 @@
    $('saManual').onclick=()=>{if(!busy){onScoringMode?.('manual');stop()}};
    // As in PayloadHelper, Start is the player's confirmation of an empty board.
    $('saRearm').onclick=()=>{
-     if(!canStart()||armed||busy||confirming||suspended||closed||frame||picker||occupiedTurn())return;
+     if(!canStart()||armed||busy||confirming||suspended||closed||frame||picker)return;
      const c=context();
      if(!c?.state||c.state===lastSubmitted)return;
      const baseline=gate.current,keep=!!baseline&&baseline.status!=='ended'&&!baseline.darts.length;

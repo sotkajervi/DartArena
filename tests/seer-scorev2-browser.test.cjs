@@ -296,3 +296,49 @@ test('ScoreV2 mounts hidden SEER hosts, preserves empty corrections and rejects 
   a.deepEqual(results,[]);
  }finally{await browser.close()}
 });
+
+test('ScoreV2 recovers S15 for the same interrupted turn without booking a snapshot',async()=>{
+ const browser=await chromium.launch({headless:true,...(process.env.LOCAL_CHROMIUM?{executablePath:process.env.LOCAL_CHROMIUM}:{})});
+ try{
+  const page=await browser.newPage();
+  await page.route('https://dartarena.test/**',r=>r.fulfill({contentType:'text/html',body:'<main></main>'}));
+  await page.goto('https://dartarena.test/match.html');
+  await page.addScriptTag({path:'seer-core.js'});
+  await page.addScriptTag({path:'seer-live-501.js'});
+  await page.evaluate(async ({empty,one,end})=>{
+   const core=window.DartArenaSeerCore;
+   for(const scenario of ['first','empty','repeat','newPlayer','newMatch','wrongTurn','unsynced','fresh','manualReconnect','recovered']){
+    const element=document.createElement('div');document.body.append(element);
+    let state={},player=1,commits=0;
+    const handlers={},db={auth:{onAuthStateChange(){}}},account={db,isOwner:false,userId:'u',board:'board',scoreEngine:'scorev2'};
+    window.DartArenaSeerAccount={loadPlayer:async()=>account};
+    window.io=()=>({active:scenario!=='manualReconnect',recovered:scenario==='recovered',on:(n,f)=>handlers[n]=f,emit(){},connect:()=>handlers.connect(),disconnect(){},removeAllListeners(){}});
+    const panel=core.mountVisitPanel({element,db,account,logPrefix:'dartarena-seer-online-x01_501',context:()=>({state,player}),layout(){},
+      resolveResult:(c,h,t)=>window.DartArenaSeerLive501.removedVisit(501,h,t),
+      commit:async(token,hits)=>{if(token!==state||hits.join()!=='S15,S20,S20')return false;commits++;state={};return true}});
+    const status=()=>handlers.board_status({status:'idle',board_connected:true,problems:[],last_calibration_at:Date.now()});
+    const start=element.querySelector('#saRearm');
+    await panel.connect();await status();
+    if(scenario!=='fresh'){
+      if(scenario!=='first')await handlers.scoreV2(empty);
+      start.click();
+      if(scenario==='repeat')await handlers.scoreV2({...one,reason:'dart'});
+      handlers.disconnect('transport close');
+      if(scenario==='newPlayer')player=2;
+      if(scenario==='newMatch')state={};
+      if(scenario==='manualReconnect')await panel.connect();else handlers.connect();
+    }
+    const id=scenario==='wrongTurn'?'other':one.turn_id;
+    const packet={...one,turn_id:id,synced:scenario!=='unsynced'};
+    await handlers.scoreV2(packet);await handlers.scoreV2(packet);await status();
+    const resume=['first','empty','repeat','manualReconnect','recovered'].includes(scenario);
+    if(commits||start.hidden!==resume||start.disabled)throw Error(scenario+' start state');
+    if(resume&&element.querySelector('#saTileHit0').textContent!=='S15')throw Error(scenario+' missing S15');
+    if(!resume)start.click();
+    await handlers.scoreV2({...end,turn_id:id});await handlers.scoreV2({...end,turn_id:id});
+    if(commits!==Number(resume))throw Error(scenario+' commits '+commits);
+    panel.dispose();element.remove();
+   }
+  },{empty:event('turn',0,'throwing',[],{reason:'snapshot'}),one:event('turn',1,'throwing',['S15'],{reason:'snapshot'}),end:event('turn',2,'ended',['S15','S20','S20'])});
+ }finally{await browser.close()}
+});
