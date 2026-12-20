@@ -77,7 +77,7 @@ test('Opening and reopening X01 corrections selects the old score for immediate 
      const visit={player:0,type:'visit',score:40,leg:1};
      const state={status:'playing',stageIndex:0,players:['A','B'],visits:[visit],current:{kind:'x01',entries:[visit]},undo:[{stageIndex:0,status:'playing',current:{entries:[]}}]};
      const E={editableIndices:()=>[0]},cancelBot=()=>{},rivalTurn=()=>false,automated=()=>false,correctionOptions=()=>{},updateCorrectionCheckout=()=>{};
-     let correctionIndex,editingIndex;
+     let correctionIndex,editingIndex,seerLive;
      const ui={correction:$('localCorrectionModal'),correctionTitle:$('localCorrectionTitle'),correctionContext:$('localCorrectionContext'),correctionScore:$('localCorrectionScore'),correctionError:$('localCorrectionError')};
      ${open}
      $('edit').onclick=()=>openCorrection(0);

@@ -170,3 +170,57 @@ test('Profile motor dropdown is Owner-only and changes local preference without 
   }
  }finally{await browser.close()}
 });
+
+test('ScoreV2 stays armed after cancelling and saving a 135 correction in local X01 and AI Rival',async()=>{
+ const browser=await chromium.launch({headless:true});
+ try{
+  for(const rival of [false,true]){
+   const page=await browser.newPage(),errors=[];
+   page.setDefaultTimeout(5000);
+   page.on('pageerror',e=>errors.push(e.message));
+   const path=rival?'ai-rival-501.html':'local-head-to-head.html';
+   const html=fs.readFileSync(path,'utf8').replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,'').replace(/<link\b[^>]*>/gi,'');
+   await page.route('https://dartarena.test/**',r=>r.fulfill({contentType:'text/html',body:html}));
+   await page.goto('https://dartarena.test/'+path);
+   for(const name of ['x01-stats','local-h2h-engine','bot-engine','seer-core','seer-live-501'])await page.addScriptTag({path:name+'.js'});
+   await page.evaluate(rival=>{
+    const E=window.DartArenaLocalH2HEngine;
+    let state=E.setup({name1:'B',name2:'S',format:501,bestOf:3,starter:0});
+    state=E.submit(state,135);state.visits[0].seerHits=['T5','T20','T20'];state=E.submit(state,40);
+    const mode=rival?'dartarena-seer-ai-rival-mode-v1:501':'dartarena-seer-local-501-mode-v1';
+    window.key=rival?'dartarena-ai-rival-501-state-v1':'dartarena-local-h2h-state-v1';
+    localStorage.setItem(window.key,JSON.stringify(state));
+    if(rival)localStorage.setItem('dartarena-ai-rival-501-bot-session-v1',JSON.stringify({id:state.id,config:{profile:window.DartArenaBotEngine.profiles[0],mode:'standard',average:50,sigma:10}}));
+    localStorage.setItem('dartarena-seer-engine-match-v1:owner:'+mode,JSON.stringify({match:state.id,engine:'scorev2'}));
+    localStorage.setItem(mode,JSON.stringify({match:state.id,user:'owner',mode:'seer'}));
+    const handlers={};
+    window.io=()=>({on:(n,f)=>{handlers[n]=f},emit(){},connect(){handlers.connect();handlers.board_status({status:'idle',board_connected:true,problems:[],last_calibration_at:Date.now()})},disconnect(){},removeAllListeners(){}});
+    window.fireScore=e=>handlers.scoreV2(e);
+    window.DartArenaDialog={confirm:async()=>true,isOpen:()=>false};
+    window.DartArenaSeerAccount={loadPlayer:async()=>({isOwner:true,userId:'owner',board:'board',scoreEngine:'scorev2',defaultEnabled:true,db:{auth:{onAuthStateChange(){}}}})};
+   },rival);
+   await page.addScriptTag({path:rival?'ai-rival-h2h.js':'local-h2h.js'});
+   await page.evaluate(()=>window.dispatchEvent(new Event('DOMContentLoaded')));
+   a.deepEqual(errors,[]);
+   await page.locator('#saRearm').click();
+   const chip=page.locator('button.local-throw-chip').filter({hasText:'135'});
+   await chip.click();
+   await page.waitForTimeout(600); // let the real periodic context check run
+   await page.locator('#localCorrectionCancel').click();
+   a.equal(await page.locator('#saRearm').isVisible(),false);
+   await chip.click();
+   await page.locator('#localCorrectionScore').fill('125');
+   await page.locator('#localCorrectionForm').evaluate(f=>f.requestSubmit());
+   a.equal(await page.locator('#saRearm').isVisible(),false);
+   await page.evaluate(e=>window.fireScore(e),event('after-edit',1,'throwing',['S20']));
+   await page.locator('button.local-throw-chip').filter({hasText:'125'}).click();
+   a.equal(await page.locator('#localCorrectionModal').isVisible(),false);
+   const end=event('after-edit',4,'ended',['S20','S20','S20']);
+   await page.evaluate(e=>window.fireScore(e),end);
+   await page.evaluate(e=>window.fireScore(e),end);
+   a.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem(window.key)).visits.filter(v=>v.player===0).map(v=>v.score)),[125,60]);
+   a.deepEqual(errors,[]);
+   await page.close();
+  }
+ }finally{await browser.close()}
+});
