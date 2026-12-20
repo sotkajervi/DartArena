@@ -62,3 +62,36 @@ test('Manual darts in the actual guarded online controller: checkout, bust, corr
  }
  }finally{await browser.close()}
 });
+
+test('Opening and reopening X01 corrections selects the old score for immediate replacement',async()=>{
+ const fs=require('node:fs'),browser=await chromium.launch({headless:true});
+ try{
+  for(const [pageName,controller,prefix] of [['ai-rival-501','ai-rival-h2h','local'],['local-head-to-head','local-h2h','local'],['pentathlon-2p','pentathlon-2p','penta']]){
+   const html=fs.readFileSync(pageName+'.html','utf8'),js=fs.readFileSync(controller+'.js','utf8');
+   const form=html.match(new RegExp('<form id="'+prefix+'CorrectionForm"[^]*?</form>'))[0];
+   const open=js.slice(js.indexOf('function openCorrection(index)'),js.indexOf(prefix==='penta'?'function saveCorrection(':'function updateCorrectionCheckout('));
+   const page=await browser.newPage();
+   await page.setContent('<button id="edit">Edit</button><div hidden id="'+prefix+'CorrectionModal">'+form+'</div>');
+   await page.addScriptTag({content:`
+     const $=id=>document.getElementById(id);
+     const visit={player:0,type:'visit',score:40,leg:1};
+     const state={status:'playing',stageIndex:0,players:['A','B'],visits:[visit],current:{kind:'x01',entries:[visit]},undo:[{stageIndex:0,status:'playing',current:{entries:[]}}]};
+     const E={editableIndices:()=>[0]},cancelBot=()=>{},rivalTurn=()=>false,automated=()=>false,correctionOptions=()=>{},updateCorrectionCheckout=()=>{};
+     let correctionIndex,editingIndex;
+     const ui={correction:$('localCorrectionModal'),correctionTitle:$('localCorrectionTitle'),correctionContext:$('localCorrectionContext'),correctionScore:$('localCorrectionScore'),correctionError:$('localCorrectionError')};
+     ${open}
+     $('edit').onclick=()=>openCorrection(0);
+   `});
+   const field=page.locator('#'+prefix+'CorrectionScore');
+   for(const score of ['60','0','180','181']){
+    await page.locator('#edit').click({timeout:3000});
+    a.deepEqual(await field.evaluate(el=>[document.activeElement===el,el.selectionStart,el.selectionEnd]),[true,0,2]);
+    await page.keyboard.type(score);
+    a.equal(await field.inputValue(),score);
+    a.equal(await field.evaluate(el=>el.checkValidity()),score!=='181');
+    await page.locator('#'+prefix+'CorrectionModal').evaluate(el=>el.hidden=true);
+   }
+   await page.close();
+  }
+ }finally{await browser.close()}
+});
