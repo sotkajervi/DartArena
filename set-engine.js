@@ -106,14 +106,14 @@ function boot(state){
    }catch(e){if(timedOut)throw Error('Request timeout ('+timeoutMs/1000+' s)');throw e}
    finally{clearTimeout(timer)}
  }
- async function refresh({force=false}={}){
+ async function refresh({force=false,rejectedSnapshot=null}={}){
    if(closed||offline())return false;
    // A forced post-submit read must be issued AFTER any existing poll.
    if(fetching){
      if(!force)return fetching;
      await fetching;
      if(closed||offline())return false;
-     if(fetching)return refresh({force:true});
+     if(fetching)return refresh({force:true,rejectedSnapshot});
    }
    if(!force&&Date.now()<nextRefreshAt)return false;
    const task=(async()=>{
@@ -121,7 +121,8 @@ function boot(state){
        const {data,error}=await bounded(signal=>db.from('matches').select('*').eq('id',matchId).abortSignal(signal).single(),15000);
        if(error||!data)throw error||Error('Kampstatus mangler');
        if(closed)return false;
-       state.applyScoreState(data);
+       state.applyScoreState(data,rejectedSnapshot);
+       if(rejectedSnapshot&&current()===rejectedSnapshot)return false;
        refreshFailures=0;nextRefreshAt=0;lastRefreshError=null;
        if(uncertain){
          if(revision(current())!==uncertain.revision){
@@ -206,7 +207,7 @@ function boot(state){
      if(rejected){
        // The guarded RPC has definitely rejected this throw: never replay
        // it automatically and never leave a pending input from an old turn.
-       const refreshed=await refresh({force:true});
+       const refreshed=await refresh({force:true,rejectedSnapshot:reason.includes('DA_STALE_SCORE_STATE')?before:null});
        input.value='';uncertain=null;
        message(refreshed
          ?'Kampstatus ble endret. Kastet er ikke registrert herfra. Kontroller hvem som kaster før du prøver igjen.'
