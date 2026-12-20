@@ -21,8 +21,11 @@ and each board_status update, are logged. A missing ended event without the docu
 missed_reset final revision still stops conservatively to avoid assigning the next turn to the wrong player.
 Socket.IO owns retries and room join on reconnect. A confirmed recovered session can continue the
 existing game token and consume replayed revisions; an unrecovered session or board fault pauses
-scoring and requires the player to check the last round and explicitly Start with the board empty. ScoreV2 logs can be downloaded locally; the pinned helper's feedback/history
-pipeline and coordinate metadata are not yet implemented in this pilot.
+scoring and requires the player to check the last round and explicitly Start with the board empty. ScoreV2 logs are archived automatically for the Owner in this browser for up to seven days.
+Open SEER history and choose Connection to distinguish board faults from socket interruptions.
+A recovery interval runs from the first observed failure to the first clear signal. It is not a root cause diagnosis.
+A manual download retains the last 2,000 entries. The archive uses independent sequence numbers.
+Feedback and coordinate metadata are not implemented in this pilot.
 
 Physical verification before further deployment:
 - Start on empty board; T20/S19/S5 then remove.
