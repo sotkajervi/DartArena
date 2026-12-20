@@ -250,7 +250,7 @@ test('ScoreV2 mounts hidden SEER hosts, preserves empty corrections and rejects 
       layout:v=>locked=v,resolveResult:(c,h,t)=>window.DartArenaSeerLive501.removedVisit(501,h,t),
       commit:async(token,hits)=>{if(token!==state||hits.join()!=='S20,S20,S20')return false;commits++;state={};return true}});
      await panel.connect();
-     handlers.board_status({status:'idle',problems:[],board_connected:true,last_calibration_at:Date.now()});
+     await handlers.board_status({status:'idle',problems:[],board_connected:true,last_calibration_at:Date.now()});
      const start=element.querySelector('#saRearm');
      await start.onclick();
      state=null;panel.sync();state={};panel.sync();

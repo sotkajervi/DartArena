@@ -573,7 +573,7 @@
      controller?.resetSetup();
      // Local H2H returns to setup in the same document. The previous match's
      // pinned engine must not leak into its successor. Reload only on a changed
-     // explicit Owner preference after the prior match has been cleared.
+     // explicit SEER preference after the prior match has been cleared.
      if(!tournament&&!current()&&mountedAccount?.userId){
        const preferred=window.DartArenaSeerAccount.preferredEngine?.(mountedAccount);
        if(preferred&&preferred!==mountedAccount.scoreEngine){controller?.stop();window.location.reload()}
