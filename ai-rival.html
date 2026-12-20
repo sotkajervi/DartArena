@@ -2,7 +2,8 @@
 <html lang="no"><head>
 <link rel="icon" type="image/png" sizes="32x32" href="./assets/icons/favicon-32.png?v=20261009-2"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>AI Rival · DartArena</title>
-<link rel="stylesheet" href="./style.css"><link rel="stylesheet" href="./brand-header.css">
+<link rel="stylesheet" href="./style.css">
+<link rel="stylesheet" href="./button-theme.css?v=20261220-hidden1"><link rel="stylesheet" href="./brand-header.css">
 <style>
 :root{color-scheme:dark;--rival-cyan:#00eaf4;--rival-muted:#9cb2b8}
 *{box-sizing:border-box}
@@ -80,7 +81,7 @@ body::after{display:none!important}
 <div class="rival-setup"><div class="rival-picker" id="rivalPicker"><span id="rivalPickerLabel">DartArena-spiller</span><select id="rivalPlayer" aria-labelledby="rivalPickerLabel"><option value="">Laster profiler…</option></select><button id="rivalPickerTrigger" class="rival-picker-trigger" type="button" aria-labelledby="rivalPickerLabel rivalPickerValue" aria-expanded="false" aria-controls="rivalPickerPop" hidden disabled><span id="rivalPickerValue"></span><span aria-hidden="true">⌄</span></button><div id="rivalPickerPop" class="rival-picker-pop" hidden><input id="rivalPickerSearch" class="rival-picker-search" type="search" autocomplete="off" aria-label="Søk etter spiller" placeholder="Søk etter spiller…"><div id="rivalPickerList" class="rival-picker-list" role="group" aria-labelledby="rivalPickerLabel"></div><p id="rivalPickerEmpty" class="rival-picker-empty" role="status" hidden>Ingen spillere funnet.</p></div></div>
 <label>Spillmodus<select id="rivalFormat"><option value="501" selected>501 – Double Out</option><option value="170">170 – Double Out</option><option value="301">301 – Double In / Double Out</option><option value="1001">1001 – Double Out</option></select></label>
 <label>Best av<select id="rivalLegs"><option>1</option><option selected>3</option><option>5</option><option>7</option><option>9</option></select></label>
-<button class="rival-primary" id="rivalStart" disabled>Start AI-kamp →</button></div>
+<button class="rival-primary primary" id="rivalStart" disabled>Start AI-kamp →</button></div>
 <a id="rivalTrainingReview" hidden href="./ai-rival-501.html?training=1&amp;review=1" style="display:none;align-items:center;gap:8px;margin:0 0 16px;color:#00eaf4;font-size:13px;font-weight:800;text-decoration:underline">Arkiv: lagrede treningsbilder →</a>
 <div class="rival-info"><p><strong>Spill som AI Rival støtter:</strong> 170 Double Out, 301 Double In/Double Out, 501 Double Out og 1001 Double Out. I turneringspuljer kan AI Rival brukes i 170, 501 og 1001. 301 DI/DO er foreløpig kun tilgjengelig som egen AI-kamp.</p><p id="rivalModel">Laster spillerstatistikk…</p><p id="rivalNotice" role="status"></p></div>
 </section>
@@ -88,7 +89,7 @@ body::after{display:none!important}
 <div class="rival-grid"><div class="rival-panel rival-player-card"><small>SPILLER</small><h2 id="rivalHumanName">Du</h2><div id="rivalHumanScore" class="rival-score active">501</div><div id="rivalHumanLegs" class="rival-leg-count">0 legs</div></div>
 <div class="rival-panel rival-player-card"><small>AI-MOTSTANDER</small><h2 id="rivalBotName">AI Rival</h2><div id="rivalBotScore" class="rival-score">501</div><div id="rivalBotLegs" class="rival-leg-count">0 legs</div></div></div>
 <div class="rival-panel" style="margin-top:16px"><small>SCORING</small><h2>Registrer kast</h2><p id="rivalStatus" class="rival-status" role="status"></p>
-<div class="rival-entry"><label>Score<input id="rivalInput" type="number" min="0" max="180" step="1" inputmode="numeric" placeholder="0–180"></label><label>Piler ved utsjekk<select id="rivalDarts"><option value="3">3</option><option value="2">2</option><option value="1">1</option></select></label><button class="rival-primary" id="rivalThrow">Registrer</button><button id="rivalUndo" class="rival-secondary">Angre</button></div>
+<div class="rival-entry"><label>Score<input id="rivalInput" type="number" min="0" max="180" step="1" inputmode="numeric" placeholder="0–180"></label><label>Piler ved utsjekk<select id="rivalDarts"><option value="3">3</option><option value="2">2</option><option value="1">1</option></select></label><button class="rival-primary primary" id="rivalThrow">Registrer</button><button id="rivalUndo" class="rival-secondary outline">Angre</button></div>
 <p class="rival-help">Registrer summen for opptil tre piler. Bust registreres som 0. Utsjekk krever gyldig dobbel-ut.</p></div>
 <div class="rival-panel" style="margin-top:16px"><small>KAMPHISTORIKK</small><h2>Kamplogg</h2><div id="rivalLog" class="visit-log"></div></div>
 </section></main>
