@@ -1045,6 +1045,11 @@
      count++;if(first.length<8)first.push(line);else{if(last.length>=24)last.shift();last.push(line)}
    }catch{truncated++}},finish(){return {lines:[...first,...last],omitted:Math.max(0,count-first.length-last.length),truncated}}};
  }
+ const scoreV2Version='20261220-scorev2-history1';
+ function scoreV2Export(mode,events,partial=false){
+   return {format:'dartarena-seer-scorev2-pilot-v1',engine:'ScoreV2',mode,
+     dartArenaVersion:events[0]?.dartArenaVersion||scoreV2Version,...(partial?{partial:true}:{}),events};
+ }
  // Local-only diagnostic history. Store each event once, never rewrite the full visit log.
  function createLogArchive(storage,userId,now=Date.now){
    if(!storage||typeof userId!=='string'||!userId)throw Error('Owner storage required');
@@ -1085,6 +1090,7 @@
      prune();const all=entries().filter(e=>e.id===id);if(!all.length)return null;
      let previous=0,partial=false;const events=[];
      for(const e of all){if(e.seq!==previous+1)partial=true;previous=e.seq;try{events.push(JSON.parse(e.value))}catch{partial=true}}
+     if(all[0].mode==='scorev2-local-x01'||all[0].mode==='scorev2-local-rival')return scoreV2Export(all[0].mode,events,partial);
      return {format:'dartarena-seer-helper-'+all[0].mode+'-native-v1',vendorVersion:'0.1.3',vendorCommit:'4256da00aa0bafa38241a83f5cb6935450c7e533',...(partial?{partial:true}:{}),events};
    }
    function remove(id){for(const e of entries())if(e.id===id)storage.removeItem(e.key)}
@@ -1186,6 +1192,7 @@
        try{events.push(JSON.parse(e.value))}catch{partial=true}
      }
      if(last!==s.last||events.length!==s.count)partial=true;
+     if(s.mode==='scorev2-local-x01'||s.mode==='scorev2-local-rival')return scoreV2Export(s.mode,events,partial);
      return {format:'dartarena-seer-helper-'+s.mode+'-native-v1',vendorVersion:'0.1.3',vendorCommit:'4256da00aa0bafa38241a83f5cb6935450c7e533',...(partial?{partial:true}:{}),events};
    }
    async function remove(id){
@@ -1334,7 +1341,46 @@
      }).catch(e=>{socketLoading=null;throw e});
      await socketLoading;
    }
-   const record=(event,extra={})=>{log.push({at:new Date().toISOString(),event,...extra});if(log.length>2000)log.shift()};
+   const archiveMode='scorev2-'+nativeHelperMode(logPrefix);
+   let archive=null,session=null,seq=0,downAt=null,boardFaultAt=null,boardFault='';
+   const notice=document.createElement('p');notice.hidden=true;notice.setAttribute('role','status');
+   details.querySelector('.seer-compact-content').append(notice);
+   function storageFailure(){
+     notice.hidden=false;
+     notice.textContent=tr('Automatisk logg kan være ufullstendig. Bruk Lagre logg før du forlater kampen.','Automatic log may be incomplete. Use Save log before leaving the match.');
+   }
+   function record(event,extra={}){
+     // Disk writes are optional. The rolling download buffer has its own lifetime.
+     const entry={at:new Date().toISOString(),event,...extra};
+     if(!seq)entry.dartArenaVersion=scoreV2Version;
+     log.push(entry);if(log.length>2000)log.shift();
+     if(!session)return;
+     try{if(!archive.append(session,++seq,entry))storageFailure()}catch{storageFailure()}
+   }
+   function startHistory(){
+     if(session||account.isOwner!==true||!['scorev2-local-x01','scorev2-local-rival'].includes(archiveMode))return;
+     try{
+       archive??=createPersistentLogArchive(window.localStorage,account.userId,window.indexedDB,{onFailure:storageFailure});
+       const bytes=window.crypto.getRandomValues(new Uint8Array(16));
+       session=archive.newSession(archiveMode,Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join(''));
+       seq=0;
+     }catch{storageFailure()}
+   }
+   function visitState(){
+     return {armed,busy,review,turnId:frame?.id??null,revision:frame?.revision??null,dartsSeen:frame?.darts.length??0};
+   }
+   function boardTransition(next){
+     if(next.fault===boardFault)return;
+     const now=Date.now();
+     if(next.fault){
+       boardFaultAt??=now;
+       record('board_fault',{fault:next.fault,previousFault:boardFault,...visitState()});
+     }else{
+       record('board_signal_restored',{previousFault:boardFault,elapsedMs:Math.max(0,now-boardFaultAt),requiresStart:true});
+       boardFaultAt=null;
+     }
+     boardFault=next.fault;
+   }
    const hits=()=>[0,1,2].map(i=>overrides[i]??frame?.darts[i]?.hit??null);
    const valid=()=>!!bound&&context()?.state===bound;
    function closePicker(){picker=null;if(dialog.open)dialog.close()}
@@ -1439,6 +1485,7 @@
      }else sync();
    }
    function stop(reason='manual_disconnect'){
+     downAt=null;boardFaultAt=null;boardFault='';
      ++epoch;const old=socket;socket=null;connecting=false;online=false;health=null;armed=false;boardEmpty=false;initialSnapshot=true;reconnecting=false;pendingSocketEvents=[];
      clearVisit();fault=reason==='manual_disconnect'||reason==='match_reset'||reason==='page_left'?'':connectionFault(reason,tr)||tr('ScoreV2 stoppet. Kontroller siste runde manuelt.','ScoreV2 stopped. Check the last visit manually.');
      if(old)closeSocket(old);record(reason);sync();
@@ -1450,6 +1497,7 @@
        const A=window.DartArenaSeerAccount,a=await (A.loadPlayer||A.load)();
        if(n!==epoch||closed)return;
        if(a?.isOwner!==true||a.userId!==account.userId||a.board!==account.board)throw Error('Owner access required');
+       startHistory();record('connect_attempt',{engine:'ScoreV2'});
        await loadSocket();if(n!==epoch||closed)return;
        const s=createSocket();socket=s;initialSnapshot=true;
        // Socket.IO may deliver recovered packets before its connect callback.
@@ -1461,7 +1509,7 @@
        const status=input=>{
          const next=readBoardStatus(input);
          if(!next){record('board_status_invalid');return}
-         health=next;record('board_status',next);
+         health=next;record('board_status',next);boardTransition(next);
          if(health.fault){
            if(busy){stop(health.fault);return}
            // The board can reconnect while our room listener stays joined.
@@ -1488,7 +1536,9 @@
            clearVisit();armed=false;boardEmpty=false;health=null;initialSnapshot=true;
            record('recovery_requires_start');
          }
-         record('connected',{engine:'ScoreV2',recovered});
+         record('connected',{engine:'ScoreV2',recovered,reconnect:hadDrop,buffered:pendingSocketEvents.length,
+           ...(downAt!==null?{elapsedMs:Math.max(0,Date.now()-downAt)}:{})});
+         downAt=null;
          const packets=pendingSocketEvents;pendingSocketEvents=[];
          for(const {name,input} of packets){
            if(socket!==s)break;
@@ -1500,15 +1550,18 @@
        });
        s.on('board_status',input=>{if(socket!==s)return;if(!online)buffer('board_status',input);else return deliver('board_status',input)});
        s.on('scoreV2',input=>{if(socket!==s)return;if(!online)buffer('scoreV2',input);else return deliver('scoreV2',input)});
-       s.on('disconnect',()=>{
+       s.on('disconnect',reason=>{
          if(socket!==s)return;
+         const known=['ping timeout','transport close','transport error','io server disconnect','io client disconnect','parse error'];
+         downAt=Date.now();
+         record('transport_lost',{reason:known.includes(reason)?reason:'unknown',willRetry:s.active===true&&!busy,...visitState()});
          if(s.active!==true||busy){stop('disconnect');return}
          ++epoch;online=false;connecting=true;reconnecting=true;pendingSocketEvents=[];
          record('transport_reconnecting');sync();
        });
        s.on('connect_error',()=>{
          if(socket!==s)return;
-         if(s.active===true){record('transport_retry');return}
+         if(s.active===true){record('transport_retry',{elapsedMs:downAt===null?null:Math.max(0,Date.now()-downAt)});return}
          stop('connect_error');
        });
        s.on('join_refused',()=>{if(socket===s)stop('join_refused')});
@@ -1537,14 +1590,14 @@
    dialog.addEventListener('cancel',e=>{e.preventDefault();closePicker();sync()});
    dialog.addEventListener('close',()=>{picker=null;sync()});
    dialog.addEventListener('click',e=>{const b=e.target.closest('[data-hit]');if(!b||!picker||!valid()||picker.bound!==bound||picker.id!==frame?.id||points(b.dataset.hit)===null)return;overrides[picker.i]=b.dataset.hit;record('correction',{slot:picker.i+1,hit:b.dataset.hit});closePicker();sync()});
-   function downloadLog(){if(!log.length)return;const a=document.createElement('a'),url=URL.createObjectURL(new Blob([JSON.stringify({format:'dartarena-seer-scorev2-pilot-v1',dartArenaVersion:'20261218-scorev2-followup1',events:log},null,2)],{type:'application/json'}));a.href=url;a.download=(logPrefix||'seer')+'-scorev2-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+   function downloadLog(){if(!log.length)return;const a=document.createElement('a'),url=URL.createObjectURL(new Blob([JSON.stringify(scoreV2Export(archiveMode,log,seq>log.length),null,2)],{type:'application/json'}));a.href=url;a.download=(logPrefix||'seer')+'-scorev2-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
    $('saLog').onclick=downloadLog;
    const timer=setInterval(sync,500);
    function dispose(){stop('page_left');closed=true;clearInterval(timer)}
    db.auth.onAuthStateChange((e,session)=>{if(e==='SIGNED_OUT'||e==='USER_UPDATED'||e==='SIGNED_IN'&&session?.user?.id!==account.userId){dispose();element.hidden=true}});
    window.addEventListener('pagehide',dispose,{once:true});
    sync();if(account.defaultEnabled&&!autoAttempted)queueMicrotask(()=>{if(!closed&&!autoAttempted)void connect()});
-   return {sync,connect,stop,reset(){stop('match_reset');autoAttempted=false},hasLog:()=>log.length>0,downloadLog,
+   return {sync,connect,stop,reset(){stop('match_reset');session=null;seq=0;log.length=0;notice.hidden=true;autoAttempted=false},hasLog:()=>log.length>0,downloadLog,
      canEditPrevious:()=>!busy&&!connecting&&!picker&&!frame&&(!socket||boardEmpty)};
  }
  return Object.freeze({readScoreV2,createScoreV2Gate,mountScoreV2Panel,watchPlayerAccess,logFilename,buildScoreFeedback,feedbackCandidates,createDebugTrace,nativeHelperMode,createLogArchive,createPersistentLogArchive,recoverUnresolvedDuringRemoval,createCaptureGuard,createCaptureOrder,handTiming,emptyCameraCount,createPerformance,readPerformance,summarizePerformance,createLobbyMetrics,readLobbyMetrics,mountVisitPanel,timing,points,missEvidence,createTracker,select,earlyResolvedVisit,resolveVisit,cleanScore,aliaser,hasBoardDart,completeEmptySnapshot,hasEmptyEvidence,hasRemovalEvidence,createSingleDartRecovery,createRemovalDiagnostic,createHitEvidenceDiagnostic,mergeVerifiedRecovery,tryStartupRearm,createStartupWatch,createRemovalWatch,loadDependencies,confirmDialog,createSocket,closeSocket,join,hasScoreData,confirmAdditionalEmpty,invalidateEmpty,readBoardStatus,connectionFault,renderConnectionStatus,buildCompactPanel});

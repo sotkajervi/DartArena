@@ -65,7 +65,7 @@ test('Owner ScoreV2 pilot consumes only V2, commits latest ended visit once, rev
   await p.waitForFunction(()=>window.commits.length===3);
   a.deepEqual(await p.evaluate(()=>window.commits[2]),['D25']);
   await fire('scoreV2',event('four',1,'throwing',['S20']));
-  await fire('disconnect');
+  await fire('disconnect','transport close');
   a.equal(await p.evaluate(()=>window.locked),false);
   await fire('scoreV2',event('four',2,'ended',['S20','S20','S20']));
   a.equal(await p.evaluate(()=>window.commits.length),3);
@@ -118,6 +118,41 @@ test('Owner ScoreV2 pilot consumes only V2, commits latest ended visit once, rev
   await fire('scoreV2',event('seven',4,'ended',['S20','S19','S5'],{reason:'snapshot'}));
   a.equal(await p.evaluate(()=>window.commits.length),6);
   await p.locator('#saRearm').waitFor();
+  await p.locator('#saRearm').click();
+  await fire('scoreV2',event('eight',1));
+  for(const status of ['in_game','no_ping'])await fire('board_status',{status,board_connected:false});
+  await fire('board_status',{status:'idle',board_connected:true,problems:[],last_calibration_at:Date.now()});
+  await fire('board_status',{status:'error',problems:['calibration_failed'],board_connected:true});
+  await p.waitForFunction(async()=>{
+   const archive=window.DartArenaSeerCore.createPersistentLogArchive(localStorage,'owner',indexedDB);
+   const [s]=await archive.list();return s&&(await archive.read(s.id)).events.at(-1).fault==='calibration_error';
+  },null,{timeout:5000});
+  const history=await p.evaluate(async()=>{
+   const archive=window.DartArenaSeerCore.createPersistentLogArchive(localStorage,'owner',indexedDB);
+   const rows=await archive.list();return {rows,data:await archive.read(rows[0].id)};
+  });
+  a.equal(history.rows.length,1);a.equal(history.rows[0].mode,'scorev2-local-rival');
+  const {data}=history;
+  a.equal(data.format,'dartarena-seer-scorev2-pilot-v1');a.equal(data.partial,undefined);
+  a.equal(data.vendorVersion,undefined);
+  const events=name=>data.events.filter(e=>e.event===name);
+  a.equal(events('transport_lost')[0].reason,'transport close');
+  a.equal(events('transport_lost')[0].dartsSeen,1);
+  a.equal(events('connected').filter(e=>e.reconnect&&e.elapsedMs>=0).length,2);
+  a.deepEqual(events('board_fault').map(e=>e.fault),['board_offline','calibration_error']);
+  a.equal(events('board_signal_restored').length,1);
+  a.equal(events('visit_confirmed').length,6);
+  await p.goto('https://dartarena.test/owner-seer-log.html');
+  await p.setContent('<div id="logTitle"></div><div id="logInfo"></div><div id="logStatus"></div><button id="logRefresh"></button><div id="logContent"><div id="logRows"></div></div>');
+  await p.addScriptTag({content:fs.readFileSync('seer-core.js','utf8')});
+  await p.evaluate(()=>{window.DartArenaSeerAccount={load:async()=>({userId:'owner',isOwner:true,db:{auth:{onAuthStateChange(){}}}})}});
+  await p.addScriptTag({content:fs.readFileSync('owner-seer-log.js','utf8')});
+  await p.getByRole('button',{name:'Tilkobling'}).click({timeout:5000});
+  await p.getByText(/Kalibreringsfeil/).waitFor({timeout:5000});
+  a.match(await p.locator('#logRows').innerText(),/transport close/);
+  const download=p.waitForEvent('download',{timeout:5000});
+  await p.getByRole('button',{name:'Last ned'}).click();
+  a.match((await download).suggestedFilename(),/scorev2-local-rival/);
   a.deepEqual(errors,[]);
  }finally{await browser.close()}
 });

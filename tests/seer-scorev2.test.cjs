@@ -46,3 +46,14 @@ test('Profile preference is Owner-only, per account, and absent before explicit 
    a.equal(account.scoreEngine,expected);
  }
 });
+
+test('ScoreV2 X01 history is separate from helper history and private to the owner',()=>{
+ const map=new Map(),storage={get length(){return map.size},key:i=>[...map.keys()][i],getItem:k=>map.get(k)??null,setItem:(k,v)=>map.set(k,v),removeItem:k=>map.delete(k)};
+ const archive=Core.createLogArchive(storage,'a'),id=archive.newSession('scorev2-local-x01','abcdefgh');
+ a.ok(archive.append(id,1,{event:'connect_attempt',dartArenaVersion:'test-build'}));
+ a.ok(archive.append(id,3,{event:'transport_lost'}));
+ const log=archive.read(id);
+ a.equal(log.engine,'ScoreV2');a.equal(log.dartArenaVersion,'test-build');a.equal(log.partial,true);
+ a.equal(Core.createLogArchive(storage,'b').read(id),null);
+ archive.remove(id);a.deepEqual(archive.list(),[]);
+});
