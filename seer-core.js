@@ -1384,7 +1384,29 @@
    const hits=()=>[0,1,2].map(i=>overrides[i]??frame?.darts[i]?.hit??null);
    const valid=()=>!!bound&&context()?.state===bound;
    function closePicker(){picker=null;if(dialog.open)dialog.close()}
-   function clearVisit(preserveEmpty=false){if(!preserveEmpty)gate.retire();bound=null;frame=null;overrides=[null,null,null];review=false;closePicker()}
+   // A score edit temporarily hides context() and a successful replay replaces
+   // the game object. Only an explicitly suspended, empty human turn can resume.
+   let suspended=null;
+   function beginCorrection(expected){
+     if(busy||picker||frame||review||confirming||suspended)return false;
+     if(!armed||!bound)return true;
+     if(!available()||!boardEmpty||!valid()||bound!==expected)return false;
+     suspended={state:expected,epoch};
+     bound=null;armed=false;record('correction_paused');
+     return true;
+   }
+   function finishCorrection(next){
+     const held=suspended;suspended=null;
+     if(!held)return;
+     const old=held.state;
+     const same=next?.status==='playing'&&old.id&&old.id===next.id&&old.currentSet===next.currentSet&&
+       old.leg===next.leg&&old.turn===next.turn&&old.visits.length===next.visits.length;
+     if(same&&held.epoch===epoch&&available()&&boardEmpty&&!busy&&!frame&&context()?.state===next){
+       bound=next;armed=true;record('correction_resumed',{saved:old!==next});
+     }else record('correction_requires_start');
+     sync();
+   }
+   function clearVisit(preserveEmpty=false){suspended=null;if(!preserveEmpty)gate.retire();bound=null;frame=null;overrides=[null,null,null];review=false;closePicker()}
    // board_status is an operational signal, not another scoring engine.
    // An actual board fault blocks scoring; a transient diagnostic warning does not.
    function available(){return online&&!health?.fault}
@@ -1411,7 +1433,7 @@
      layout(busy||connecting||online,!!socket);
      $('saResume').hidden=!!socket||connecting;$('saResume').disabled=busy;
      $('saManual').hidden=!socket&&!connecting;$('saManual').disabled=busy;
-     $('saRearm').hidden=!canStart()||armed||busy||!c?.state;$('saRearm').disabled=confirming;
+     $('saRearm').hidden=!canStart()||armed||!!suspended||busy||!c?.state;$('saRearm').disabled=confirming;
      $('saFooter').classList.toggle('seer-initial-start',!$('saRearm').hidden);
      $('saSaveEdit').hidden=!active||!review;$('saSaveEdit').disabled=busy||!!picker||!resolved();
      $('saZero').hidden=!(active&&boardEmpty&&!frame&&!review&&!overrides.some(Boolean));$('saZero').disabled=busy||confirming;
@@ -1450,6 +1472,7 @@
        record('snapshot_ignored',{...data,verdict});
        if(verdict==='stale'||verdict==='retired'){sync();return}
        if(verdict==='missing_end'){gate.retire();gate.accept(next)}
+       if(suspended&&next.darts.length){suspended=null;record('correction_requires_start')}
        const empty=next.status==='ended'||!next.darts.length;
        if(armed&&!empty){armed=false;bound=null;boardEmpty=false}
        else if(!frame)boardEmpty=empty;
@@ -1460,6 +1483,7 @@
      const verdict=gate.accept(next);
      record('scoreV2',{...data,verdict});
      if(verdict==='stale'||verdict==='retired')return;
+     if(suspended){suspended=null;record('correction_requires_start')}
      if(verdict==='missing_end'){
        // The relay normally emits ended/missed_reset. If that final revision was
        // not delivered, don't invent it or attach a new physical turn to this player.
@@ -1598,7 +1622,8 @@
    window.addEventListener('pagehide',dispose,{once:true});
    sync();if(account.defaultEnabled&&!autoAttempted)queueMicrotask(()=>{if(!closed&&!autoAttempted)void connect()});
    return {sync,connect,stop,reset(){stop('match_reset');session=null;seq=0;log.length=0;notice.hidden=true;autoAttempted=false},hasLog:()=>log.length>0,downloadLog,
-     canEditPrevious:()=>!busy&&!connecting&&!picker&&!frame&&(!socket||boardEmpty)};
+     beginCorrection,finishCorrection,
+     canEditPrevious:()=>!suspended&&!busy&&!connecting&&!picker&&!frame&&(!socket||boardEmpty)};
  }
  return Object.freeze({readScoreV2,createScoreV2Gate,mountScoreV2Panel,watchPlayerAccess,logFilename,buildScoreFeedback,feedbackCandidates,createDebugTrace,nativeHelperMode,createLogArchive,createPersistentLogArchive,recoverUnresolvedDuringRemoval,createCaptureGuard,createCaptureOrder,handTiming,emptyCameraCount,createPerformance,readPerformance,summarizePerformance,createLobbyMetrics,readLobbyMetrics,mountVisitPanel,timing,points,missEvidence,createTracker,select,earlyResolvedVisit,resolveVisit,cleanScore,aliaser,hasBoardDart,completeEmptySnapshot,hasEmptyEvidence,hasRemovalEvidence,createSingleDartRecovery,createRemovalDiagnostic,createHitEvidenceDiagnostic,mergeVerifiedRecovery,tryStartupRearm,createStartupWatch,createRemovalWatch,loadDependencies,confirmDialog,createSocket,closeSocket,join,hasScoreData,confirmAdditionalEmpty,invalidateEmpty,readBoardStatus,connectionFault,renderConnectionStatus,buildCompactPanel});
 });

@@ -361,14 +361,19 @@ function closeCorrection(){
   ui.correction.hidden=true;
   ui.correctionCheckout.hidden=true;
   ui.correctionError.hidden=true;
+  seerLive?.finishCorrection?.(state);
   focusScore();
   scheduleBot();
 }
 function openCorrection(index){
   if(!state||state.status!=='playing')return;
-  cancelBot();
   const visit=state.visits[index];
   if(!visit||!E.editableIndices(state,visit.player).includes(index))return;
+  if(seerLive?.beginCorrection?.(state)===false){
+    showMessage(window.DartArenaI18n?.getLanguage?.()==='en'?'Finish the current SEER visit before editing.':'Fullfør pågående SEER-runde før du korrigerer.',true);
+    return;
+  }
+  cancelBot();
   editingIndex=index;
   ui.correctionTitle.textContent='Korriger kast';
   ui.correctionContext.textContent=state.players[visit.player]+' · leg '+visit.leg+' · tidligere '+(visit.bust?'BUST':visit.score+' poeng');
@@ -566,6 +571,7 @@ ui.correctionForm.addEventListener('submit',event=>{
     state=next;
     editingIndex=null;ui.correction.hidden=true;
     ui.score.value='';
+    seerLive?.finishCorrection?.(state);
     showMessage('Kast korrigert til '+score+' poeng.');
     safeSave();render();
   }catch(e){

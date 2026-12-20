@@ -568,7 +568,8 @@
      if(queuedStart)controller.startSelected();
      controller.sync();
    }).catch(()=>{if(!closed&&!controller&&!nativeChosen)controller=mount(options);else if(nativeChosen){panel.hidden=true;options.manual(true);console.warn('Native local SEER unavailable; manual scoring remains active')}});
-   return {sync:()=>controller?.sync(),active:()=>!!controller?.active(),stop:()=>controller?.stop(),resetSetup(){
+   return {beginCorrection:s=>controller?.beginCorrection?.(s),finishCorrection:s=>controller?.finishCorrection?.(s),
+     sync:()=>controller?.sync(),active:()=>!!controller?.active(),stop:()=>controller?.stop(),resetSetup(){
      controller?.resetSetup();
      // Local H2H returns to setup in the same document. The previous match's
      // pinned engine must not leak into its successor. Reload only on a changed
@@ -636,7 +637,7 @@
      const save=document.createElement('button'),cancel=document.createElement('button'),msg=document.createElement('p'),actions=document.createElement('div');actions.className='seer-compact-actions';save.type=cancel.type='button';save.id='saPreviousSave';cancel.id='saPreviousCancel';save.className='primary';cancel.className='outline';save.textContent=tr('Lagre korrigering','Save correction');cancel.textContent=tr('Avbryt','Cancel');msg.setAttribute('role','status');actions.append(save,cancel);box.append(tiles,reportLabel,reportHint,actions,msg);content.append(b,box,reportStatus);
      b.onclick=()=>{const target=lastEditable();if(!target||!host?.canEditPrevious?.())return;edit=target;draft=target.v.seerHits.slice();msg.textContent='';reportStatus.textContent='';reportCheck.checked=false;renderDraft();box.hidden=false};
      cancel.onclick=cancelEdit;
-     save.onclick=()=>{if(!validPrevious()||previousPicker.open){cancelEdit();return}const target=edit,h=draft.slice();if(h.some(x=>points(x)===null))return;const p=proposal(target.v.remaining+target.v.score,[...h,...Array(3-h.length).fill(null)],needsOpeningBefore(target.s,target.index));if(!p)return;const before=target.v.seerHits.slice(),feedbackRef=target.v.seerFeedbackRef,requestFeedback=reportCheck.checked&&!reportCheck.disabled;try{if(correct(target.s,target.index,p,h)){const queued=host.recordPreviousCorrection?.({index:target.index,hits:h,score:p.score,before,feedbackRef,requestFeedback});if(requestFeedback)reportStatus.textContent=queued?tr('Rapport klar til godkjenning i SEER-historikk.','Report ready for approval in SEER history.'):tr('Korrigert, men rapporten kunne ikke lagres.','Corrected, but report could not be saved.');cancelEdit();sync()}}catch(e){msg.textContent=e.message}};
+     save.onclick=()=>{if(!validPrevious()||previousPicker.open){cancelEdit();return}const target=edit,h=draft.slice();if(h.some(x=>points(x)===null))return;const p=proposal(target.v.remaining+target.v.score,[...h,...Array(3-h.length).fill(null)],needsOpeningBefore(target.s,target.index));if(!p)return;const before=target.v.seerHits.slice(),feedbackRef=target.v.seerFeedbackRef,requestFeedback=reportCheck.checked&&!reportCheck.disabled;if(host.beginCorrection?.(target.s)===false)return;try{if(correct(target.s,target.index,p,h)){const queued=host.recordPreviousCorrection?.({index:target.index,hits:h,score:p.score,before,feedbackRef,requestFeedback});if(requestFeedback)reportStatus.textContent=queued?tr('Rapport klar til godkjenning i SEER-historikk.','Report ready for approval in SEER history.'):tr('Korrigert, men rapporten kunne ikke lagres.','Corrected, but report could not be saved.');cancelEdit();sync()}}catch(e){msg.textContent=e.message}finally{host.finishCorrection?.(current())}};
    }
    function updatePrevious(){
      if(edit&&!validPrevious())cancelEdit();
@@ -669,7 +670,8 @@
    function resetSetup(){stop();setupChoice=account.defaultEnabled===true;refreshSetup();sync()}
    format.addEventListener('change',refreshSetup);toggle.addEventListener('change',()=>{setupChoice=toggle.checked;refreshSetup()});
    account.db.auth.onAuthStateChange((e,session)=>{if(e==='SIGNED_OUT'||e==='USER_UPDATED'||e==='SIGNED_IN'&&session?.user?.id!==account.userId){revoked=true;stop();refreshSetup();panel.hidden=true;updateMatchLog()}});
-   refreshSetup();sync();return {sync,active:()=>enabled,stop,resetSetup,startSelected,prepareSelected:refreshSetup};
+   refreshSetup();sync();return {sync,active:()=>enabled,stop,resetSetup,startSelected,prepareSelected:refreshSetup,
+     beginCorrection:s=>host?.beginCorrection?.(s),finishCorrection:s=>host?.finishCorrection?.(s)};
  }
  return Object.freeze({supportsFormat,supportsMatch,needsDoubleIn,countedHits,needsOpeningBefore,proposal,previewVisit,removedVisit,missEvidence,select,createSingleDartRecovery:Core.createSingleDartRecovery,createRemovalDiagnostic:Core.createRemovalDiagnostic,mergeVerifiedRecovery:Core.mergeVerifiedRecovery,mount:mountPreferred});
 });
