@@ -36,9 +36,9 @@ test('An empty throwing snapshot does not retire the next physical turn ID',()=>
  gate.retire(); // an empty snapshot was not a scored turn
  a.equal(gate.accept(read(event('empty',1))),'accepted');
 });
-test('Profile preference is Owner-only, per account, and absent before explicit choice',async()=>{
+test('Profile preference is per account and supports granted players',async()=>{
  const store=new Map([['dartarena-seer-score-engine-v1:owner','scorev2']]);
- for(const [isOwner,id,expected] of [[true,'owner','scorev2'],[true,'other',null],[false,'owner',null]]){
+ for(const [isOwner,id,expected] of [[true,'owner','scorev2'],[true,'other',null],[false,'owner','scorev2'],[false,'other','helper']]){
    const db={auth:{getUser:async()=>({data:{user:{id,user_metadata:{seer_board_id:'board'}}}})},rpc:async name=>({data:name==='is_owner'?isOwner:true})};
    const window={localStorage:{getItem:key=>store.get(key)},DartArenaSupabaseClient:db};
    vm.runInNewContext(fs.readFileSync('seer-account.js','utf8'),{window,document:{readyState:'loading',addEventListener(){}}});

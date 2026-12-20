@@ -156,7 +156,7 @@ test('Owner ScoreV2 pilot consumes only V2, commits latest ended visit once, rev
   a.deepEqual(errors,[]);
  }finally{await browser.close()}
 });
-test('Profile motor dropdown is Owner-only and changes local preference without updating auth/match state',async()=>{
+test('Profile motor dropdown supports authorized SEER players and changes local preference without updating auth/match state',async()=>{
  const browser=await chromium.launch({headless:true,...(process.env.LOCAL_CHROMIUM?{executablePath:process.env.LOCAL_CHROMIUM}:{})});
  try{
   for(const owner of [true,false]){
@@ -164,8 +164,7 @@ test('Profile motor dropdown is Owner-only and changes local preference without 
    await p.goto('https://dartarena.test/player.html?id=player');
    await p.evaluate(owner=>{window.updates=0;window.DartArenaSupabaseClient={rpc:async n=>({data:n==='is_owner'?owner:true}),auth:{getUser:async()=>({data:{user:{id:'player',user_metadata:{seer_board_id:'board'}}}}),updateUser:async()=>{window.updates++;return{data:{user:{id:'player'}}}},onAuthStateChange(){}}}},owner);
    await p.addScriptTag({content:fs.readFileSync('seer-account.js','utf8')});await p.locator('#seerAccountBoard').waitFor();
-   if(owner){await p.locator('#seerAccountEngine').selectOption('scorev2');await p.getByRole('button',{name:'Lagre motorvalg'}).click();await p.waitForFunction(()=>localStorage.getItem('dartarena-seer-score-engine-v1:player')==='scorev2');a.equal(await p.evaluate(()=>window.updates),0)}
-   else a.equal(await p.locator('#seerAccountEngine').count(),0);
+   {await p.locator('#seerAccountEngine').selectOption('scorev2');await p.getByRole('button',{name:'Lagre motorvalg'}).click();await p.waitForFunction(()=>localStorage.getItem('dartarena-seer-score-engine-v1:player')==='scorev2');a.equal(await p.evaluate(()=>window.updates),0)}
    await p.close();
   }
  }finally{await browser.close()}
@@ -222,5 +221,49 @@ test('ScoreV2 stays armed after cancelling and saving a 135 correction in local 
    a.deepEqual(errors,[]);
    await page.close();
   }
+ }finally{await browser.close()}
+});
+
+test('ScoreV2 mounts hidden SEER hosts, preserves empty corrections and rejects stale throws',async()=>{
+ const browser=await chromium.launch({headless:true,...(process.env.LOCAL_CHROMIUM?{executablePath:process.env.LOCAL_CHROMIUM}:{})});
+ try{
+  const p=await browser.newPage();
+  await p.route('https://dartarena.test/**',r=>r.fulfill({contentType:'text/html',body:'<main></main>'}));
+  await p.goto('https://dartarena.test/match.html');
+  await p.addScriptTag({path:'seer-core.js'});
+  await p.addScriptTag({path:'seer-live-501.js'});
+  const results=await p.evaluate(async ({first,last})=>{
+   const rows=[],core=window.DartArenaSeerCore;
+   for(const tournament of [false,true]){
+    history.replaceState({},'',tournament?'/tournament-match-room.html':'/match.html');
+    const modes=['online-cricket','online-half-it-standard','online-half-it-dartcounter','online-61','online-jdc','online-pentathlon'];
+    if(!tournament)modes.push('local-special','pentathlon','solo-jdc','solo-61','solo-half-standard','solo-half-dartcounter');
+    else modes.push('tournament-rival');
+    for(const mode of modes){
+     let state={},commits=0,locked=false;
+     const handlers={},element=document.createElement('div');element.hidden=true;document.body.append(element);
+     const db={auth:{onAuthStateChange(){}}},account={db,isOwner:false,userId:'player',board:'board',scoreEngine:'scorev2'};
+     window.DartArenaSeerAccount={loadPlayer:async()=>account};
+     window.DartArenaDialog={confirm:async()=>true};
+     window.io=()=>({on:(n,f)=>handlers[n]=f,emit(){},connect:()=>handlers.connect(),disconnect(){},removeAllListeners(){}});
+     const panel=core.mountVisitPanel({element,db,account,logPrefix:'dartarena-seer-'+mode,context:()=>state?{state}:null,
+      layout:v=>locked=v,resolveResult:(c,h,t)=>window.DartArenaSeerLive501.removedVisit(501,h,t),
+      commit:async(token,hits)=>{if(token!==state||hits.join()!=='S20,S20,S20')return false;commits++;state={};return true}});
+     await panel.connect();
+     await handlers.board_status({status:'idle',problems:[],board_connected:true,last_calibration_at:Date.now()});
+     const start=element.querySelector('#saRearm');
+     await start.onclick();
+     state=null;panel.sync();state={};panel.sync();
+     await handlers.scoreV2(first);await handlers.scoreV2(first);
+     await handlers.scoreV2(last);state={};panel.sync();
+     await handlers.scoreV2({...first,turn_id:last.turn_id,revision:5});
+     const ok=!element.hidden&&locked&&commits===1&&!start.hidden&&!panel.hasLog();
+     panel.dispose();element.remove();
+     if(!ok||locked)rows.push(mode);
+    }
+   }
+   return rows;
+  },{first:event('a',3,'ended',['S20','S20','S20']),last:event('b',1)});
+  a.deepEqual(results,[]);
  }finally{await browser.close()}
 });
