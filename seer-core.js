@@ -1045,7 +1045,64 @@
      count++;if(first.length<8)first.push(line);else{if(last.length>=24)last.shift();last.push(line)}
    }catch{truncated++}},finish(){return {lines:[...first,...last],omitted:Math.max(0,count-first.length-last.length),truncated}}};
  }
- const scoreV2Version='20261220-scorev2all1';
+ const scoreV2Version='20261220-v2diag1';
+ // Optional, bounded diagnostics. Inspect the original packet independently of
+ // the scoring model. Unknown fields contribute names/types only, never values.
+ const diagnosticFields={
+   scoreV2:'schema_version scoring_version revision status reason synced darts_detected total_score finished_on_double trigger time darts dart_estimation',
+   board_status:'status game_active board_connected last_ping_at last_throw_at last_calibration_at app_count rpi_code_version firmware_version',
+   trigger:'throw_id calibration_id rpi_code_version time dart_estimation',
+   time:'unit rpi_capture_finished_time rpi_capture_start_time rpi_change_time api_start_time api_end_time relay_emitted_time',
+   dart_estimation:'status version grouping max_gap_mm axis_ratio detections used_detections total_score darts',
+   dart:'number segment score base_score multiplier throw_id captured_at x_mm y_mm wire_distance_mm zone label ambiguous method axis_count cameras position',
+   position:'x_mm y_mm wire_distance_mm ambiguous'
+ };
+ for(const field in diagnosticFields)diagnosticFields[field]=new Set(diagnosticFields[field].split(' '));
+ function scoreV2Diagnostics(name,input,board,receivedAt){
+   try{
+     const raw=typeof input==='string'?JSON.parse(input):input;
+     if(!raw||typeof raw!=='object'||Array.isArray(raw)||!['scoreV2','board_status'].includes(name))return {};
+     if(raw.board_id!=null&&raw.board_id!==board)return {};
+     const extraFields={},meta={receivedAt};
+     let count=0;
+     function select(obj,kind,path,depth){
+       const out={};
+       if(!obj||typeof obj!=='object'||Array.isArray(obj)||depth>5)return out;
+       let keys=0;
+       for(const k in obj){
+         if(!Object.hasOwn(obj,k))continue;
+         if(++keys>64||++count>220){meta.truncated=true;break}
+         if(!/^[a-zA-Z][a-zA-Z0-9_]{0,47}$/.test(k)||/secret|token|passw|cookie|auth|signature|api_?key|credential|email|session|bearer|constructor|prototype/i.test(k))continue;
+         if(k==='board_id'||k==='turn_id')continue;
+         const v=obj[k],key=path+k;
+         const duration=kind==='time'&&k.endsWith('_duration');
+         if(!diagnosticFields[kind].has(k)&&!duration){
+           extraFields[key]=v===null?'null':Array.isArray(v)?'array':typeof v;
+           continue;
+         }
+         if(k==='darts'&&Array.isArray(v)){
+           out[k]=v.slice(0,3).map(d=>select(d,'dart',key+'[].',depth+1));
+           if(v.length>3)meta.truncated=true;
+         }else if(k==='cameras'&&Array.isArray(v)){
+           out[k]=v.slice(0,4).filter(n=>Number.isInteger(n)&&n>=0&&n<=3);
+         }else if(['trigger','time','dart_estimation','position'].includes(k)&&v&&typeof v==='object'){
+           out[k]=select(v,k,key+'.',depth+1);
+         }else if(k==='throw_id'||k==='calibration_id'){
+           if(typeof v==='string'&&v.startsWith(board+'_')&&v.length<=192)out[k]=v;
+         }else if(v===null||typeof v==='boolean'||Number.isFinite(v)){
+           out[k]=v;
+         }else if(typeof v==='string'&&/^[a-zA-Z0-9_. +:-]{1,64}$/.test(v)){
+           out[k]=v; // Preserve nanosecond timestamps verbatim.
+         }
+       }
+       return out;
+     }
+     meta.fields=select(raw,name,'',0);
+     if(Object.keys(extraFields).length)meta.extraFields=extraFields;
+     return {diagnostics:meta};
+   }catch{return {}}
+ }
+
  function scoreV2Export(mode,events,partial=false){
    return {format:'dartarena-seer-scorev2-pilot-v1',engine:'ScoreV2',mode,
      dartArenaVersion:events[0]?.dartArenaVersion||scoreV2Version,...(partial?{partial:true}:{}),events};
@@ -1469,9 +1526,12 @@
      if(!ok){stop('commit_rejected');return}
      lastSubmitted=token;clearVisit();boardEmpty=true;sync();
    }
-   function handle(input){
-     const next=readScoreV2(input,account.board);if(!next){record('invalid_scoreV2');stop('payload_error');return}
-     const data={turnId:next.id,revision:next.revision,status:next.status,reason:next.reason,synced:next.synced,darts:next.darts};
+   function capture(name,input){
+     return account.isOwner===true?scoreV2Diagnostics(name,input,account.board,Date.now()):{};
+   }
+   function handle(input,diagnostics){
+     const next=readScoreV2(input,account.board);if(!next){record('invalid_scoreV2',diagnostics);stop('payload_error');return}
+     const data={...diagnostics,turnId:next.id,revision:next.revision,status:next.status,reason:next.reason,synced:next.synced,darts:next.darts};
      if(next.reason==='snapshot'){
        // A snapshot is a baseline, not a second visit. Crucially, an empty
        // throwing snapshot may already carry the ID of the next actual dart.
@@ -1539,12 +1599,12 @@
        // Buffer those packets and consume them only when the relay confirms recovery.
        const buffer=(name,input)=>{
          if(pendingSocketEvents.length>=200){stop('recovery_overflow');return}
-         pendingSocketEvents.push({name,input});
+         pendingSocketEvents.push({name,input,diagnostics:capture(name,input)});
        };
-       const status=input=>{
+       const status=(input,diagnostics)=>{
          const next=readBoardStatus(input);
-         if(!next){record('board_status_invalid');return}
-         health=next;record('board_status',next);boardTransition(next);
+         if(!next){record('board_status_invalid',diagnostics);return}
+         health=next;record('board_status',{...next,...diagnostics});boardTransition(next);
          if(health.fault){
            if(busy){stop(health.fault);return}
            // The board can reconnect while our room listener stays joined.
@@ -1554,12 +1614,12 @@
          sync();
        };
        let delivery=Promise.resolve();
-       function deliver(name,input){
+       function deliver(name,input,diagnostics=capture(name,input)){
          const ticket=epoch;
          // Serialize replay/live events while the game's score commit settles.
          delivery=delivery.then(()=>{
            if(socket!==s||!online||ticket!==epoch)return;
-           return name==='board_status'?status(input):handle(input);
+           return name==='board_status'?status(input,diagnostics):handle(input,diagnostics);
          }).catch(()=>{if(socket===s&&ticket===epoch)stop('handler_error')});
          return delivery;
        }
@@ -1575,10 +1635,10 @@
            ...(downAt!==null?{elapsedMs:Math.max(0,Date.now()-downAt)}:{})});
          downAt=null;
          const packets=pendingSocketEvents;pendingSocketEvents=[];
-         for(const {name,input} of packets){
+         for(const {name,input,diagnostics} of packets){
            if(socket!==s)break;
-           if(name==='board_status'||!hadDrop||recovered||input?.reason==='snapshot')deliver(name,input);
-           else record('unrecovered_replay_ignored',{turnId:input?.turn_id,revision:input?.revision});
+           if(name==='board_status'||!hadDrop||recovered||input?.reason==='snapshot')deliver(name,input,diagnostics);
+           else record('unrecovered_replay_ignored',{...diagnostics,turnId:input?.turn_id,revision:input?.revision});
          }
          join(s,a.board);
          sync();
@@ -1639,7 +1699,7 @@
      beginCorrection,finishCorrection,
      canEditPrevious:()=>!suspended&&!busy&&!connecting&&!picker&&!frame&&(!socket||boardEmpty)};
  }
- return Object.freeze({readScoreV2,createScoreV2Gate,mountScoreV2Panel,watchPlayerAccess,logFilename,buildScoreFeedback,feedbackCandidates,createDebugTrace,nativeHelperMode,createLogArchive,createPersistentLogArchive,recoverUnresolvedDuringRemoval,createCaptureGuard,createCaptureOrder,handTiming,emptyCameraCount,createPerformance,readPerformance,summarizePerformance,createLobbyMetrics,readLobbyMetrics,mountVisitPanel,timing,points,missEvidence,createTracker,select,earlyResolvedVisit,resolveVisit,cleanScore,aliaser,hasBoardDart,completeEmptySnapshot,hasEmptyEvidence,hasRemovalEvidence,createSingleDartRecovery,createRemovalDiagnostic,createHitEvidenceDiagnostic,mergeVerifiedRecovery,tryStartupRearm,createStartupWatch,createRemovalWatch,loadDependencies,confirmDialog,createSocket,closeSocket,join,hasScoreData,confirmAdditionalEmpty,invalidateEmpty,readBoardStatus,connectionFault,renderConnectionStatus,buildCompactPanel});
+ return Object.freeze({readScoreV2,scoreV2Diagnostics,createScoreV2Gate,mountScoreV2Panel,watchPlayerAccess,logFilename,buildScoreFeedback,feedbackCandidates,createDebugTrace,nativeHelperMode,createLogArchive,createPersistentLogArchive,recoverUnresolvedDuringRemoval,createCaptureGuard,createCaptureOrder,handTiming,emptyCameraCount,createPerformance,readPerformance,summarizePerformance,createLobbyMetrics,readLobbyMetrics,mountVisitPanel,timing,points,missEvidence,createTracker,select,earlyResolvedVisit,resolveVisit,cleanScore,aliaser,hasBoardDart,completeEmptySnapshot,hasEmptyEvidence,hasRemovalEvidence,createSingleDartRecovery,createRemovalDiagnostic,createHitEvidenceDiagnostic,mergeVerifiedRecovery,tryStartupRearm,createStartupWatch,createRemovalWatch,loadDependencies,confirmDialog,createSocket,closeSocket,join,hasScoreData,confirmAdditionalEmpty,invalidateEmpty,readBoardStatus,connectionFault,renderConnectionStatus,buildCompactPanel});
 });
 
 

@@ -38,7 +38,9 @@ test('Owner ScoreV2 pilot consumes only V2, commits latest ended visit once, rev
   await p.waitForFunction(()=>window.preview!==null);
   a.equal(await p.locator('#saFooter').evaluate(el=>el.classList.contains('seer-initial-start')),false);
   await fire('score',[]); // ignored
-  await fire('scoreV2',event('one',1));
+  const packet=event('one',1,'throwing',['T20'],{scoring_version:'0.1.4',time:{unit:'ns',rpi_to_api_duration:12345},future_value:'unlogged'});
+  packet.darts[0].captured_at='1788184931650000000';
+  await fire('scoreV2',packet);
   await fire('scoreV2',event('one',2,'complete',['T20','S19','S5']));
   a.equal(await p.locator('#saTileHit2').textContent(),'S5');
   await fire('scoreV2',event('one',1,'throwing',['S1']));
@@ -136,6 +138,12 @@ test('Owner ScoreV2 pilot consumes only V2, commits latest ended visit once, rev
   a.equal(data.format,'dartarena-seer-scorev2-pilot-v1');a.equal(data.partial,undefined);
   a.equal(data.vendorVersion,undefined);
   const events=name=>data.events.filter(e=>e.event===name);
+  const diag=events('scoreV2').find(e=>e.turnId==='one'&&e.revision===1).diagnostics;
+  a.equal(diag.fields.scoring_version,'0.1.4');
+  a.equal(diag.fields.darts[0].captured_at,'1788184931650000000');
+  a.equal(diag.fields.time.rpi_to_api_duration,12345);
+  a.equal(diag.extraFields.future_value,'string');
+  a.ok(diag.receivedAt>0);a.doesNotMatch(JSON.stringify(data),/unlogged/);
   a.equal(events('transport_lost')[0].reason,'transport close');
   a.equal(events('transport_lost')[0].dartsSeen,1);
   a.equal(events('connected').filter(e=>e.reconnect&&e.elapsedMs>=0).length,2);
