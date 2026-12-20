@@ -56,11 +56,21 @@ function scoreRevision(row){
   const micros=Number((stamp.match(/\.(\d+)/)?.[1]||'').padEnd(6,'0').slice(0,6))%1000;
   return Number.isFinite(ms)?ms*1000+micros:-1;
 }
-function applyScoreState(next){
+// A checked write can prove that a previously displayed revision is stale.
+// Only a direct post-rejection read may replace that exact snapshot.
+let supersededX01Revision=null;
+function applyScoreState(next,rejectedSnapshot=null){
   if(!m||!next||next.id!==m.id)return false;
   const previous=m;
   const revision=scoreRevision(next),current=scoreRevision(previous);
-  if(revision<current||(revision===current&&previous.status!=='playing'&&next.status==='playing'))return false;
+  if(revision===supersededX01Revision)return false;
+  if(revision<current){
+    if(previous!==rejectedSnapshot||previous.status!=='playing'||revision<0||
+       (previous.game_variant||'x01')!=='x01'||(next.game_variant||'x01')!=='x01')return false;
+    // A delayed broadcast of the rejected version must not undo this recovery.
+    supersededX01Revision=current;
+  }else if(revision===current&&previous.status!=='playing'&&next.status==='playing')return false;
+  if(supersededX01Revision!==null&&revision>supersededX01Revision)supersededX01Revision=null;
   if(revision===current&&JSON.stringify(previous)===JSON.stringify(next))return false;
   m=next;
   syncZoomCamTurn(previous,m);
