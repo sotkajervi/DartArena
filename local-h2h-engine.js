@@ -94,7 +94,7 @@ function editableIndices(state,player){
       (visit.set||1)===state.currentSet&&!visit.checkout)
     .slice(-3).map(({index})=>index);
 }
-function correctVisit(state,index,newScore,checkoutDarts=null){
+function correctVisit(state,index,newScore,checkoutDarts=null,allowRollback=false){
   assert(state?.version===2&&state.status==='playing','Korrigering krever et aktivt leg.');
   const oldVisit=state.visits?.[index];
   assert(oldVisit&&editableIndices(state,oldVisit.player).includes(index),
@@ -114,12 +114,18 @@ function correctVisit(state,index,newScore,checkoutDarts=null){
     const edited=i===index,points=edited?score:old.attempt;
     const options=edited?{doubleInConfirmed:old.doubleInConfirmed}:{bust:old.bust,doubleConfirmed:old.checkout,darts:old.darts,doubleInConfirmed:old.doubleInConfirmed};
     if(edited&&points===replay.scores[old.player]){
-      assert(i===state.visits.length-1,'Kan ikke avslutte leget når senere kast er registrert.');
+      assert(i===state.visits.length-1||allowRollback===true,'Kan ikke avslutte leget når senere kast er registrert.');
       options.doubleConfirmed=true;options.darts=checkoutDarts;
     }
     replay=submit(replay,points,options);
     const actual=replay.visits[replay.visits.length-1];
     actual.at=old.at;
+    if(!edited){
+      for(const key of ['seerHits','seerFeedbackRef','dartDetails']){
+        if(old[key]!=null)actual[key]=clone(old[key]);
+      }
+    }
+    if(edited&&actual.checkout)break;
     if(!edited&&(actual.checkout!==old.checkout||actual.bust!==old.bust||
       actual.score!==old.score))
       throw Error('Endringen påvirker senere kast. Korriger det siste kastet først.');

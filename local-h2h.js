@@ -418,7 +418,7 @@ function updateCorrectionCheckout(){
   const value=Number(ui.correctionScore.value);
   if(ui.correctionScore.value.trim()===''||!Number.isInteger(value)||value!==remainingBefore)return;
   const valid=E.checkoutOptions(value);
-  if(!valid.length||editingIndex!==state.visits.length-1)return;
+  if(!valid.length)return;
   const select=ui.correctionDarts;select.replaceChildren();
   for(const dartCount of valid){
     const option=document.createElement('option');option.value=String(dartCount);
@@ -587,14 +587,18 @@ $('localBust').addEventListener('click',()=>{
 });
 
 ui.correctionScore.addEventListener('input',()=>{ui.correctionError.hidden=true;updateCorrectionCheckout()});
-ui.correctionForm.addEventListener('submit',event=>{
+ui.correctionForm.addEventListener('submit',async event=>{
   event.preventDefault();
   if(!state||editingIndex===null)return;
   const index=editingIndex,score=ui.correctionScore.value.trim();
   const darts=ui.correctionCheckout.hidden?null:Number(ui.correctionDarts.value);
   try{
     cancelBot();
-    const next=E.correctVisit(state,index,score,darts);
+    const expected=state;
+    const rollback=darts!==null&&index<expected.visits.length-1;
+    if(rollback&&!await window.DartArenaSeerLive501.confirmCheckout(expected,index,darts))return;
+    if(state!==expected||editingIndex!==index||ui.correction.hidden)return;
+    const next=E.correctVisit(state,index,score,darts,rollback);
     state=next;
     editingIndex=null;ui.correction.hidden=true;
     ui.score.value='';
@@ -737,19 +741,17 @@ if(!simulation&&$('seer501Setup'))window.addEventListener('DOMContentLoaded',()=
       commit(()=>next,p.kind==='bust'?'SEER: BUST':'SEER: '+p.score+' poeng.','submit');
       return state===next;
     },
-    correct(expected,index,p,hits){
+    pauseBot:cancelBot,resumeBot:scheduleBot,
+    correct(expected,index,p,hits,rollback=false){
       if(state!==expected||state.status!=='playing')return false;
       const old=state.visits[index];
       if(!old?.seerHits||!E.editableIndices(state,old.player).includes(index))return false;
       // Existing replay protects later visits; do not rewrite completed legs.
-      if(p.kind==='checkout'||p.kind==='bust')throw Error('Bruk Angre / manuell korrigering for endret utsjekk eller bust.');
+      if(p.kind==='bust')throw Error('Velg en gyldig score eller avslutt med dobbel.');
       if(state.doubleIn&&!!old.doubleInConfirmed!==!!p.options.doubleInConfirmed)throw Error('Endring av åpningsdobbel krever Angre / manuell registrering.');
-      const next=E.correctVisit(state,index,p.score);
-      next.visits[index].seerHits=hits.slice();
-      // Preserve only an opaque local visit reference; capture data stays in the Owner helper.
-      for(let i=0;i<next.visits.length;i++)if(Number.isSafeInteger(state.visits[i]?.seerFeedbackRef))next.visits[i].seerFeedbackRef=state.visits[i].seerFeedbackRef;
-      for(let i=0;i<next.visits.length;i++)if(i!==index&&state.visits[i]?.seerHits)next.visits[i].seerHits=state.visits[i].seerHits.slice();
-      for(let i=0;i<next.visits.length;i++)if(state.visits[i]?.dartDetails)next.visits[i].dartDetails=state.visits[i].dartDetails;
+      const next=E.correctVisit(state,index,p.score,p.kind==='checkout'?p.darts:null,rollback);
+      next.visits[index].seerHits=hits.slice(0,p.darts);
+      if(Number.isSafeInteger(old.seerFeedbackRef))next.visits[index].seerFeedbackRef=old.seerFeedbackRef;
       commit(()=>next,'SEER: kast korrigert.');
       return state===next;
     }

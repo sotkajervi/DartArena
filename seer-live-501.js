@@ -41,6 +41,24 @@
    if(!p||hits.slice(p.darts).some(h=>h!==null&&h!=='MISS'))return null;
    return doubleIn?{...p,options:{...p.options,doubleInConfirmed:true}}:p;
  }
+ // Only explicit edits may end a visit before the last recorded dart.
+ function editedProposal(s,index,hits){
+   const v=s.visits[index],opening=needsOpeningBefore(s,index);
+   for(let n=1;n<=hits.length;n++){
+     const p=proposal(v.remaining+v.score,[...hits.slice(0,n),...Array(3-n).fill(null)],opening);
+     if(p)return p;
+   }
+   return null;
+ }
+ async function confirmCheckout(s,index,darts,extra=0){
+   const count=s.visits.length-index-1;
+   const en=window.DartArenaI18n?.getLanguage?.()==='en';
+   const name=s.players[s.visits[index].player];
+   const message=en?
+     name+' wins the leg on dart '+darts+'. Later darts removed: '+extra+'. Later visits removed: '+count+'.':
+     name+' vinner leget på pil '+darts+'. Senere piler som fjernes i runden: '+extra+'. Senere kasterunder som fjernes: '+count+'.';
+   return await window.DartArenaDialog.confirm(message,{title:en?'Confirm checkout':'Bekreft utgang',confirmText:en?'Confirm':'Bekreft'});
+ }
  // Pure, provisional display; never commit from this calculation.
  function previewVisit(rest,hits,tracked,opening=false){
    const terminal=Core.earlyResolvedVisit(hits,tracked,h=>proposal(rest,h,opening));
@@ -488,7 +506,14 @@
    $('saResume').onclick=()=>connect();
    $('saEdit').onclick=()=>{if(!editableLast(current())||picker||phase==='resolve'||phase==='capture'&&(hits().some(Boolean)||boardOccupied))return;$('saDetails').open=true;editing=true;editState=current();editDraft=last.hits.slice();clearPending();clearEmpty();sync()};
    $('saCancelEdit').onclick=()=>{cancelEdit();sync()};
-   $('saSaveEdit').onclick=()=>{if(!validEdit()||picker)return;const s=editState,target=last,h=editDraft.slice(),p=proposal(target.rest,[...h,...Array(3-h.length).fill(null)],needsOpeningBefore(s,target.index));if(!p)return;try{if(correct(s,target.index,p,h)){log('visit_corrected',{index:target.index,confirmation:{hits:h,total:p.score}});target.hits=h;cancelEdit();sync()}}catch(e){notice=e.message;sync()}};
+   $('saSaveEdit').onclick=async()=>{if(!validEdit()||picker)return;const s=editState,target=last,h=editDraft.slice(),p=editedProposal(s,target.index,h);if(!p)return;
+     const rollback=p.kind==='checkout'&&target.index<s.visits.length-1;
+     if(rollback||p.kind==='checkout'&&h.length>p.darts){
+       if(!await confirmCheckout(s,target.index,p.darts,h.length-p.darts))return;
+       if(!validEdit()||picker||last!==target||editDraft.join()!==h.join())return;
+     }
+     h.length=p.darts;
+     try{if(correct(s,target.index,p,h,rollback)){log('visit_corrected',{index:target.index,confirmation:{hits:h,total:p.score}});target.hits=h;cancelEdit();sync()}}catch(e){notice=e.message;sync()}};
    function exportLog(){if(!account||!records.length)return;const blob=new Blob([JSON.stringify({format:'dartarena-seer-v1',algorithm:'tracking-v2.9.2-visit-finalization',recoveryDiagnostic:'v2.10-removal-shadow',hitDiagnostic:'v2.11-evidence-shadow',gameFormat:current()?.format,events:records},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='dartarena-seer-'+(current()?.format||501)+'-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
    $('saLog').onclick=exportLog;
    // Collapsing only changes presentation, never socket state or scoring.
@@ -580,7 +605,7 @@
      }
    },prepareSelected:()=>controller?.prepareSelected(),startSelected(){if(controller)controller.startSelected();else queuedStart=true}};
  }
- function mountNativeX01({setup,panel,format,context,current,manual,engine,submit,correct,modeKey='dartarena-seer-local-501-mode-v1',autoStartDefault=false,showManualPanel=()=>false,tournamentValidated=false},account){
+ function mountNativeX01({pauseBot,resumeBot,setup,panel,format,context,current,manual,engine,submit,correct,modeKey='dartarena-seer-local-501-mode-v1',autoStartDefault=false,showManualPanel=()=>false,tournamentValidated=false},account){
    const $=id=>document.getElementById(id),toggle=$('seer501Toggle'),hint=$('seer501SetupHint');
    const tr=(no,en)=>window.DartArenaI18n?.getLanguage?.()==='en'?en:no;
    let enabled=false,host=null,matchId=null,revoked=false,selectedMode=null,setupChoice=account.defaultEnabled===true,initializing=false,edit=null,editingBox=null;
@@ -600,11 +625,11 @@
        const c=frame.context,p=previewVisit(c.rest,frame.hits,frame.tracked,c.opening);el.dataset.kind=p.kind;el.textContent='Rest: '+(p.rest===null?'–':p.rest)+(p.kind==='bust'?' · BUST':p.kind==='checkout'?' · '+tr('UT','OUT'):'')}
    }
    function wrappedContext(){const s=context();return !revoked&&s&&supportsMatch(s)?{state:s,rest:s.scores[s.turn],player:s.turn,opening:needsDoubleIn(s),stage:prefix.slice(15)+'-'+s.format}:null}
-   function lastEditable(){const s=current();if(!s||s.status!=='playing')return null;for(let i=s.visits.length-1;i>=0;i--){const v=s.visits[i];if((!rival||v.player===0)&&Array.isArray(v.seerHits)&&v.seerHits.length&&engine.editableIndices(s,v.player).includes(i))return {s,index:i,v}}return null}
+   function lastEditable(player){const s=current();if(!s||s.status!=='playing')return null;for(let i=s.visits.length-1;i>=0;i--){const v=s.visits[i];if((player==null||v.player===player)&&(!rival||v.player===0)&&Array.isArray(v.seerHits)&&v.seerHits.length&&engine.editableIndices(s,v.player).includes(i))return {s,index:i,v}}return null}
    let previousPicker=null,previousIndex=null,draft=null;
-   function validPrevious(){const target=lastEditable();return !revoked&&!!edit&&target?.s===edit.s&&target.index===edit.index&&target.v===edit.v&&current()===edit.s&&!!host?.canEditPrevious?.()}
+   function validPrevious(){const target=lastEditable(edit?.v.player);return !revoked&&!!edit&&target?.s===edit.s&&target.index===edit.index&&target.v===edit.v&&current()===edit.s&&!!host?.canEditPrevious?.()}
    function closePreviousPicker(){previousIndex=null;if(previousPicker?.open)previousPicker.close()}
-   function cancelEdit(){edit=null;draft=null;closePreviousPicker();if(editingBox)editingBox.hidden=true}
+   function cancelEdit(){const wasEditing=!!edit;edit=null;draft=null;closePreviousPicker();if(editingBox)editingBox.hidden=true;if(wasEditing)resumeBot?.()}
    function addPreviousControls(){
      const content=panel.querySelector('.seer-compact-content'),source=panel.querySelector('#saPicker');if(!content||!source)return;
      const b=document.createElement('button');b.type='button';b.className='outline';b.id='saPreviousEdit';b.textContent=tr('Korriger forrige SEER-runde','Correct previous SEER visit');
@@ -618,7 +643,7 @@
      const title=previousPicker.querySelector('#saPreviousPickerTitle'),choices=previousPicker.querySelector('#saPreviousPickerChoices');
      const display=h=>h==='MISS'?tr('BOM','MISS'):h==='D25'?'BULL':h==='S25'?'25':h||'–';
      function renderDraft(){for(let i=0;i<3;i++){buttons[i].hidden=i>=draft.length;values[i].textContent=display(draft[i]);buttons[i].dataset.corrected=String(draft[i]!==edit.v.seerHits[i])}
-       const eligible=!!host?.previewPreviousFeedback?.(edit.v.seerFeedbackRef,edit.v.seerHits,draft);
+       const eligible=editedProposal(edit.s,edit.index,draft)?.darts===draft.length&&!!host?.previewPreviousFeedback?.(edit.v.seerFeedbackRef,edit.v.seerHits,draft);
        reportCheck.disabled=!eligible;if(!eligible)reportCheck.checked=false;
        reportHint.textContent=eligible?tr('Legges i SEER-historikken for godkjenning.','Added to SEER history for approval.'):tr('Krever endret poengverdi og original Capture-ID.','Requires changed points and original Capture-ID.');
      }
@@ -635,9 +660,40 @@
      reportCheck.type='checkbox';reportCheck.id='saPreviousReport';reportCheck.disabled=true;reportLabel.hidden=reportHint.hidden=reportStatus.hidden=account.isOwner===false;
      reportLabel.append(reportCheck,document.createTextNode(' '+tr('Rapporter feilregistrering til SEER','Report wrong score to SEER')));reportHint.className='muted';reportStatus.setAttribute('role','status');reportStatus.className='muted';
      const save=document.createElement('button'),cancel=document.createElement('button'),msg=document.createElement('p'),actions=document.createElement('div');actions.className='seer-compact-actions';save.type=cancel.type='button';save.id='saPreviousSave';cancel.id='saPreviousCancel';save.className='primary';cancel.className='outline';save.textContent=tr('Lagre korrigering','Save correction');cancel.textContent=tr('Avbryt','Cancel');msg.setAttribute('role','status');actions.append(save,cancel);box.append(tiles,reportLabel,reportHint,actions,msg);content.append(b,box,reportStatus);
-     b.onclick=()=>{const target=lastEditable();if(!target||!host?.canEditPrevious?.())return;edit=target;draft=target.v.seerHits.slice();msg.textContent='';reportStatus.textContent='';reportCheck.checked=false;renderDraft();box.hidden=false};
+     const player=document.createElement('select');player.setAttribute('aria-label',tr('Spiller','Player'));box.prepend(player);
+     function choose(target){
+       edit=target;draft=target.v.seerHits.slice();msg.textContent='';reportStatus.textContent='';
+       reportCheck.checked=false;renderDraft();box.hidden=false;
+     }
+     b.onclick=()=>{
+       const target=lastEditable();if(!target||!host?.canEditPrevious?.())return;
+       pauseBot?.();player.replaceChildren();
+       target.s.players.forEach((name,i)=>{
+         if(lastEditable(i))player.add(new Option(name,String(i)));
+       });
+       player.hidden=player.options.length<2;player.value=String(target.v.player);choose(target);
+     };
+     player.onchange=()=>{
+       const target=lastEditable(Number(player.value));
+       if(!target||!validPrevious())return cancelEdit();
+       choose(target);
+     };
      cancel.onclick=cancelEdit;
-     save.onclick=()=>{if(!validPrevious()||previousPicker.open){cancelEdit();return}const target=edit,h=draft.slice();if(h.some(x=>points(x)===null))return;const p=proposal(target.v.remaining+target.v.score,[...h,...Array(3-h.length).fill(null)],needsOpeningBefore(target.s,target.index));if(!p)return;const before=target.v.seerHits.slice(),feedbackRef=target.v.seerFeedbackRef,requestFeedback=reportCheck.checked&&!reportCheck.disabled;if(host.beginCorrection?.(target.s)===false)return;try{if(correct(target.s,target.index,p,h)){const queued=host.recordPreviousCorrection?.({index:target.index,hits:h,score:p.score,before,feedbackRef,requestFeedback});if(requestFeedback)reportStatus.textContent=queued?tr('Rapport klar til godkjenning i SEER-historikk.','Report ready for approval in SEER history.'):tr('Korrigert, men rapporten kunne ikke lagres.','Corrected, but report could not be saved.');cancelEdit();sync()}}catch(e){msg.textContent=e.message}finally{host.finishCorrection?.(current())}};
+     save.onclick=async()=>{
+       if(!validPrevious()||previousPicker.open){cancelEdit();return}
+       const target=edit,h=draft.slice();
+       const p=editedProposal(target.s,target.index,h);
+       if(!p){msg.textContent=tr('Kontroller pilene og avslutt med dobbel.','Check the darts and finish on a double.');return}
+       const rollback=p.kind==='checkout'&&target.index<target.s.visits.length-1;
+       if(rollback||p.kind==='checkout'&&h.length>p.darts){
+         if(!await confirmCheckout(target.s,target.index,p.darts,h.length-p.darts))return;
+         if(edit!==target||!validPrevious()||previousPicker.open||draft.join()!==h.join())return;
+       }
+       const before=target.v.seerHits.slice(),feedbackRef=target.v.seerFeedbackRef;
+       const requestFeedback=h.length===p.darts&&reportCheck.checked&&!reportCheck.disabled;
+       h.length=p.darts;
+       if(host.beginCorrection?.(target.s)===false)return;
+       try{if(correct(target.s,target.index,p,h,rollback)){const queued=host.recordPreviousCorrection?.({index:target.index,hits:h,score:p.score,before,feedbackRef,requestFeedback});if(requestFeedback)reportStatus.textContent=queued?tr('Rapport klar til godkjenning i SEER-historikk.','Report ready for approval in SEER history.'):tr('Korrigert, men rapporten kunne ikke lagres.','Corrected, but report could not be saved.');cancelEdit();sync()}}catch(e){msg.textContent=e.message}finally{host.finishCorrection?.(current())}};
    }
    function updatePrevious(){
      if(edit&&!validPrevious())cancelEdit();
@@ -673,5 +729,5 @@
    refreshSetup();sync();return {sync,active:()=>enabled,stop,resetSetup,startSelected,prepareSelected:refreshSetup,
      beginCorrection:s=>host?.beginCorrection?.(s),finishCorrection:s=>host?.finishCorrection?.(s)};
  }
- return Object.freeze({supportsFormat,supportsMatch,needsDoubleIn,countedHits,needsOpeningBefore,proposal,previewVisit,removedVisit,missEvidence,select,createSingleDartRecovery:Core.createSingleDartRecovery,createRemovalDiagnostic:Core.createRemovalDiagnostic,mergeVerifiedRecovery:Core.mergeVerifiedRecovery,mount:mountPreferred});
+ return Object.freeze({editedProposal,confirmCheckout,supportsFormat,supportsMatch,needsDoubleIn,countedHits,needsOpeningBefore,proposal,previewVisit,removedVisit,missEvidence,select,createSingleDartRecovery:Core.createSingleDartRecovery,createRemovalDiagnostic:Core.createRemovalDiagnostic,mergeVerifiedRecovery:Core.mergeVerifiedRecovery,mount:mountPreferred});
 });
