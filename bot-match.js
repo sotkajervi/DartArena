@@ -96,7 +96,13 @@ function renderVisits(){
    row.append(title,detail);el.throws.appendChild(row);
  }
 }
+const manualGuard=window.DartArenaManualLegGuard?.create(()=>{
+ el.inputForm.inert=false;
+ if(state?.turn===0)el.input.focus();
+});
 function render(){
+ manualGuard?.observe(state);
+ el.inputForm.inert=manualGuard?.blocked();
  const playing=!!state;
  el.setup.hidden=playing;el.match.hidden=!playing;
  if(!playing){showHistory();showHint();return}
@@ -171,6 +177,7 @@ function start(event){
 }
 function humanSubmit(event){
  event.preventDefault();
+ if(manualGuard?.blocked())return;
  if(!state||state.status!=='playing'||state.turn!==0)return;
  const raw=el.input.value.trim(),value=Number(raw);
  if(!raw||!E.validScore(value)){msg('Skriv en mulig trepilsscore mellom 0 og 180.',true);return}

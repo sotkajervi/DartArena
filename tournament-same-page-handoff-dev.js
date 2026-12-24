@@ -77,7 +77,7 @@
          'cancelled-match-modal.js?v=20261103-tournament-return3',
          'throw-log.js?v=20261125-score-roll1-warmthrow1',
          'manual-darts.js?v=20261215-dartbydart1',
-         'set-engine.js?v=20261215-dartbydart1-emptybust1-x01rev1',
+         'set-engine.js?v=20261215-dartbydart1-emptybust1-x01rev1-legguard1-guard2',
          'x01-leg-starter-marker.js?v=20261125-live-starter1',
          'checkout-engine.js?v=20261121-score-sync1',
          'secure-match-cancel.js?v=20261201-lobby-isolation1',
@@ -90,7 +90,7 @@
          'match-media-telemetry.js?v=20261121-telemetry10s1',
          'ui-feedback.js?v=20260930-cam2',
          'shared-results.js?v=20261102-finish-liveid5',
-         'chicago-flow.js?v=20261006-chicago5',
+         'chicago-flow.js?v=20261006-chicago5-guard2',
          'x01-result-leg-details.js?v=20261102-live-id-fix3',
          'mobile-x01-keypad.js?v=20261025-mobile1-emptybust1',
          'post-match-media-lifecycle.js?v=20261112-postmatch60m1'

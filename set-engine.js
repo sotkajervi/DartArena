@@ -19,6 +19,24 @@ function boot(state){
  const message=t=>{const e=$('matchMessage');if(e)e.textContent=t};
  let busy=false,closed=false,fetching=null,entryRevision=revision(current()),uncertain=null,logSeen=new Map(),autoLocked=false;
  let refreshFailures=0,nextRefreshAt=0,lastRefreshError=null,manualPicker=null;
+ // Start once per confirmed leg transition, including a new set.
+ // Only manual controls wait. Automatic SEER submissions keep their own lock.
+ let lastSet=0,lastLeg=0,legTimer=null;
+ function trackLeg(m){
+   const set=Number(m.current_set||1),leg=Number(m.current_leg||1);
+   if(set===lastSet&&leg===lastLeg&&m.status==='playing')return;
+   const advanced=lastSet>0&&(set>lastSet||(set===lastSet&&leg>lastLeg));
+   lastSet=set;lastLeg=leg;
+   clearTimeout(legTimer);legTimer=null;
+   const delay=advanced?2000:m.game_config?.chicago?(window.DartArenaManualLegGuard?.remaining(matchId)??0):0;
+   if(!delay||m.status!=='playing')return;
+   legTimer=setTimeout(()=>{
+     legTimer=null;
+     if(closed)return;
+     draw();
+     if(!input.disabled)focusScoreWhenReady();
+   },delay);
+ }
  const offline=()=>navigator.onLine===false;
  // Place the blinking caret in X01 as each turn becomes playable.
  // Never open the mobile soft keyboard or steal focus from other text fields.
@@ -80,10 +98,11 @@ function boot(state){
        ?'CHICAGO STYLE • GAME '+stage+'/3 • '+(stage===1?'301 DOUBLE IN / DOUBLE OUT':stage===3?'501 DOUBLE OUT':'CRICKET')
        :setMode?m.game+' • BEST OF '+m.best_of_sets+' SETS • BEST OF '+m.legs+' LEGS':m.game+' • BEST OF '+m.legs+' LEGS';
    }
-   input.disabled=btn.disabled=busy||autoLocked||!mine(m)||!!(uncertain&&!uncertain.verified);manualPicker?.sync();
+   input.disabled=btn.disabled=legTimer!==null||busy||autoLocked||!mine(m)||!!(uncertain&&!uncertain.verified);manualPicker?.sync();
  }
  function reconcile(){
    const m=current();if(!m)return;
+   trackLeg(m);
    if(!busy&&revision(m)!==entryRevision){
      if(input.value.trim()!==''){
        input.value='';
@@ -147,6 +166,7 @@ function boot(state){
    try{return await task}finally{if(fetching===task)fetching=null}
  }
  async function submit(auto=null,allowEmptyBust=false){
+   if(legTimer!==null&&(!auto||auto.manualPick))return false;
    if(closed||busy||(auto&&!auto.manualPick?!autoLocked:autoLocked))return false;
    if(offline()){message('Ingen nettforbindelse. Vent til forbindelsen er tilbake.');return}
    if(uncertain&&!uncertain.verified){message('Venter på bekreftet kampstatus. Kastet sendes ikke på nytt.');return}
@@ -246,7 +266,7 @@ function boot(state){
  });
  manualPicker=window.DartArenaManualDarts?.mount({
    input,context(){
-     const m=current();if(closed||busy||offline()||autoLocked||uncertain||!mine(m)||!revision(m))return null;
+     const m=current();if(legTimer!==null||closed||busy||offline()||autoLocked||uncertain||!mine(m)||!revision(m))return null;
      const rest=Number(me===m.player1_id?m.player1_score:m.player2_score),cfg=m.game_config||{};
      const flag=v=>v===true||String(v).toLowerCase()==='true';
      const opening=Number(m.game)===301&&rest===301&&(flag(cfg.chicago)?Number(cfg.chicago_stage||m.current_leg||1)===1:flag(cfg.double_in)||flag(cfg.doubleIn));
@@ -277,7 +297,7 @@ function boot(state){
  // Same-page handoff can finish loading the match UI after the first focus.
  initialFocusTimer=setTimeout(focusScoreWhenReady,700);
  window.addEventListener('pagehide',()=>{
-   closed=true;clearInterval(timer);clearTimeout(initialFocusTimer);
+   closed=true;clearTimeout(legTimer);clearInterval(timer);clearTimeout(initialFocusTimer);
    window.removeEventListener('dartarena:score-state',reconcile);
    window.removeEventListener('online',reconnect);
    window.removeEventListener('focus',focusScoreWhenReady);

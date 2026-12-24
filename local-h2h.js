@@ -151,7 +151,7 @@ mobileMatch.addEventListener('change',syncMobileControls);
 syncMobileControls();
 ui.keypad.addEventListener('click',event=>{
   const button=event.target.closest('button');
-  if(seerLive?.active()||!button||!state||state.status!=='playing'||pendingCheckout||editingIndex!==null||
+  if(manualGuard?.blocked()||seerLive?.active()||!button||!state||state.status!=='playing'||pendingCheckout||editingIndex!==null||
      !ui.checkout.hidden||!ui.correction.hidden)return;
   const digit=button.dataset.keypadDigit,action=button.dataset.keypadAction;
   if(digit!==undefined){
@@ -229,8 +229,15 @@ function updateSetsField(){ui.setsField.hidden=ui.mode.value!=='sets';}
 ui.mode.addEventListener('change',updateSetsField);
 updateSetsField();
 function statValue(id,value){$(id).textContent=String(value)}
+const manualGuard=window.DartArenaManualLegGuard?.create(()=>{
+  ui.scoreForm.inert=ui.keypad.inert=false;
+  window.DartArenaManualDarts?.sync();
+  focusScore();
+});
 function render(){
   renderSeer();
+  manualGuard?.observe(state);
+  ui.scoreForm.inert=ui.keypad.inert=manualGuard?.blocked();
   window.DartArenaManualDarts?.sync();
   ui.setup.hidden=!!state;ui.game.hidden=!state;
   document.body.classList.toggle('local-match-active',!!state);
@@ -525,13 +532,14 @@ ui.setupForm.addEventListener('submit',async event=>{
   }catch(e){ui.setupError.textContent=e.message;ui.setupError.hidden=false}
 });
 const manualDartPicker=window.DartArenaManualDarts?.mount({
-  input:ui.score,context:()=>!seerLive?.active()&&canEnterHumanScore()&&!ui.scoreForm.hidden?{token:state,rest:state.scores[state.turn],opening:state.doubleIn===true&&state.entered[state.turn]!==true}:null,
-  submit(ctx,p){if(state!==ctx.token||seerLive?.active()||!canEnterHumanScore())return false;
+  input:ui.score,context:()=>!manualGuard?.blocked()&&!seerLive?.active()&&canEnterHumanScore()&&!ui.scoreForm.hidden?{token:state,rest:state.scores[state.turn],opening:state.doubleIn===true&&state.entered[state.turn]!==true}:null,
+  submit(ctx,p){if(manualGuard?.blocked()||state!==ctx.token||seerLive?.active()||!canEnterHumanScore())return false;
     commit(()=>E.submit(state,p.score,p.options),p.kind==='bust'?'BUST':p.kind==='checkout'?'Checkout '+p.score:'Registrert: '+p.score+' poeng.','submit');
     return state!==ctx.token;
   }
 });
 function registerEmptyBust(){
+  if(manualGuard?.blocked())return;
   if(seerLive?.active()||!canEnterHumanScore()||ui.scoreForm.hidden||ui.score.disabled||window.DartArenaManualDarts?.isOpen()||window.DartArenaDialog?.isOpen?.())return;
   $('localBust').click();
 }
@@ -544,7 +552,7 @@ ui.score.addEventListener('keydown',event=>{
 });
 ui.scoreForm.addEventListener('submit',event=>{
   event.preventDefault();
-  if(seerLive?.active()||!state||state.status!=='playing'||pendingCheckout||(botConfig&&state.turn===1))return;
+  if(manualGuard?.blocked()||seerLive?.active()||!state||state.status!=='playing'||pendingCheckout||(botConfig&&state.turn===1))return;
   const raw=ui.score.value.trim();
   if(!raw){showMessage('Skriv en score fra 0 til 180.',true);return}
   const value=Number(raw);
@@ -558,7 +566,7 @@ ui.scoreForm.addEventListener('submit',event=>{
 // Keyboard-first scoring: after a mouse click elsewhere, the first digit
 // redirects typing to the score field. Enter then submits the same form.
 document.addEventListener('keydown',event=>{
-  if(window.DartArenaManualDarts?.isOpen()||seerLive?.active()||event.defaultPrevented||event.ctrlKey||event.altKey||event.metaKey||
+  if(manualGuard?.blocked()||window.DartArenaManualDarts?.isOpen()||seerLive?.active()||event.defaultPrevented||event.ctrlKey||event.altKey||event.metaKey||
       event.isComposing||!state||state.status!=='playing'||
       pendingCheckout||editingIndex!==null||!ui.checkout.hidden||!ui.correction.hidden||
       (botConfig&&state.turn===1))return;
@@ -573,7 +581,7 @@ document.addEventListener('keydown',event=>{
   }
 });
 $('localBust').addEventListener('click',()=>{
-  if(seerLive?.active()||!state||state.status!=='playing'||(botConfig&&state.turn===1))return;
+  if(manualGuard?.blocked()||seerLive?.active()||!state||state.status!=='playing'||(botConfig&&state.turn===1))return;
   const name=player(state.turn);
   commit(()=>E.bust(state),'BUST for '+name+'.');
 });

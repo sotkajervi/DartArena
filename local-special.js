@@ -311,8 +311,8 @@ function renderPad(){
  else if(game==='x01')contents=chicagoPad();
  dom.controls.innerHTML=contents;
  if(game==='x01')w.DartArenaManualDarts?.mount({input:$('specialX01'),
-   context:()=>!seerLocked&&!newGamePending&&state?.status==='playing'&&!state.paused&&mode()==='x01'&&dom.checkout.hidden?{token:state,rest:state.scores[state.turn],opening:state.stage===1&&!state.entered[state.turn]}:null,
-   submit(ctx,p){if(state!==ctx.token||seerLocked||newGamePending||!dom.checkout.hidden)return false;
+   context:()=>!manualGuard?.blocked()&&!seerLocked&&!newGamePending&&state?.status==='playing'&&!state.paused&&mode()==='x01'&&dom.checkout.hidden?{token:state,rest:state.scores[state.turn],opening:state.stage===1&&!state.entered[state.turn]}:null,
+   submit(ctx,p){if(manualGuard?.blocked()||state!==ctx.token||seerLocked||newGamePending||!dom.checkout.hidden)return false;
      commit(()=>E.submit(state,{score:p.score,bust:p.kind==='bust',doubleIn:p.options.doubleInConfirmed===true,...(p.kind==='checkout'?{darts:p.darts,doubleConfirmed:true}:{})}),p.kind==='bust'?'BUST':p.kind==='checkout'?'Checkout '+p.score:'Score registrert.');
      return state!==ctx.token;
    }
@@ -419,7 +419,17 @@ function renderHistory(){
    item.append(title,detail,point);dom.hist.append(item);
  }
 }
+const manualGuard=w.DartArenaManualLegGuard?.create(()=>{
+ syncManualGuard();
+ if(!seerLocked&&!newGamePending&&document.activeElement===document.body)$('specialX01')?.focus({preventScroll:true});
+});
+function syncManualGuard(){
+ dom.controls.inert=dom.miss.inert=dom.submit.inert=dom.remove.inert=manualGuard?.blocked();
+ w.DartArenaManualDarts?.sync();
+}
 function render(){
+ manualGuard?.observe(state);
+ syncManualGuard();
  dom.setup.hidden=!!state;dom.game.hidden=!state;
  const cricketStage=!!state&&mode()==='cricket';
  document.body.classList.toggle('local-cricket-playing',cricketStage);
@@ -494,6 +504,7 @@ function submit41(hit){if(mode()!=='half'||E.halfRule(state)!==41||state.status!
  function submit61(hit){if(state?.game!=='sixty_one'||state.status!=='playing'||state.paused)return;
  commit(()=>E.submit(state,{hit}),hit?'TREFF registrert.':'BOM registrert.')}
 function x01score(allowEmptyBust=false){
+ if(manualGuard?.blocked())return;
  const input=$('specialX01');if(!input||seerLocked||newGamePending||!state||state.status!=='playing'||state.paused||mode()!=='x01'||!dom.checkout.hidden||w.DartArenaManualDarts?.isOpen()||w.DartArenaDialog?.isOpen?.())return;
  const raw=input.value.trim(),n=Number(raw);
  if(!raw&&allowEmptyBust){commit(()=>E.submit(state,{score:0,bust:true}),'BUST');return}
@@ -547,7 +558,7 @@ $('specialSetupForm').addEventListener('submit',async event=>{
  }catch(e){$('specialSetupError').textContent=e?.message||'Kunne ikke starte kampen.';$('specialSetupError').hidden=false}
 });
 dom.controls.addEventListener('click',event=>{
- const button=event.target.closest('button');if(!button||!state||entryLocked()&&!button.hasAttribute('data-exact')&&!button.hasAttribute('data-pause'))return;
+ const button=event.target.closest('button');if(!button||!state||manualGuard?.blocked()||entryLocked()&&!button.hasAttribute('data-exact')&&!button.hasAttribute('data-pause'))return;
  if(button.dataset.ct)push({target:button.dataset.ct,mult:Number(button.dataset.cm)});
  else if(button.dataset.mark)pushCricketMark(button.dataset.mark);
  else if(button.dataset.n)push({n:Number(button.dataset.n),mult:Number(button.dataset.m)});
@@ -568,9 +579,9 @@ dom.controls.addEventListener('click',event=>{
 });
 dom.choice.addEventListener('click',e=>{if(e.target.dataset.checkout)finalizeCheckout(Number(e.target.dataset.checkout))});
 $('specialCheckoutCancel').addEventListener('click',()=>{dom.checkout.hidden=true;$('specialX01')?.focus()});
-dom.miss.addEventListener('click',()=>{if(!entryLocked())mode()==='cricket'?pushCricketMark('MISS'):push({n:0,mult:0})});
+dom.miss.addEventListener('click',()=>{if(!manualGuard?.blocked()&&!entryLocked())mode()==='cricket'?pushCricketMark('MISS'):push({n:0,mult:0})});
 dom.remove.addEventListener('click',()=>{if(entryLocked())return;pending.pop();renderPad()});
-dom.submit.addEventListener('click',()=>{if(!entryLocked())submit()});
+dom.submit.addEventListener('click',()=>{if(!manualGuard?.blocked()&&!entryLocked())submit()});
 $('specialCancelEdit').addEventListener('click',()=>{editingIndex=null;pending=[];info('Korrigeringen er avbrutt.');render();seerPanel?.finishCorrection?.(state)});
 $('specialUndo').addEventListener('click',()=>{if(pending.length){pending.pop();renderPad()}else if(state?.undo?.length)commit(()=>E.undo(state),'Angret siste registrering.')});
 $('specialNext').addEventListener('click',()=>commit(()=>E.next(state),'Neste leg startet.'));
@@ -598,7 +609,7 @@ async function newGame(){
 }
 $('specialNew').addEventListener('click',newGame);$('specialAgain').addEventListener('click',newGame);
 document.addEventListener('keydown',event=>{
- if(w.DartArenaManualDarts?.isOpen()||newGamePending||w.DartArenaDialog?.isOpen()||entryLocked()||event.ctrlKey||event.altKey||event.metaKey||event.isComposing||!state||state.status!=='playing')return;
+ if(w.DartArenaManualDarts?.isOpen()||newGamePending||w.DartArenaDialog?.isOpen()||manualGuard?.blocked()||entryLocked()||event.ctrlKey||event.altKey||event.metaKey||event.isComposing||!state||state.status!=='playing')return;
  if(event.repeat&&(mode()==='sixty_one'||(mode()==='half'&&E.halfRule(state)===41))){event.preventDefault();return}
  if(!dom.checkout.hidden){
    if(event.key==='Escape'){event.preventDefault();dom.checkout.hidden=true}

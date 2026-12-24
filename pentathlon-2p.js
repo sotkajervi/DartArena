@@ -152,6 +152,7 @@
     }catch(_){}
   }
   function shanghaiQueueHit(n,m){
+    if(manualGuard?.blocked())return;
     if(rivalTurn())return;
     if(state?.status!=='playing'||state.current.kind!=='shanghai'||shanghaiQueue.length>=3-state.current.pending.length)return;
     const dart={n,m};
@@ -166,6 +167,7 @@
     shanghaiQueue.pop();saveShanghaiQueue();render();
   }
   function shanghaiSubmitTurn(){
+    if(manualGuard?.blocked())return;
     if(rivalTurn())return;
     if(state?.status!=='playing'||state.current.kind!=='shanghai')return;
     try{
@@ -214,6 +216,7 @@
     return n;
   }
   function clockQueueHit(hit){
+    if(manualGuard?.blocked())return;
     if(rivalTurn())return;
     if(state?.status!=='playing'||state.current.kind!=='clock')return;
     const c=state.current,n=clockPreviewTarget(),remaining=42-c.used[c.turn]-clockQueue.length;
@@ -228,6 +231,7 @@
     clockQueue.pop();$('pentaClockMessage').classList.remove('is-error');saveClockQueue();render();
   }
   function clockSubmitTurn(){
+    if(manualGuard?.blocked())return;
     if(rivalTurn())return;
     if(state?.status!=='playing'||state.current.kind!=='clock')return;
     const c=state.current,p=c.turn;
@@ -282,6 +286,7 @@
     }catch(_){}
   }
   function halfAdd(n,m){
+    if(manualGuard?.blocked())return;
     if(rivalTurn())return;
     if(state?.status!=='playing'||state.current.kind!=='half')return;
     if(halfQueue.length>=3-state.current.pending.length)return;
@@ -294,6 +299,7 @@
     halfQueue.pop();saveHalfQueue();render();
   }
   function halfSubmit(){
+    if(manualGuard?.blocked())return;
     if(rivalTurn())return;
     if(state?.status!=='playing'||state.current.kind!=='half')return;
     const existing=state.current.pending.length;
@@ -1077,8 +1083,18 @@
     total.append(create('span','','TOTALT'),create('strong','',state.total[order[0]]),create('strong','',state.total[order[1]]));
     rounds.appendChild(total);
   }
-  function render(){
+  const manualGuard=window.DartArenaManualLegGuard?.create(()=>{
+    syncManualGuard();
+    if(state?.current?.kind==='x01')focusX01Score();
+  });
+  function syncManualGuard(){
+    // SEER can be mounted beside the controls. Never lock its parent.
+    for(const id of ['pentaX01Form','pentaMobileKeypad'])$(id).inert=manualGuard?.blocked();
     window.DartArenaManualDarts?.sync();
+  }
+  function render(){
+    manualGuard?.observe(state);
+    syncManualGuard();
     if(!state)return;
     document.body.classList.toggle('penta-finished',state.status==='finished');
     $('pentaSetup').hidden=true;$('pentaGame').hidden=false;
@@ -1120,7 +1136,7 @@
   }
   function submitX01(event,allowEmptyBust=false){
     event.preventDefault();
-    if(rivalTurn()||state?.status!=='playing'||state.current.kind!=='x01'||pendingCheckout||resetPending||document.body.classList.contains('penta-seer-active')||!$('pentaCorrectionModal').hidden||window.DartArenaManualDarts?.isOpen()||window.DartArenaDialog?.isOpen?.())return;
+    if(manualGuard?.blocked()||rivalTurn()||state?.status!=='playing'||state.current.kind!=='x01'||pendingCheckout||resetPending||document.body.classList.contains('penta-seer-active')||!$('pentaCorrectionModal').hidden||window.DartArenaManualDarts?.isOpen()||window.DartArenaDialog?.isOpen?.())return;
     const raw=$('pentaVisit').value.trim();
     if(!raw&&allowEmptyBust){commitX01({score:0,bust:true,doubleConfirmed:false,darts:3});return}
     if(!raw){report(Error('Skriv en score fra 0 til 180.'));return}
@@ -1131,6 +1147,7 @@
     commitX01({score,bust:false,doubleConfirmed:false,darts:3});
   }
   function addDart(n,m){
+    if(manualGuard?.blocked())return;
     if(rivalTurn())return;
     if(state?.status!=='playing'||state.current.kind==='x01')return;
     try{
@@ -1493,8 +1510,8 @@
   $('pentaNextStage').addEventListener('click',nextStage);
 
   window.DartArenaManualDarts?.mount({
-    input:$('pentaVisit'),context:()=>state?.status==='playing'&&state.current.kind==='x01'&&!rivalTurn()&&!pendingCheckout&&!document.body.classList.contains('penta-seer-active')&&$('pentaCorrectionModal').hidden&&$('pentaX01StatsPanel').hidden?{token:state,rest:state.current.remaining[state.current.turn],opening:false}:null,
-    submit(ctx,p){if(state!==ctx.token||rivalTurn()||pendingCheckout||document.body.classList.contains('penta-seer-active'))return false;
+    input:$('pentaVisit'),context:()=>!manualGuard?.blocked()&&state?.status==='playing'&&state.current.kind==='x01'&&!rivalTurn()&&!pendingCheckout&&!document.body.classList.contains('penta-seer-active')&&$('pentaCorrectionModal').hidden&&$('pentaX01StatsPanel').hidden?{token:state,rest:state.current.remaining[state.current.turn],opening:false}:null,
+    submit(ctx,p){if(manualGuard?.blocked()||state!==ctx.token||rivalTurn()||pendingCheckout||document.body.classList.contains('penta-seer-active'))return false;
       commitX01({score:p.score,bust:p.kind==='bust',doubleConfirmed:p.kind==='checkout',darts:p.darts});return state!==ctx.token;
     }
   });
@@ -1520,6 +1537,7 @@
     commitX01({score:pendingCheckout.score,bust:true,doubleConfirmed:false,darts:3});
   });
   $('pentaBustButton').addEventListener('click',()=>{
+    if(manualGuard?.blocked())return;
     if(state?.status!=='playing'||state.current.kind!=='x01'||pendingCheckout)return;
     commitX01({score:0,bust:true,doubleConfirmed:false,darts:3});
   });
@@ -1545,6 +1563,7 @@
     }
   },true);
   $('pentaMobileKeypad').addEventListener('click',event=>{
+    if(manualGuard?.blocked())return;
     const key=event.target.closest('button');
     if(!key)return;
     if(rivalTurn())return;

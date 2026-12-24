@@ -12,8 +12,9 @@
   // SEER uses the same manual scoring backend, preserving the actual dart order.
   let seerPanel=null,seerLocked=false,seerToken=null,seerStarted=false,seerWrite=false;
   let seerUncertain=false,seerRecovering=false,seerRetry=null,seerClosed=false;
+  const manualGuard=window.DartArenaManualLegGuard?.create(()=>renderEntry());
   const baseCanThrow=canThrow;
-  canThrow=function(){return !seerLocked&&!seerUncertain&&baseCanThrow()};
+  canThrow=function(){manualGuard?.observe(m);return !manualGuard?.blocked()&&!seerLocked&&!seerUncertain&&baseCanThrow()};
   const seerMessage=(no,en)=>window.DartArenaI18n?.getLanguage?.()==='en'?en:no;
   async function recoverSeer(){
     if(!seerUncertain||seerRecovering||seerClosed)return false;
@@ -188,7 +189,7 @@
 
   const baseRefresh=refreshGame;
   refreshGame=async function(){const logOk=await loadVisits();await baseRefresh();renderLog();return logOk};
-  render=function(){baseRender();renderLog();if(seerPanel&&!seerWrite&&(m?.status!=='playing'||m?.game_variant!=='cricket'))seerPanel.stop()};
+  render=function(){manualGuard?.observe(m);baseRender();renderLog();if(seerPanel&&!seerWrite&&(m?.status!=='playing'||m?.game_variant!=='cricket'))seerPanel.stop()};
 
   submitVisit=async function({emptyAsMisses=false}={}){
     if(!canInput())return;

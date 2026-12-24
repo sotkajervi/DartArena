@@ -109,10 +109,12 @@
     if(!isChicago(m)||m.status!=='playing')return false;
     const here=page();
     if(m.game_variant==='cricket'&&here!=='cricket.html'){
+      window.DartArenaManualLegGuard?.remember(matchId);
       location.replace(routeUrl('cricket.html'));
       return true;
     }
     if(m.game_variant==='x01'&&here==='cricket.html'){
+      window.DartArenaManualLegGuard?.remember(matchId);
       location.replace(routeUrl('match.html'));
       return true;
     }
