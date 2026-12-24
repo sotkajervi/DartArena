@@ -79,7 +79,7 @@ function setup(){
  document.addEventListener('keydown',e=>{
    if(!sceneReady||!record||isCancelled()||saving||seerUncertain||e.repeat||e.isComposing||e.ctrlKey||e.metaKey||e.altKey)return;
    if(['INPUT','TEXTAREA','SELECT'].includes(e.target?.tagName)||e.target?.isContentEditable)return;
-   if(seerLocked&&game().status==='playing')return;
+   if((manualGuard?.blocked()||seerLocked)&&game().status==='playing')return;
    if(e.key==='Enter'){
      if(game().status==='review'){e.preventDefault();advance()}
      else if(mine()){e.preventDefault();stage().kind==='x01'?$('ptInput')?.focus():submitSpecial()}
@@ -333,7 +333,7 @@ function choice(key,label,dart){
      node('span','pt-special-hit-key',key)
    );
  }
- const c=stage();b.disabled=seerLocked||saving||!mine()||pending.length>=Math.min(3-c.pending.length,c.kind==='clock'?42-c.used[c.turn]:3);
+ const c=stage();b.disabled=manualGuard?.blocked()||seerLocked||saving||!mine()||pending.length>=Math.min(3-c.pending.length,c.kind==='clock'?42-c.used[c.turn]:3);
  b.onclick=()=>{if(b.disabled)return;pending.push(dart);render()};
  $('ptChoices').append(b);
 }
@@ -819,6 +819,7 @@ function renderPentathlonTarget(s,queued=[]){
  el.textContent=label;
  return label;
 }
+const manualGuard=window.DartArenaManualLegGuard?.create(()=>render());
 function render(){
  // The shared focus layout removes its scoring dock on pagehide. Late
  // SEER/layout or realtime callbacks must never render into that old scene.
@@ -826,6 +827,7 @@ function render(){
  if(isCancelled()){presentCancellation();return}
  const panel=$('ptPanel'),raw=game(),s=preferredPlayerNames?{...raw,players:preferredPlayerNames}:raw,c=s.current;
  panel.hidden=false;
+ manualGuard?.observe(s);
  const live=s.status==='playing',review=s.status==='review',finished=s.status==='finished';
  // X01 opponent-focus watches this existing grid class to position own
  // camera and the score input. Keep it in sync with Pentathlon turn state.
@@ -915,11 +917,11 @@ function render(){
    const remain=Math.max(0,Math.min(3-c.pending.length,c.kind==='clock'?42-c.used[c.turn]:3)-pending.length);
    $('ptSpecialRemaining').textContent=remain+' piler denne turen';
    $('ptPending').textContent=[...c.pending,...pending].map(E.labelDart).join(' · ')||'–';
-   $('ptRemove').disabled=seerLocked||saving||!mine()||!pending.length;
-   $('ptSSubmit').disabled=seerLocked||saving||!mine();
+   $('ptRemove').disabled=manualGuard?.blocked()||seerLocked||saving||!mine()||!pending.length;
+   $('ptSSubmit').disabled=manualGuard?.blocked()||seerLocked||saving||!mine();
  }
- $('ptInput').disabled=seerLocked||saving||!mine();
- $('ptXSubmit').disabled=seerLocked||saving||!mine();
+ $('ptInput').disabled=manualGuard?.blocked()||seerLocked||saving||!mine();
+ $('ptXSubmit').disabled=manualGuard?.blocked()||seerLocked||saving||!mine();
  if(live&&c.kind==='x01'&&mine()&&!saving){
    const key=s.stageIndex+':'+c.turn+':'+c.used[c.turn];
    if(lastInputTurn!==key){
@@ -1153,7 +1155,7 @@ async function save(action,next,fromSeer=false){
 function turnState(next){const n=clean(next);n.undo=[clean(game())];return n}
 let checkoutPending=false;
 async function submitX01(allowEmptyBust=false){
- if(seerLocked||!mine()||saving||checkoutPending||stage().kind!=='x01'||window.DartArenaDialog?.isOpen?.())return;
+ if(manualGuard?.blocked()||seerLocked||!mine()||saving||checkoutPending||stage().kind!=='x01'||window.DartArenaDialog?.isOpen?.())return;
  const raw=$('ptInput').value.trim(),n=Number(raw),emptyBust=allowEmptyBust===true&&!raw;
  if((!raw&&!emptyBust)||!E.isScore(n)){msg('Skriv score fra 0 til 180.',true);return}
  const expectedVersion=record.version,expectedPlayer=player(),expectedStage=game().stageIndex;
@@ -1179,7 +1181,7 @@ async function submitX01(allowEmptyBust=false){
  catch(e){msg(e.message||String(e),true)}
 }
 function submitSpecial(){
- if(seerLocked||!mine()||saving||stage().kind==='x01')return;
+ if(manualGuard?.blocked()||seerLocked||!mine()||saving||stage().kind==='x01')return;
  try{
    let next=game(),c=stage();
    if(c.kind==='shanghai')next=E.submitShanghaiTurn(next,pending);

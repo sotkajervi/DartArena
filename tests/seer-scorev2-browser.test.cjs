@@ -189,7 +189,7 @@ test('ScoreV2 stays armed after cancelling and saving a 135 correction in local 
    const html=fs.readFileSync(path,'utf8').replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,'').replace(/<link\b[^>]*>/gi,'');
    await page.route('https://dartarena.test/**',r=>r.fulfill({contentType:'text/html',body:html}));
    await page.goto('https://dartarena.test/'+path);
-   for(const name of ['x01-stats','local-h2h-engine','bot-engine','seer-core','seer-live-501'])await page.addScriptTag({path:name+'.js'});
+   for(const name of ['manual-leg-guard','x01-stats','local-h2h-engine','bot-engine','seer-core','seer-live-501'])await page.addScriptTag({path:name+'.js'});
    await page.evaluate(rival=>{
     const E=window.DartArenaLocalH2HEngine;
     let state=E.setup({name1:'B',name2:'S',format:501,bestOf:3,starter:0});
