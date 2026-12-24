@@ -235,9 +235,9 @@ const manualGuard=window.DartArenaManualLegGuard?.create(()=>{
   focusScore();
 });
 function render(){
+  renderSeer();
   manualGuard?.observe(state);
   ui.scoreForm.inert=ui.keypad.inert=manualGuard?.blocked();
-  renderSeer();
   window.DartArenaManualDarts?.sync();
   ui.setup.hidden=!!state;ui.game.hidden=!state;
   document.body.classList.toggle('local-match-active',!!state);

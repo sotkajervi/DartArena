@@ -47,6 +47,7 @@ let seerUncertain=false,seerRecovering=false,seerRetry=null,seerClosed=false;
 let lastCompletionPopupKey=null,stageReadyError='',cancelled=false;
 const copy=o=>JSON.parse(JSON.stringify(o));
 const clean=o=>{const a=copy(o);delete a.undo;return a};
+const manualGuard=window.DartArenaManualLegGuard?.create(()=>render());
 const game=()=>record?.state,stage=()=>game()?.current;
 let matchPlayerIds=null,preferredPlayerNames=null;
 const player=()=>matchPlayerIds?matchPlayerIds.indexOf(uid):(uid===challenge?.challenger_id?0:1);
@@ -819,7 +820,6 @@ function renderPentathlonTarget(s,queued=[]){
  el.textContent=label;
  return label;
 }
-const manualGuard=window.DartArenaManualLegGuard?.create(()=>render());
 function render(){
  // The shared focus layout removes its scoring dock on pagehide. Late
  // SEER/layout or realtime callbacks must never render into that old scene.
